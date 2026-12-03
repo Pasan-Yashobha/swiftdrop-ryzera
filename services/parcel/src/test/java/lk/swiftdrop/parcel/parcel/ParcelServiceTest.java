@@ -13,6 +13,7 @@ import lk.swiftdrop.parcel.common.ConflictException;
 import lk.swiftdrop.parcel.common.ErrorCode;
 import lk.swiftdrop.parcel.common.ForbiddenException;
 import lk.swiftdrop.parcel.common.NotFoundException;
+import lk.swiftdrop.parcel.common.ServiceUnavailableException;
 import lk.swiftdrop.parcel.common.UnprocessableException;
 import lk.swiftdrop.parcel.event.OutboxService;
 import lk.swiftdrop.parcel.idempotency.IdempotencyService;
@@ -25,6 +26,7 @@ import lk.swiftdrop.parcel.parcel.dto.InternalParcelBookingResponse;
 import lk.swiftdrop.parcel.parcel.dto.InternalParcelDetailResponse;
 import lk.swiftdrop.parcel.parcel.dto.MoneyDto;
 import lk.swiftdrop.parcel.parcel.dto.RecipientDto;
+import lk.swiftdrop.parcel.pricing.BookingTerms;
 import lk.swiftdrop.parcel.pricing.PricingClient;
 import lk.swiftdrop.parcel.pricing.PricingSnapshot;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,6 +36,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -107,7 +111,7 @@ class ParcelServiceTest {
                 BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("450.00"), "LKR"
         );
 
-        when(pricingClient.acceptQuote(eq(quoteId), any(UUID.class))).thenReturn(pricing);
+        when(pricingClient.acceptQuote(eq(quoteId), any(UUID.class), any(BookingTerms.class))).thenReturn(pricing);
         when(trackingNumberGenerator.generate()).thenReturn(trackingNo);
         when(parcelRepository.existsByTrackingNumber(trackingNo)).thenReturn(false);
 
@@ -118,7 +122,7 @@ class ParcelServiceTest {
         assertThat(response.status()).isEqualTo(ParcelStatus.CREATED);
         assertThat(response.pricing().totalFee()).isEqualByComparingTo("450.00");
 
-        verify(pricingClient).acceptQuote(eq(quoteId), eq(response.id()));
+        verify(pricingClient).acceptQuote(eq(quoteId), eq(response.id()), any(BookingTerms.class));
         verify(parcelRepository).save(any(Parcel.class));
         verify(historyRepository).save(any(ParcelStatusHistory.class));
         verify(outboxService).recordEvent(eq("parcel.created"), any(), any());
@@ -147,7 +151,7 @@ class ParcelServiceTest {
 
         assertThat(result).isEqualTo(cachedResponse);
         verify(parcelRepository, never()).save(any());
-        verify(pricingClient, never()).acceptQuote(any(), any());
+        verify(pricingClient, never()).acceptQuote(any(), any(), any());
     }
 
     @Test
@@ -416,7 +420,7 @@ class ParcelServiceTest {
 
         when(idempotencyService.startOrGetReplay(expectedScopedKey, request, CustomerParcelDetailResponse.class))
                 .thenReturn(Optional.empty());
-        when(pricingClient.acceptQuote(eq(quoteId), any(UUID.class))).thenReturn(pricing);
+        when(pricingClient.acceptQuote(eq(quoteId), any(UUID.class), any(BookingTerms.class))).thenReturn(pricing);
         when(trackingNumberGenerator.generate()).thenReturn(trackingNo);
         when(parcelRepository.existsByTrackingNumber(trackingNo)).thenReturn(false);
 
@@ -425,7 +429,7 @@ class ParcelServiceTest {
         assertThat(response).isNotNull();
         assertThat(response.trackingNumber()).isEqualTo(trackingNo);
 
-        verify(pricingClient).acceptQuote(eq(quoteId), eq(response.id()));
+        verify(pricingClient).acceptQuote(eq(quoteId), eq(response.id()), any(BookingTerms.class));
         verify(parcelRepository).save(any(Parcel.class));
         verify(historyRepository).save(any(ParcelStatusHistory.class));
         verify(outboxService).recordEvent(eq("parcel.created"), any(), any());
@@ -464,7 +468,7 @@ class ParcelServiceTest {
         CustomerParcelDetailResponse response = parcelService.createCustomerParcel(request, customerId, rawKey);
 
         assertThat(response).isEqualTo(cachedResponse);
-        verify(pricingClient, never()).acceptQuote(any(), any());
+        verify(pricingClient, never()).acceptQuote(any(), any(), any());
         verify(parcelRepository, never()).save(any());
         verify(historyRepository, never()).save(any());
         verify(outboxService, never()).recordEvent(any(), any(), any());
@@ -490,7 +494,7 @@ class ParcelServiceTest {
                 BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("450.00"), "LKR"
         );
 
-        when(pricingClient.acceptQuote(eq(quoteId), any(UUID.class))).thenReturn(pricing);
+        when(pricingClient.acceptQuote(eq(quoteId), any(UUID.class), any(BookingTerms.class))).thenReturn(pricing);
         when(trackingNumberGenerator.generate()).thenReturn("SD260008A", "SD260008B");
         when(parcelRepository.existsByTrackingNumber(any())).thenReturn(false);
 
@@ -503,7 +507,7 @@ class ParcelServiceTest {
         parcelService.createCustomerParcel(request, "cust-2", sharedRawKey);
         verify(idempotencyService).startOrGetReplay("customer:cust-2:identical-key-uuid", request, CustomerParcelDetailResponse.class);
         verify(idempotencyService).recordCompleted(eq("customer:cust-2:identical-key-uuid"), eq(201), any());
-        verify(pricingClient, times(2)).acceptQuote(eq(quoteId), any(UUID.class));
+        verify(pricingClient, times(2)).acceptQuote(eq(quoteId), any(UUID.class), any(BookingTerms.class));
     }
 
     @Test
@@ -526,7 +530,7 @@ class ParcelServiceTest {
                 .hasMessageContaining("Idempotency-Key must not exceed 120 characters");
 
         verify(idempotencyService, never()).startOrGetReplay(any(), any(), any());
-        verify(pricingClient, never()).acceptQuote(any(), any());
+        verify(pricingClient, never()).acceptQuote(any(), any(), any());
     }
 
     @Test
@@ -552,7 +556,7 @@ class ParcelServiceTest {
                 .isInstanceOf(ConflictException.class)
                 .hasMessageContaining("A request is currently being processed");
 
-        verify(pricingClient, never()).acceptQuote(any(), any());
+        verify(pricingClient, never()).acceptQuote(any(), any(), any());
         verify(parcelRepository, never()).save(any());
     }
 
@@ -666,6 +670,464 @@ class ParcelServiceTest {
                 .hasMessageContaining("Parcel is already cancelled");
 
         verify(parcelRepository, never()).save(any());
+    }
+
+    // ---- bookings: who is quoted, what parcel.created tells ----
+
+    private static CreateMerchantParcelRequest merchantRequest(UUID merchantId, UUID quoteId) {
+        return new CreateMerchantParcelRequest(
+                merchantId, "EXT-1",
+                new RecipientDto("Amara Silva", "+94779876543", null),
+                new AddressDto("1 Galle Face", "Colombo", "00100"),
+                new AddressDto("40 High St", "Galle", "80000"),
+                new CreateMerchantParcelRequest.ParcelSpec(new BigDecimal("1.50"), ParcelSize.SMALL, "Shirt", null),
+                "Call first", quoteId);
+    }
+
+    private static CreateCustomerParcelRequest customerRequest(UUID quoteId, DeliveryType deliveryType) {
+        return new CreateCustomerParcelRequest(
+                new RecipientDto("Kasun Perera", "+94771234567", "kasun@example.com"),
+                new AddressDto("10 Temple Rd", "Colombo", "00300"),
+                new AddressDto("25 Main St", "Kandy", "20000"),
+                new BigDecimal("2.50"), ParcelSize.MEDIUM, "Books", deliveryType, "Fragile", quoteId);
+    }
+
+    private static PricingSnapshot priced(UUID quoteId, UUID pickupZone, UUID dropoffZone) {
+        return PricingSnapshot.of(quoteId, new BigDecimal("300.00"), new BigDecimal("100.00"),
+                new BigDecimal("50.00"), BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("450.00"), "LKR",
+                pickupZone, dropoffZone);
+    }
+
+    @Test
+    @DisplayName("A merchant booking without quoteId is priced by Parcel: a quote is asked for the merchant and accepted")
+    void testCreateMerchantParcelWithoutQuoteIsPricedByParcel() {
+        UUID merchantId = UUID.randomUUID();
+        UUID quoteId = UUID.randomUUID();
+        when(pricingClient.createQuote(any(BookingTerms.class))).thenReturn(quoteId);
+        when(pricingClient.acceptQuote(eq(quoteId), any(UUID.class), any(BookingTerms.class)))
+                .thenReturn(priced(quoteId, null, null));
+        when(trackingNumberGenerator.generate()).thenReturn("SD260010MER");
+        when(parcelRepository.existsByTrackingNumber("SD260010MER")).thenReturn(false);
+
+        InternalParcelBookingResponse response = parcelService.createMerchantParcel(
+                merchantRequest(merchantId, null), null);
+
+        var terms = new BookingTerms(merchantId.toString(), "Colombo", "Galle", new BigDecimal("1.50"),
+                ParcelSize.SMALL, DeliveryType.STANDARD);
+        verify(pricingClient).createQuote(terms);
+        verify(pricingClient).acceptQuote(quoteId, UUID.fromString(response.parcelId()), terms);
+        assertThat(response.trackingNo()).isEqualTo("SD260010MER");
+        assertThat(response.status()).isEqualTo("CREATED");
+        assertThat(response.fee().amount()).isEqualByComparingTo("450.00");
+        assertThat(response.fee().currency()).isEqualTo("LKR");
+        verify(parcelRepository).save(any(Parcel.class));
+    }
+
+    @Test
+    @DisplayName("A merchant booking that brings its own quote is accepted against that quote, owner unchecked")
+    void testCreateMerchantParcelWithQuoteUsesThatQuote() {
+        UUID merchantId = UUID.randomUUID();
+        UUID quoteId = UUID.randomUUID();
+        when(pricingClient.acceptQuote(eq(quoteId), any(UUID.class), any(BookingTerms.class)))
+                .thenReturn(priced(quoteId, null, null));
+        when(trackingNumberGenerator.generate()).thenReturn("SD260010OWN");
+
+        parcelService.createMerchantParcel(merchantRequest(merchantId, quoteId), null);
+
+        verify(pricingClient, never()).createQuote(any());
+        ArgumentCaptor<BookingTerms> terms = ArgumentCaptor.forClass(BookingTerms.class);
+        verify(pricingClient).acceptQuote(eq(quoteId), any(UUID.class), terms.capture());
+        assertThat(terms.getValue().owner()).isNull();
+        assertThat(terms.getValue().weightKg()).isEqualByComparingTo("1.50");
+        assertThat(terms.getValue().size()).isEqualTo(ParcelSize.SMALL);
+        assertThat(terms.getValue().deliveryType()).isEqualTo(DeliveryType.STANDARD);
+    }
+
+    @Test
+    @DisplayName("When Pricing cannot price a merchant booking nothing is saved and the error is passed on")
+    void testMerchantBookingThatCannotBePricedIsRejected() {
+        when(pricingClient.createQuote(any(BookingTerms.class))).thenThrow(
+                new UnprocessableException(ErrorCode.INVALID_QUOTE, "This booking cannot be priced"));
+
+        assertThatThrownBy(() -> parcelService.createMerchantParcel(merchantRequest(UUID.randomUUID(), null), null))
+                .isInstanceOf(UnprocessableException.class)
+                .hasMessageContaining("cannot be priced");
+
+        verify(pricingClient, never()).acceptQuote(any(), any(), any());
+        verify(parcelRepository, never()).save(any());
+        verify(outboxService, never()).recordEvent(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("A customer's quote must be for the customer, the booked weight, size and delivery type")
+    void testCustomerBookingChecksTheQuoteAgainstTheBooking() {
+        UUID quoteId = UUID.randomUUID();
+        when(pricingClient.acceptQuote(eq(quoteId), any(UUID.class), any(BookingTerms.class)))
+                .thenReturn(priced(quoteId, null, null));
+        when(trackingNumberGenerator.generate()).thenReturn("SD260011A", "SD260011B");
+
+        parcelService.createCustomerParcel(customerRequest(quoteId, null), "cust-7");
+        parcelService.createCustomerParcel(customerRequest(quoteId, DeliveryType.EXPRESS), "cust-7");
+
+        ArgumentCaptor<BookingTerms> terms = ArgumentCaptor.forClass(BookingTerms.class);
+        verify(pricingClient, times(2)).acceptQuote(eq(quoteId), any(UUID.class), terms.capture());
+        assertThat(terms.getAllValues().get(0)).isEqualTo(new BookingTerms("cust-7", "Colombo", "Kandy",
+                new BigDecimal("2.50"), ParcelSize.MEDIUM, DeliveryType.STANDARD));
+        assertThat(terms.getAllValues().get(1).deliveryType()).isEqualTo(DeliveryType.EXPRESS);
+    }
+
+    @Test
+    @DisplayName("A booking the quote does not match is rejected by Pricing and nothing is saved")
+    void testCustomerBookingThatDiffersFromTheQuoteIsRejected() {
+        UUID quoteId = UUID.randomUUID();
+        when(pricingClient.acceptQuote(eq(quoteId), any(UUID.class), any(BookingTerms.class)))
+                .thenThrow(new UnprocessableException(ErrorCode.INVALID_QUOTE,
+                        "The booked weight differs from the quoted weight; request a new estimate"));
+
+        assertThatThrownBy(() -> parcelService.createCustomerParcel(customerRequest(quoteId, null), "cust-7"))
+                .isInstanceOf(UnprocessableException.class)
+                .hasMessageContaining("booked weight differs");
+
+        verify(parcelRepository, never()).save(any());
+        verify(historyRepository, never()).save(any());
+        verify(outboxService, never()).recordEvent(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("parcel.created of a merchant parcel carries what Tracking and Reporting read, and no personal data")
+    @SuppressWarnings("unchecked")
+    void testParcelCreatedEventOfAMerchantParcel() {
+        UUID merchantId = UUID.randomUUID();
+        UUID quoteId = UUID.randomUUID();
+        UUID pickupZone = UUID.randomUUID();
+        UUID dropoffZone = UUID.randomUUID();
+        when(pricingClient.createQuote(any(BookingTerms.class))).thenReturn(quoteId);
+        when(pricingClient.acceptQuote(eq(quoteId), any(UUID.class), any(BookingTerms.class)))
+                .thenReturn(priced(quoteId, pickupZone, dropoffZone));
+        when(trackingNumberGenerator.generate()).thenReturn("SD260012MER");
+
+        InternalParcelBookingResponse response = parcelService.createMerchantParcel(
+                merchantRequest(merchantId, null), null);
+
+        ArgumentCaptor<Map<String, Object>> data = ArgumentCaptor.forClass(Map.class);
+        verify(outboxService).recordEvent(eq("parcel.created"), eq(response.parcelId()), data.capture());
+        assertThat(data.getValue()).containsEntry("parcelId", response.parcelId())
+                .containsEntry("trackingNo", "SD260012MER")
+                .containsEntry("merchantId", merchantId.toString())
+                .containsEntry("pickupCity", "Colombo")
+                .containsEntry("dropoffCity", "Galle")
+                .containsEntry("size", "SMALL")
+                .containsEntry("serviceType", "STANDARD")
+                .containsEntry("pickupZoneId", pickupZone.toString())
+                .containsEntry("dropoffZoneId", dropoffZone.toString())
+                .containsEntry("fee", "450.00")
+                .containsEntry("currency", "LKR")
+                .doesNotContainKey("customerId");
+        assertThat((BigDecimal) data.getValue().get("weightKg")).isEqualByComparingTo("1.50");
+        assertThat(data.getValue().toString()).doesNotContain("Amara").doesNotContain("0779876543")
+                .doesNotContain("Galle Face");
+    }
+
+    @Test
+    @DisplayName("parcel.created of a customer parcel leaves out the zone ids that the quote did not tell")
+    @SuppressWarnings("unchecked")
+    void testParcelCreatedEventOfACustomerParcelWithoutZones() {
+        UUID quoteId = UUID.randomUUID();
+        when(pricingClient.acceptQuote(eq(quoteId), any(UUID.class), any(BookingTerms.class)))
+                .thenReturn(priced(quoteId, null, null));
+        when(trackingNumberGenerator.generate()).thenReturn("SD260012CUS");
+
+        parcelService.createCustomerParcel(customerRequest(quoteId, DeliveryType.EXPRESS), "cust-7");
+
+        ArgumentCaptor<Map<String, Object>> data = ArgumentCaptor.forClass(Map.class);
+        verify(outboxService).recordEvent(eq("parcel.created"), any(), data.capture());
+        assertThat(data.getValue()).containsEntry("customerId", "cust-7")
+                .containsEntry("serviceType", "EXPRESS")
+                .containsEntry("weightKg", new BigDecimal("2.50"))
+                .containsEntry("pickupCity", "Colombo")
+                .containsEntry("dropoffCity", "Kandy")
+                .doesNotContainKeys("merchantId", "pickupZoneId", "dropoffZoneId");
+    }
+
+    // ---- the Dispatch service writes its assignment back (PATCH /internal/parcels/{id}/status) ----
+
+    private static Parcel parcelIn(UUID parcelId, ParcelStatus status, String courierId) {
+        Parcel parcel = Parcel.create(
+                parcelId, "SD260013DISP", "cust-1", null, "Recipient", "+94770000000", null,
+                "Pickup", "Colombo", "00100", "Dropoff", "Kandy", "20000",
+                new BigDecimal("1.00"), ParcelSize.SMALL, "Gift", DeliveryType.STANDARD, null, null, NOW);
+        if (status != ParcelStatus.CREATED) {
+            parcel.updateStatus(status, courierId, null, null, null, NOW);
+        }
+        return parcel;
+    }
+
+    private static CourierStatusUpdateRequest dispatchAssigns(String courierId) {
+        return new CourierStatusUpdateRequest(courierId, ParcelStatus.ASSIGNED, null, null, null, null, null,
+                "DISPATCH");
+    }
+
+    @Test
+    @DisplayName("Dispatch moves a CREATED parcel to ASSIGNED: courier set, history by DISPATCH, no second parcel.assigned")
+    void testDispatchAssignsCreatedParcel() {
+        UUID parcelId = UUID.randomUUID();
+        Parcel parcel = parcelIn(parcelId, ParcelStatus.CREATED, null);
+        when(parcelRepository.findById(parcelId)).thenReturn(Optional.of(parcel));
+        when(historyRepository.findMaxSequenceNumber(parcelId)).thenReturn(Optional.of(1));
+
+        parcelService.updateCourierStatus(parcelId, dispatchAssigns("11111111-2222-3333-4444-555555555555"));
+
+        assertThat(parcel.getStatus()).isEqualTo(ParcelStatus.ASSIGNED);
+        assertThat(parcel.getCourierId()).isEqualTo("11111111-2222-3333-4444-555555555555");
+        ArgumentCaptor<ParcelStatusHistory> history = ArgumentCaptor.forClass(ParcelStatusHistory.class);
+        verify(historyRepository).save(history.capture());
+        assertThat(history.getValue().getFromStatus()).isEqualTo("CREATED");
+        assertThat(history.getValue().getToStatus()).isEqualTo("ASSIGNED");
+        assertThat(history.getValue().getActorRole()).isEqualTo("DISPATCH");
+        assertThat(history.getValue().getChangedBy()).isEqualTo("dispatch-service");
+        assertThat(history.getValue().getSequenceNumber()).isEqualTo(2);
+        assertThat(history.getValue().getNotes()).isEqualTo("Assigned to a courier");
+        // Dispatch publishes parcel.assigned itself; a second one would be counted twice by every consumer.
+        verify(outboxService, never()).recordEvent(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Dispatch repeating the assignment for the same courier changes nothing")
+    void testDispatchAssignmentIsIdempotentForTheSameCourier() {
+        UUID parcelId = UUID.randomUUID();
+        Parcel parcel = parcelIn(parcelId, ParcelStatus.ASSIGNED, "CR-A");
+        when(parcelRepository.findById(parcelId)).thenReturn(Optional.of(parcel));
+
+        parcelService.updateCourierStatus(parcelId, dispatchAssigns("CR-A"), "dispatch-key-1");
+
+        assertThat(parcel.getStatus()).isEqualTo(ParcelStatus.ASSIGNED);
+        assertThat(parcel.getCourierId()).isEqualTo("CR-A");
+        verify(parcelRepository, never()).save(any());
+        verify(historyRepository, never()).save(any());
+        verify(outboxService, never()).recordEvent(any(), any(), any());
+        verify(idempotencyService).recordCompleted("dispatch-key-1", 204, null);
+    }
+
+    @Test
+    @DisplayName("Dispatch can move an ASSIGNED parcel to another courier; the history records the reassignment")
+    void testDispatchReassignsToAnotherCourier() {
+        UUID parcelId = UUID.randomUUID();
+        Parcel parcel = parcelIn(parcelId, ParcelStatus.ASSIGNED, "CR-A");
+        when(parcelRepository.findById(parcelId)).thenReturn(Optional.of(parcel));
+        when(historyRepository.findMaxSequenceNumber(parcelId)).thenReturn(Optional.of(2));
+
+        parcelService.updateCourierStatus(parcelId, dispatchAssigns("CR-B"));
+
+        assertThat(parcel.getStatus()).isEqualTo(ParcelStatus.ASSIGNED);
+        assertThat(parcel.getCourierId()).isEqualTo("CR-B");
+        verify(parcelRepository).save(parcel);
+        ArgumentCaptor<ParcelStatusHistory> history = ArgumentCaptor.forClass(ParcelStatusHistory.class);
+        verify(historyRepository).save(history.capture());
+        assertThat(history.getValue().getFromStatus()).isEqualTo("ASSIGNED");
+        assertThat(history.getValue().getToStatus()).isEqualTo("ASSIGNED");
+        assertThat(history.getValue().getNotes()).isEqualTo("Reassigned to another courier");
+        verify(outboxService, never()).recordEvent(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Dispatch can give a RESCHEDULED parcel to a new courier")
+    void testDispatchAssignsRescheduledParcelToAnotherCourier() {
+        UUID parcelId = UUID.randomUUID();
+        Parcel parcel = parcelIn(parcelId, ParcelStatus.RESCHEDULED, "CR-A");
+        when(parcelRepository.findById(parcelId)).thenReturn(Optional.of(parcel));
+        when(historyRepository.findMaxSequenceNumber(parcelId)).thenReturn(Optional.of(3));
+
+        parcelService.updateCourierStatus(parcelId, dispatchAssigns("CR-B"));
+
+        assertThat(parcel.getStatus()).isEqualTo(ParcelStatus.ASSIGNED);
+        assertThat(parcel.getCourierId()).isEqualTo("CR-B");
+        verify(outboxService, never()).recordEvent(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Dispatch repeating its assignment for the courier who has taken the parcel on since changes nothing")
+    void testDispatchRetryForTheSameCourierAfterTheParcelMovedOnIsANoOp() {
+        for (ParcelStatus status : List.of(ParcelStatus.PICKED_UP, ParcelStatus.IN_TRANSIT,
+                ParcelStatus.OUT_FOR_DELIVERY, ParcelStatus.DELIVERED, ParcelStatus.FAILED, ParcelStatus.RETURNED)) {
+            UUID parcelId = UUID.randomUUID();
+            Parcel parcel = parcelIn(parcelId, status, "CR-A");
+            when(parcelRepository.findById(parcelId)).thenReturn(Optional.of(parcel));
+
+            parcelService.updateCourierStatus(parcelId, dispatchAssigns("CR-A"), "retry-" + status);
+
+            assertThat(parcel.getStatus()).isEqualTo(status);
+            assertThat(parcel.getCourierId()).isEqualTo("CR-A");
+            verify(idempotencyService).recordCompleted("retry-" + status, 204, null);
+        }
+        verify(parcelRepository, never()).save(any());
+        verify(historyRepository, never()).save(any());
+        verify(outboxService, never()).recordEvent(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("A cancelled parcel cannot be assigned again, not even to the courier it had")
+    void testDispatchCannotAssignACancelledParcelToItsOldCourier() {
+        UUID parcelId = UUID.randomUUID();
+        when(parcelRepository.findById(parcelId))
+                .thenReturn(Optional.of(parcelIn(parcelId, ParcelStatus.CANCELLED, "CR-A")));
+
+        assertThatThrownBy(() -> parcelService.updateCourierStatus(parcelId, dispatchAssigns("CR-A")))
+                .isInstanceOf(ConflictException.class)
+                .extracting("code").isEqualTo(ErrorCode.INVALID_STATE);
+    }
+
+    @Test
+    @DisplayName("Dispatch cannot assign a parcel that has moved on or is finished")
+    void testDispatchCannotAssignAParcelThatMovedOn() {
+        for (ParcelStatus status : List.of(ParcelStatus.PICKED_UP, ParcelStatus.IN_TRANSIT, ParcelStatus.DELIVERED,
+                ParcelStatus.CANCELLED)) {
+            UUID parcelId = UUID.randomUUID();
+            when(parcelRepository.findById(parcelId)).thenReturn(Optional.of(parcelIn(parcelId, status, "CR-A")));
+
+            assertThatThrownBy(() -> parcelService.updateCourierStatus(parcelId, dispatchAssigns("CR-B")))
+                    .isInstanceOf(ConflictException.class)
+                    .extracting("code").isEqualTo(ErrorCode.INVALID_STATE);
+        }
+        verify(parcelRepository, never()).save(any());
+        verify(historyRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Only source DISPATCH may take a parcel from its courier: the source is not case sensitive, others are not Dispatch")
+    void testOnlyDispatchMayChangeTheCourierOfAnAssignedParcel() {
+        UUID parcelId = UUID.randomUUID();
+        Parcel parcel = parcelIn(parcelId, ParcelStatus.ASSIGNED, "CR-A");
+        when(parcelRepository.findById(parcelId)).thenReturn(Optional.of(parcel));
+        when(historyRepository.findMaxSequenceNumber(parcelId)).thenReturn(Optional.of(2));
+
+        var courierClaim = new CourierStatusUpdateRequest("CR-B", ParcelStatus.ASSIGNED, null, null, null, null, null,
+                "COURIER");
+        assertThatThrownBy(() -> parcelService.updateCourierStatus(parcelId, courierClaim))
+                .isInstanceOf(ConflictException.class)
+                .extracting("code").isEqualTo(ErrorCode.COURIER_MISMATCH);
+        assertThat(parcel.getCourierId()).isEqualTo("CR-A");
+
+        parcelService.updateCourierStatus(parcelId, new CourierStatusUpdateRequest("CR-B", ParcelStatus.ASSIGNED,
+                null, null, null, null, null, "dispatch"));
+        assertThat(parcel.getCourierId()).isEqualTo("CR-B");
+    }
+
+    @Test
+    @DisplayName("After Dispatch assigned it, the assigned courier moves the parcel on and the old one cannot")
+    void testCourierUpdatesFollowTheDispatchAssignment() {
+        UUID parcelId = UUID.randomUUID();
+        Parcel parcel = parcelIn(parcelId, ParcelStatus.CREATED, null);
+        when(parcelRepository.findById(parcelId)).thenReturn(Optional.of(parcel));
+        when(historyRepository.findMaxSequenceNumber(parcelId)).thenReturn(Optional.of(1));
+
+        parcelService.updateCourierStatus(parcelId, dispatchAssigns("CR-B"));
+        var wrongCourier = new CourierStatusUpdateRequest("CR-A", ParcelStatus.PICKED_UP, null, null, null, null, null);
+        assertThatThrownBy(() -> parcelService.updateCourierStatus(parcelId, wrongCourier))
+                .isInstanceOf(ConflictException.class)
+                .extracting("code").isEqualTo(ErrorCode.COURIER_MISMATCH);
+        parcelService.updateCourierStatus(parcelId,
+                new CourierStatusUpdateRequest("CR-B", ParcelStatus.PICKED_UP, null, null, null, null, null));
+
+        assertThat(parcel.getStatus()).isEqualTo(ParcelStatus.PICKED_UP);
+        verify(outboxService).recordEvent(eq("parcel.status.picked_up"), eq(parcelId.toString()), any());
+        verify(outboxService, never()).recordEvent(eq("parcel.assigned"), any(), any());
+    }
+
+    // ---- an idempotency key of a request that fails is released (M-24) ----
+
+    @Test
+    @DisplayName("A failed booking releases its idempotency key once its transaction has rolled back")
+    void testFailedBookingReleasesItsIdempotencyKey() {
+        UUID quoteId = UUID.randomUUID();
+        when(pricingClient.acceptQuote(eq(quoteId), any(UUID.class), any(BookingTerms.class)))
+                .thenThrow(new ServiceUnavailableException(ErrorCode.PRICING_SERVICE_UNAVAILABLE, "Pricing is down"));
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            assertThatThrownBy(() -> parcelService.createCustomerParcel(customerRequest(quoteId, null), "cust-1", "k-1"))
+                    .isInstanceOf(ServiceUnavailableException.class);
+            verify(idempotencyService, never()).release(any());
+
+            completeTransaction(TransactionSynchronization.STATUS_ROLLED_BACK);
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+
+        verify(idempotencyService).release("customer:cust-1:k-1");
+    }
+
+    @Test
+    @DisplayName("A booking that commits keeps its idempotency key for replays")
+    void testCommittedBookingKeepsItsIdempotencyKey() {
+        UUID quoteId = UUID.randomUUID();
+        when(pricingClient.acceptQuote(eq(quoteId), any(UUID.class), any(BookingTerms.class)))
+                .thenReturn(priced(quoteId, null, null));
+        when(trackingNumberGenerator.generate()).thenReturn("SD260014KEEP");
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            parcelService.createCustomerParcel(customerRequest(quoteId, null), "cust-1", "k-2");
+            completeTransaction(TransactionSynchronization.STATUS_COMMITTED);
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+
+        verify(idempotencyService, never()).release(any());
+    }
+
+    @Test
+    @DisplayName("Merchant bookings and status updates release their keys when they fail, too")
+    void testMerchantBookingAndStatusUpdateReleaseTheirKeys() {
+        UUID parcelId = UUID.randomUUID();
+        when(pricingClient.createQuote(any(BookingTerms.class))).thenThrow(
+                new ServiceUnavailableException(ErrorCode.PRICING_SERVICE_UNAVAILABLE, "Pricing is down"));
+        when(idempotencyService.startOrCheckReplay(eq("status-key"), any()))
+                .thenReturn(IdempotencyService.ReplayStatus.NEW);
+        when(parcelRepository.findById(parcelId)).thenReturn(Optional.empty());
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            assertThatThrownBy(() -> parcelService.createMerchantParcel(merchantRequest(UUID.randomUUID(), null),
+                    "order-key")).isInstanceOf(ServiceUnavailableException.class);
+            assertThatThrownBy(() -> parcelService.updateCourierStatus(parcelId, dispatchAssigns("CR-A"),
+                    "status-key")).isInstanceOf(NotFoundException.class);
+
+            completeTransaction(TransactionSynchronization.STATUS_ROLLED_BACK);
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+
+        verify(idempotencyService).release("order-key");
+        verify(idempotencyService).release("status-key");
+    }
+
+    @Test
+    @DisplayName("A replayed or conflicting key was not claimed by this request, so it is not released")
+    void testKeyThatThisRequestDidNotClaimIsNotReleased() {
+        var cached = new InternalParcelBookingResponse(UUID.randomUUID().toString(), "SD1", "CREATED",
+                new MoneyDto(new BigDecimal("1.00"), "LKR"));
+        var request = merchantRequest(UUID.randomUUID(), null);
+        when(idempotencyService.startOrGetReplay("replayed", request, InternalParcelBookingResponse.class))
+                .thenReturn(Optional.of(cached));
+        when(idempotencyService.startOrGetReplay("busy", request, InternalParcelBookingResponse.class))
+                .thenThrow(new ConflictException(ErrorCode.IDEMPOTENCY_KEY_IN_USE, "still running"));
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            assertThat(parcelService.createMerchantParcel(request, "replayed")).isEqualTo(cached);
+            assertThatThrownBy(() -> parcelService.createMerchantParcel(request, "busy"))
+                    .isInstanceOf(ConflictException.class);
+
+            assertThat(TransactionSynchronizationManager.getSynchronizations()).isEmpty();
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    private static void completeTransaction(int status) {
+        for (TransactionSynchronization synchronization : TransactionSynchronizationManager.getSynchronizations()) {
+            synchronization.afterCompletion(status);
+        }
     }
 
     @Test

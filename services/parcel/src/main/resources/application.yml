@@ -4,3 +4,16 @@ server:
 spring:
   application:
     name: parcel-service
+  rabbitmq:
+    # Broker settings are bound from SPRING_RABBITMQ_*. The outbox relay marks an event as sent only when the broker
+    # has confirmed it.
+    publisher-confirm-type: correlated
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      show-details: never

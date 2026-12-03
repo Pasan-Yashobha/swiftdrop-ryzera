@@ -67,7 +67,7 @@ class SecurityComponentsTest {
         AppProperties properties = new AppProperties(
                 new AppProperties.Security("valid-secret", "", "", ""),
                 new AppProperties.Pricing("http://pricing:8080", 1000, 2000),
-                new AppProperties.Rabbit("exchange", "dlx", 1000L)
+                new AppProperties.Rabbit("exchange", "dlx", 1000L, 5000)
         );
         InternalTokenFilter filter = new InternalTokenFilter(properties, new ApiErrorFactory(clock), objectMapper);
 
@@ -86,7 +86,7 @@ class SecurityComponentsTest {
         AppProperties properties = new AppProperties(
                 new AppProperties.Security("valid-secret", "", "", ""),
                 new AppProperties.Pricing("http://pricing:8080", 1000, 2000),
-                new AppProperties.Rabbit("exchange", "dlx", 1000L)
+                new AppProperties.Rabbit("exchange", "dlx", 1000L, 5000)
         );
         InternalTokenFilter filter = new InternalTokenFilter(properties, new ApiErrorFactory(clock), objectMapper);
 
@@ -108,7 +108,7 @@ class SecurityComponentsTest {
             AppProperties properties = new AppProperties(
                     new AppProperties.Security("valid-secret", "", "", ""),
                     new AppProperties.Pricing("http://pricing:8080", 1000, 2000),
-                    new AppProperties.Rabbit("exchange", "dlx", 1000L)
+                    new AppProperties.Rabbit("exchange", "dlx", 1000L, 5000)
             );
             InternalTokenFilter filter = new InternalTokenFilter(properties, new ApiErrorFactory(clock), objectMapper);
 

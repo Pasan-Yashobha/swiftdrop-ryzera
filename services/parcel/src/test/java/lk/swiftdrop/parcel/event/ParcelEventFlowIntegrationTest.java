@@ -23,6 +23,7 @@ import lk.swiftdrop.parcel.parcel.dto.CourierStatusUpdateRequest;
 import lk.swiftdrop.parcel.parcel.dto.CreateCustomerParcelRequest;
 import lk.swiftdrop.parcel.parcel.dto.CustomerParcelDetailResponse;
 import lk.swiftdrop.parcel.parcel.dto.RecipientDto;
+import lk.swiftdrop.parcel.pricing.BookingTerms;
 import lk.swiftdrop.parcel.pricing.PricingClient;
 import lk.swiftdrop.parcel.pricing.PricingSnapshot;
 import org.junit.jupiter.api.AfterEach;
@@ -32,6 +33,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.MDC;
 import org.springframework.amqp.AmqpConnectException;
+import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageProperties;
@@ -47,6 +49,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.times;
@@ -107,16 +110,28 @@ class ParcelEventFlowIntegrationTest {
     void cleanState() {
         MDC.clear();
         reset(rabbitTemplate, pricingClient);
+        brokerConfirmsEveryMessage();
         idempotencyRepository.deleteAll();
         outboxRepository.deleteAll();
         historyRepository.deleteAll();
         parcelRepository.deleteAll();
     }
 
+    /** The relay marks an event as sent only when the broker confirms it: the mock broker answers with an ack. */
+    private void brokerConfirmsEveryMessage() {
+        doAnswer(invocation -> {
+            CorrelationData correlation = invocation.getArgument(3);
+            correlation.getFuture().complete(new CorrelationData.Confirm(true, null));
+            return null;
+        }).when(rabbitTemplate).send(any(), any(), any(Message.class), any(CorrelationData.class));
+    }
+
     @Test
     @DisplayName("Event Flow: Customer parcel booking commits to DB, persists outbox record, and OutboxRelay publishes parcel.created event")
     void testCustomerParcelBooking_eventFlow() throws Exception {
         UUID quoteId = UUID.randomUUID();
+        UUID pickupZone = UUID.randomUUID();
+        UUID dropoffZone = UUID.randomUUID();
         PricingSnapshot pricing = PricingSnapshot.of(
                 quoteId,
                 new BigDecimal("300.00"),
@@ -125,9 +140,11 @@ class ParcelEventFlowIntegrationTest {
                 BigDecimal.ZERO,
                 BigDecimal.ZERO,
                 new BigDecimal("450.00"),
-                "LKR"
+                "LKR",
+                pickupZone,
+                dropoffZone
         );
-        when(pricingClient.acceptQuote(eq(quoteId), any(UUID.class))).thenReturn(pricing);
+        when(pricingClient.acceptQuote(eq(quoteId), any(UUID.class), any(BookingTerms.class))).thenReturn(pricing);
 
         String correlationId = "corr-flow-booking-" + UUID.randomUUID();
         MDC.put(CorrelationIdFilter.MDC_KEY, correlationId);
@@ -142,7 +159,7 @@ class ParcelEventFlowIntegrationTest {
 
         // 1. Execute booking
         CustomerParcelDetailResponse response = parcelService.createCustomerParcel(request, "cust-flow-user-1");
-        verify(pricingClient).acceptQuote(eq(quoteId), eq(response.id()));
+        verify(pricingClient).acceptQuote(eq(quoteId), eq(response.id()), any(BookingTerms.class));
 
         // 2. Verify JPA domain commit and database state pre-relay
         UUID parcelId = response.id();
@@ -173,7 +190,7 @@ class ParcelEventFlowIntegrationTest {
 
         // 4. Verify RabbitMQ boundary publication and payload structure
         ArgumentCaptor<Message> messageCaptor = ArgumentCaptor.forClass(Message.class);
-        verify(rabbitTemplate).send(eq("swiftdrop.events"), eq("parcel.created"), messageCaptor.capture());
+        verify(rabbitTemplate).send(eq("swiftdrop.events"), eq("parcel.created"), messageCaptor.capture(), any(CorrelationData.class));
 
         Message amqpMessage = messageCaptor.getValue();
         assertThat(amqpMessage.getMessageProperties().getContentType()).isEqualTo(MessageProperties.CONTENT_TYPE_JSON);
@@ -192,6 +209,23 @@ class ParcelEventFlowIntegrationTest {
         assertThat(data.path("parcelId").asText()).isEqualTo(parcelId.toString());
         assertThat(data.path("trackingNo").asText()).isEqualTo(savedParcel.getTrackingNumber());
         assertThat(data.path("customerId").asText()).isEqualTo("cust-flow-user-1");
+
+        // What Tracking (route and parcel details) and Reporting (zones, fee) read from parcel.created
+        assertThat(data.path("pickupCity").asText()).isEqualTo("Colombo");
+        assertThat(data.path("dropoffCity").asText()).isEqualTo("Kandy");
+        assertThat(data.path("size").asText()).isEqualTo("MEDIUM");
+        assertThat(data.path("weightKg").decimalValue()).isEqualByComparingTo("2.50");
+        assertThat(data.path("serviceType").asText()).isEqualTo("STANDARD");
+        assertThat(data.path("pickupZoneId").asText()).isEqualTo(pickupZone.toString());
+        assertThat(data.path("dropoffZoneId").asText()).isEqualTo(dropoffZone.toString());
+        assertThat(data.path("fee").asText()).isEqualTo("450.00");
+        assertThat(data.path("currency").asText()).isEqualTo("LKR");
+        assertThat(savedParcel.getPickupZoneId()).isEqualTo(pickupZone);
+        assertThat(savedParcel.getDropoffZoneId()).isEqualTo(dropoffZone);
+        // No personal data in the event
+        assertThat(data.has("recipientName")).isFalse();
+        assertThat(data.has("recipientPhone")).isFalse();
+        assertThat(data.has("pickupAddressLine")).isFalse();
 
         // 5. Verify database published-state update post-relay
         OutboxEvent updatedEvent = outboxRepository.findById(persistedEvent.getId()).orElseThrow();
@@ -272,7 +306,7 @@ class ParcelEventFlowIntegrationTest {
 
         // Broker assertions
         ArgumentCaptor<Message> messageCaptor = ArgumentCaptor.forClass(Message.class);
-        verify(rabbitTemplate).send(eq("swiftdrop.events"), eq("parcel.status.delivered"), messageCaptor.capture());
+        verify(rabbitTemplate).send(eq("swiftdrop.events"), eq("parcel.status.delivered"), messageCaptor.capture(), any(CorrelationData.class));
 
         JsonNode json = objectMapper.readTree(messageCaptor.getValue().getBody());
         assertThat(json.path("eventType").asText()).isEqualTo("parcel.status.delivered");
@@ -323,7 +357,7 @@ class ParcelEventFlowIntegrationTest {
 
         // Simulate broker disconnection
         doThrow(new AmqpConnectException(new ConnectException("Temporary RabbitMQ network partition")))
-                .when(rabbitTemplate).send(any(), any(), any(Message.class));
+                .when(rabbitTemplate).send(any(), any(), any(Message.class), any(CorrelationData.class));
 
         // 1. Relay attempt fails
         outboxRelay.publishPendingEvents();
@@ -335,11 +369,12 @@ class ParcelEventFlowIntegrationTest {
 
         // 2. Broker recovers
         reset(rabbitTemplate);
+        brokerConfirmsEveryMessage();
 
         // 3. Subsequent relay attempt succeeds
         outboxRelay.publishPendingEvents();
 
-        verify(rabbitTemplate).send(eq("swiftdrop.events"), eq("parcel.created"), any(Message.class));
+        verify(rabbitTemplate).send(eq("swiftdrop.events"), eq("parcel.created"), any(Message.class), any(CorrelationData.class));
 
         OutboxEvent recoveredState = outboxRepository.findById(event.getId()).orElseThrow();
         assertThat(recoveredState.getPublishedAt()).isNotNull();
@@ -361,7 +396,7 @@ class ParcelEventFlowIntegrationTest {
                 new BigDecimal("400.00"),
                 "LKR"
         );
-        when(pricingClient.acceptQuote(eq(quoteId), any(UUID.class))).thenReturn(pricing);
+        when(pricingClient.acceptQuote(eq(quoteId), any(UUID.class), any(BookingTerms.class))).thenReturn(pricing);
 
         var recipient = new RecipientDto("Nimali Perera", "+94711122334", "nimali@example.com");
         var pickup = new AddressDto("12 Flower Rd", "Colombo", "00700");
@@ -403,11 +438,11 @@ class ParcelEventFlowIntegrationTest {
         assertThat(outboxRepository.count()).isEqualTo(1L);
 
         // Assert pricing service was NOT called twice (quote was accepted only once)
-        verify(pricingClient, times(1)).acceptQuote(eq(quoteId), eq(firstResponse.id()));
+        verify(pricingClient, times(1)).acceptQuote(eq(quoteId), eq(firstResponse.id()), any(BookingTerms.class));
 
         // 3. Relay pending events - should publish exactly 1 event to broker
         outboxRelay.publishPendingEvents();
-        verify(rabbitTemplate, times(1)).send(eq("swiftdrop.events"), eq("parcel.created"), any(Message.class));
+        verify(rabbitTemplate, times(1)).send(eq("swiftdrop.events"), eq("parcel.created"), any(Message.class), any(CorrelationData.class));
     }
 
     @Test

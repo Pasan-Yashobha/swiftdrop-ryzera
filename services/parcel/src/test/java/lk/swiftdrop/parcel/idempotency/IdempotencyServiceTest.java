@@ -19,6 +19,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -222,5 +223,32 @@ class IdempotencyServiceTest {
         assertThat(record.getStatus()).isEqualTo(IdempotencyRecord.Status.COMPLETED);
         assertThat(record.getResponseStatus()).isEqualTo(204);
         assertThat(record.getResponseBody()).isEqualTo("");
+    }
+
+    @Test
+    @DisplayName("release deletes the IN_PROGRESS record of a failed request so the key can be used again")
+    void testReleaseDeletesAnInProgressRecord() {
+        IdempotencyRecord inProgress = new IdempotencyRecord("failed-key", "hash", NOW, NOW.plusSeconds(3600));
+        when(repository.findByIdempotencyKey("failed-key")).thenReturn(Optional.of(inProgress));
+
+        idempotencyService.release("failed-key");
+
+        verify(repository).delete(inProgress);
+    }
+
+    @Test
+    @DisplayName("release keeps a COMPLETED record (its response is what a retry gets) and ignores unknown or blank keys")
+    void testReleaseKeepsCompletedRecordsAndIgnoresUnknownKeys() {
+        IdempotencyRecord completed = new IdempotencyRecord("done-key", "hash", NOW, NOW.plusSeconds(3600));
+        completed.markCompleted(201, "{}");
+        when(repository.findByIdempotencyKey("done-key")).thenReturn(Optional.of(completed));
+        when(repository.findByIdempotencyKey("unknown-key")).thenReturn(Optional.empty());
+
+        idempotencyService.release("done-key");
+        idempotencyService.release("unknown-key");
+        idempotencyService.release("  ");
+        idempotencyService.release(null);
+
+        verify(repository, never()).delete(any(IdempotencyRecord.class));
     }
 }

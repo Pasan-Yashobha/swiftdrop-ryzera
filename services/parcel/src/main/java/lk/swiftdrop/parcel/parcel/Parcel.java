@@ -79,6 +79,12 @@ public class Parcel {
     @Column(name = "quote_id")
     private UUID quoteId;
 
+    @Column(name = "pickup_zone_id")
+    private UUID pickupZoneId;
+
+    @Column(name = "dropoff_zone_id")
+    private UUID dropoffZoneId;
+
     @Column(name = "base_amount", nullable = false, precision = 10, scale = 2)
     private BigDecimal baseAmount;
 
@@ -172,6 +178,8 @@ public class Parcel {
 
         if (pricing != null) {
             p.quoteId = pricing.quoteId();
+            p.pickupZoneId = pricing.originZoneId();
+            p.dropoffZoneId = pricing.destinationZoneId();
             p.baseAmount = pricing.baseAmount();
             p.weightAmount = pricing.weightAmount();
             p.sizeAmount = pricing.sizeAmount();
@@ -235,6 +243,8 @@ public class Parcel {
     public String getNotes() { return notes; }
     public ParcelStatus getStatus() { return status; }
     public UUID getQuoteId() { return quoteId; }
+    public UUID getPickupZoneId() { return pickupZoneId; }
+    public UUID getDropoffZoneId() { return dropoffZoneId; }
     public BigDecimal getBaseAmount() { return baseAmount; }
     public BigDecimal getWeightAmount() { return weightAmount; }
     public BigDecimal getSizeAmount() { return sizeAmount; }

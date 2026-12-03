@@ -164,6 +164,21 @@ public class IdempotencyService {
         }
     }
 
+    /**
+     * Gives up the key of a request that failed, so that a retry starts afresh instead of being answered with
+     * {@code IDEMPOTENCY_KEY_IN_USE} for good. Runs in a transaction of its own, like the claim it undoes. A completed
+     * record stays: its response is what a retry has to get.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void release(String key) {
+        if (key == null || key.isBlank()) {
+            return;
+        }
+        repository.findByIdempotencyKey(key)
+                .filter(record -> record.getStatus() == IdempotencyRecord.Status.IN_PROGRESS)
+                .ifPresent(repository::delete);
+    }
+
     @Transactional(propagation = Propagation.REQUIRED)
     public void recordCompleted(String key, int status, Object responseBody) {
         if (key == null || key.isBlank()) {

@@ -23,6 +23,10 @@ management:
   health:
     rabbit:
       enabled: false
+  prometheus:
+    metrics:
+      export:
+        enabled: true
 
 swiftdrop:
   security:

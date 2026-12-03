@@ -1,12 +1,15 @@
 package lk.swiftdrop.parcel.parcel;
 
+import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import lk.swiftdrop.parcel.common.BadRequestException;
 import lk.swiftdrop.parcel.common.ConflictException;
@@ -17,15 +20,22 @@ import lk.swiftdrop.parcel.common.PageResponse;
 import lk.swiftdrop.parcel.event.OutboxService;
 import lk.swiftdrop.parcel.idempotency.IdempotencyService;
 import lk.swiftdrop.parcel.parcel.dto.*;
+import lk.swiftdrop.parcel.pricing.BookingTerms;
 import lk.swiftdrop.parcel.pricing.PricingClient;
 import lk.swiftdrop.parcel.pricing.PricingSnapshot;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 public class ParcelService {
+
+    /** The parcel has been assigned already and has moved on: a repeated assignment for its courier changes nothing. */
+    private static final Set<ParcelStatus> PAST_ASSIGNMENT = EnumSet.of(ParcelStatus.PICKED_UP, ParcelStatus.IN_TRANSIT,
+            ParcelStatus.OUT_FOR_DELIVERY, ParcelStatus.DELIVERED, ParcelStatus.FAILED, ParcelStatus.RETURNED);
 
     private final ParcelRepository parcelRepository;
     private final ParcelStatusHistoryRepository historyRepository;
@@ -72,10 +82,14 @@ public class ParcelService {
             if (cached.isPresent()) {
                 return cached.get();
             }
+            releaseKeyUnlessCommitted(scopedKey);
         }
 
         UUID parcelId = UUID.randomUUID();
-        PricingSnapshot pricing = pricingClient.acceptQuote(request.quoteId(), parcelId);
+        DeliveryType deliveryType = request.deliveryType() != null ? request.deliveryType() : DeliveryType.STANDARD;
+        BookingTerms terms = new BookingTerms(customerId, request.pickup().city(), request.dropoff().city(),
+                request.weightKg(), request.size(), deliveryType);
+        PricingSnapshot pricing = pricingClient.acceptQuote(request.quoteId(), parcelId, terms);
         String trackingNumber = generateUniqueTrackingNumber();
         Instant now = clock.instant();
 
@@ -96,7 +110,7 @@ public class ParcelService {
                 request.weightKg(),
                 request.size(),
                 request.description(),
-                request.deliveryType(),
+                deliveryType,
                 request.notes(),
                 pricing,
                 now);
@@ -107,11 +121,7 @@ public class ParcelService {
                 customerId, "CUSTOMER", "Parcel created by customer", now);
         historyRepository.save(history);
 
-        Map<String, Object> eventData = new LinkedHashMap<>();
-        eventData.put("parcelId", parcelId.toString());
-        eventData.put("trackingNo", trackingNumber);
-        eventData.put("customerId", customerId);
-        outboxService.recordEvent("parcel.created", parcelId.toString(), eventData);
+        outboxService.recordEvent("parcel.created", parcelId.toString(), parcelCreatedData(parcel));
 
         CustomerParcelDetailResponse response = toDetailResponse(parcel, List.of(toHistoryDto(history)));
 
@@ -143,10 +153,19 @@ public class ParcelService {
             if (cached.isPresent()) {
                 return cached.get();
             }
+            releaseKeyUnlessCommitted(idempotencyKey);
         }
 
         UUID parcelId = UUID.randomUUID();
-        PricingSnapshot pricing = pricingClient.acceptQuote(request.quoteId(), parcelId);
+        // A merchant order carries no quote (the Merchant service has no price), so Parcel asks Pricing for one,
+        // which belongs to the merchant. A quote that is passed in belongs to someone Parcel cannot identify.
+        boolean ownQuote = request.quoteId() == null;
+        BookingTerms terms = new BookingTerms(request.merchantId().toString(), request.pickup().city(),
+                request.dropoff().city(), request.parcel().weightKg(), request.parcel().size(),
+                DeliveryType.STANDARD);
+        UUID quoteId = ownQuote ? pricingClient.createQuote(terms) : request.quoteId();
+        PricingSnapshot pricing = pricingClient.acceptQuote(quoteId, parcelId,
+                ownQuote ? terms : terms.withoutOwner());
         String trackingNumber = generateUniqueTrackingNumber();
         Instant now = clock.instant();
 
@@ -178,11 +197,7 @@ public class ParcelService {
                 request.merchantId().toString(), "MERCHANT", "Parcel created by merchant order", now);
         historyRepository.save(history);
 
-        Map<String, Object> eventData = new LinkedHashMap<>();
-        eventData.put("parcelId", parcelId.toString());
-        eventData.put("trackingNo", trackingNumber);
-        eventData.put("merchantId", request.merchantId().toString());
-        outboxService.recordEvent("parcel.created", parcelId.toString(), eventData);
+        outboxService.recordEvent("parcel.created", parcelId.toString(), parcelCreatedData(parcel));
 
         var response = new InternalParcelBookingResponse(
                 parcelId.toString(),
@@ -210,6 +225,7 @@ public class ParcelService {
             if (replayStatus == IdempotencyService.ReplayStatus.REPLAY) {
                 return;
             }
+            releaseKeyUnlessCommitted(idempotencyKey);
         }
 
         Parcel parcel = parcelRepository.findById(parcelId)
@@ -217,12 +233,16 @@ public class ParcelService {
 
         ParcelStatus fromStatus = parcel.getStatus();
         ParcelStatus toStatus = request.status();
+        // The Dispatch service decides who gets a parcel, and writes that decision back: an assignment, or the move
+        // of a parcel to another courier. It publishes parcel.assigned / parcel.reassigned itself.
+        boolean assignedByDispatch = toStatus == ParcelStatus.ASSIGNED && request.byDispatch();
+        boolean heldByAnotherCourier = parcel.getCourierId() != null && !parcel.getCourierId().isBlank()
+                && !parcel.getCourierId().equals(request.courierId());
 
         // 1. Courier assignment validation
         if (toStatus == ParcelStatus.ASSIGNED) {
-            // Assignment transition: if already assigned to a DIFFERENT courier, reject
-            if (parcel.getCourierId() != null && !parcel.getCourierId().isBlank()
-                    && !parcel.getCourierId().equals(request.courierId())) {
+            // Assignment transition: if already assigned to a DIFFERENT courier, only Dispatch may change that
+            if (heldByAnotherCourier && !assignedByDispatch) {
                 throw new ConflictException(ErrorCode.COURIER_MISMATCH,
                         "Courier '" + request.courierId() + "' cannot claim parcel " + parcelId
                                 + " already assigned to courier '" + parcel.getCourierId() + "'");
@@ -243,12 +263,23 @@ public class ParcelService {
             }
         }
 
+        // Dispatch repeating an assignment (a retry after a lost answer) when the courier has taken the parcel on
+        // since: it is that courier's parcel, so there is nothing to do and nothing to refuse.
+        if (assignedByDispatch && !heldByAnotherCourier && parcel.getCourierId() != null
+                && PAST_ASSIGNMENT.contains(fromStatus)) {
+            if (idempotencyKey != null && !idempotencyKey.isBlank()) {
+                idempotencyService.recordCompleted(idempotencyKey, 204, null);
+            }
+            return;
+        }
+
         // 2. Validate state transition
         stateMachine.validateTransition(fromStatus, toStatus);
 
-        // 3. Repeated same-state check (idempotent no-op for repeated requests without
-        // or with key)
-        if (fromStatus == toStatus) {
+        // 3. Repeated same-state check (idempotent no-op for repeated requests without or with key). The one change
+        // within the same state is Dispatch moving an assigned parcel to another courier.
+        boolean reassignedByDispatch = assignedByDispatch && fromStatus == toStatus && heldByAnotherCourier;
+        if (fromStatus == toStatus && !reassignedByDispatch) {
             if (idempotencyKey != null && !idempotencyKey.isBlank()) {
                 idempotencyService.recordCompleted(idempotencyKey, 204, null);
             }
@@ -263,13 +294,18 @@ public class ParcelService {
 
         // 5. Append status history
         int nextSeq = historyRepository.findMaxSequenceNumber(parcelId).orElse(0) + 1;
-        ParcelStatusHistory history = new ParcelStatusHistory(
-                UUID.randomUUID(), parcelId, nextSeq, fromStatus.name(), toStatus.name(),
-                request.courierId(), "COURIER", request.note(), now);
+        ParcelStatusHistory history = assignedByDispatch
+                ? new ParcelStatusHistory(UUID.randomUUID(), parcelId, nextSeq, fromStatus.name(), toStatus.name(),
+                        "dispatch-service", "DISPATCH",
+                        request.note() != null ? request.note() : assignmentNote(reassignedByDispatch), now)
+                : new ParcelStatusHistory(UUID.randomUUID(), parcelId, nextSeq, fromStatus.name(), toStatus.name(),
+                        request.courierId(), "COURIER", request.note(), now);
         historyRepository.save(history);
 
-        // 6. Record outbox event
-        recordStatusEvent(parcel, fromStatus, toStatus, request.courierId(), request.failureReason(), now);
+        // 6. Record outbox event (not for Dispatch: parcel.assigned has one producer, the Dispatch service)
+        if (!assignedByDispatch) {
+            recordStatusEvent(parcel, fromStatus, toStatus, request.courierId(), request.failureReason(), now);
+        }
 
         // 7. Mark idempotency key completed if provided
         if (idempotencyKey != null && !idempotencyKey.isBlank()) {
@@ -278,6 +314,62 @@ public class ParcelService {
     }
 
     record StatusUpdatePayload(String parcelId, CourierStatusUpdateRequest request) {
+    }
+
+    /** The notes of the history are shown to the public on the tracking page, so they name no courier. */
+    private static String assignmentNote(boolean reassigned) {
+        return reassigned ? "Reassigned to another courier" : "Assigned to a courier";
+    }
+
+    /**
+     * The {@code data} of {@code parcel.created}: the ids and tracking number every consumer gets, what Tracking shows
+     * (cities, size, weight, service type) and what Reporting counts (zone ids of the route, the fee). Zone ids are
+     * left out when the accepted quote did not tell them. No names, phone numbers or street addresses.
+     */
+    private Map<String, Object> parcelCreatedData(Parcel parcel) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("parcelId", parcel.getId().toString());
+        data.put("trackingNo", parcel.getTrackingNumber());
+        if (parcel.getCustomerId() != null) {
+            data.put("customerId", parcel.getCustomerId());
+        }
+        if (parcel.getMerchantId() != null) {
+            data.put("merchantId", parcel.getMerchantId().toString());
+        }
+        data.put("pickupCity", parcel.getPickupCity());
+        data.put("dropoffCity", parcel.getDropoffCity());
+        data.put("size", parcel.getSize().name());
+        data.put("weightKg", parcel.getWeightKg().setScale(2, RoundingMode.HALF_UP));
+        data.put("serviceType", parcel.getDeliveryType().name());
+        if (parcel.getPickupZoneId() != null) {
+            data.put("pickupZoneId", parcel.getPickupZoneId().toString());
+        }
+        if (parcel.getDropoffZoneId() != null) {
+            data.put("dropoffZoneId", parcel.getDropoffZoneId().toString());
+        }
+        data.put("fee", parcel.getTotalFee().setScale(2, RoundingMode.HALF_UP).toPlainString());
+        data.put("currency", parcel.getCurrency());
+        return data;
+    }
+
+    /**
+     * The idempotency key of this request was claimed in a transaction of its own, which stays committed whatever
+     * happens next. When the request then fails and rolls back, the key must not stay IN_PROGRESS for good (every
+     * retry would be answered with 409), so it is released once the surrounding transaction has rolled back. This
+     * covers a failure at commit time too.
+     */
+    private void releaseKeyUnlessCommitted(String key) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status == STATUS_ROLLED_BACK) {
+                    idempotencyService.release(key);
+                }
+            }
+        });
     }
 
     private void recordStatusEvent(Parcel parcel, ParcelStatus fromStatus, ParcelStatus toStatus,
@@ -408,7 +500,7 @@ public class ParcelService {
                 .map(p -> new UnassignedParcelResponse(
                         p.getId(),
                         p.getTrackingNumber(),
-                        null,
+                        p.getPickupZoneId(),
                         p.getPickupCity(),
                         p.getSize() != null ? p.getSize().name() : null,
                         p.getWeightKg() != null ? p.getWeightKg().doubleValue() : 0.0,
@@ -434,7 +526,12 @@ public class ParcelService {
                 parcel.getTrackingNumber(),
                 parcel.getCustomerId(),
                 pricing,
-                parcel.getCurrency());
+                parcel.getCurrency(),
+                parcel.getStatus(),
+                parcel.getCourierId(),
+                parcel.getMerchantId(),
+                parcel.getPickupZoneId(),
+                parcel.getDropoffZoneId());
     }
 
     @Transactional(readOnly = true)

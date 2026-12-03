@@ -25,6 +25,7 @@ public record AppProperties(
         public record Rabbit(
                         @DefaultValue("swiftdrop.events") String exchange,
                         @DefaultValue("swiftdrop.dlx") String deadLetterExchange,
-                        @DefaultValue("1000") long outboxPollIntervalMs) {
+                        @DefaultValue("1000") long outboxPollIntervalMs,
+                        @DefaultValue("5000") long confirmTimeoutMs) {
         }
 }
