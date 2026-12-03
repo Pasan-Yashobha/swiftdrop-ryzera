@@ -1,0 +1,5 @@
+# Demo zones, rate cards and neighbours so that a fresh local stack can price a parcel right away.
+# Docker Compose runs Pricing with SPRING_PROFILES_ACTIVE=dev,demo. Never activate this on a real deployment.
+spring:
+  flyway:
+    locations: classpath:db/migration,classpath:db/demo-seed

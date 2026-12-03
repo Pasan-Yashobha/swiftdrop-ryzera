@@ -40,10 +40,25 @@ public class FeeEstimationService {
 
     @Transactional(isolation = Isolation.REPEATABLE_READ)
     public EstimateResponse estimate(EstimateRequest request, String userId) {
+        return price(findZone(request.originZone()), findZone(request.destinationZone()), request, userId);
+    }
+
+    /**
+     * The quote of a booking that came without one (a merchant order booked by the Parcel service). The zones are
+     * given by code or by name, because the booking only knows its cities.
+     */
+    @Transactional(isolation = Isolation.REPEATABLE_READ)
+    public EstimateResponse estimateForBooking(InternalQuoteRequest booking) {
+        Zone origin = findZoneByCodeOrName(booking.originZone());
+        Zone destination = findZoneByCodeOrName(booking.destinationZone());
+        var request = new EstimateRequest(origin.getCode(), destination.getCode(), booking.weightKg(),
+                booking.sizeClass(), booking.deliveryType());
+        return price(origin, destination, request, booking.requestedBy());
+    }
+
+    private EstimateResponse price(Zone origin, Zone destination, EstimateRequest request, String userId) {
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         LocalDate date = now.atZone(ZoneId.of("Asia/Colombo")).toLocalDate();
-        Zone origin = findZone(request.originZone());
-        Zone destination = findZone(request.destinationZone());
         RateCard card = cards.findEffective(origin.getId(), destination.getId(), date)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                         "No active rate card covers this route today"));
@@ -59,6 +74,20 @@ public class FeeEstimationService {
 
     private Zone findZone(String code) {
         return zones.findByCodeAndActiveTrue(code).orElseThrow(() ->
+                new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown or inactive delivery zone"));
+    }
+
+    private Zone findZoneByCodeOrName(String codeOrName) {
+        String text = codeOrName.trim();
+        var byCode = zones.findByCodeAndActiveTrue(text.toUpperCase(Locale.ROOT));
+        if (byCode.isPresent()) {
+            return byCode.get();
+        }
+        var byName = zones.findByNameIgnoreCaseAndActiveTrue(text);
+        if (byName.size() > 1) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "More than one delivery zone has this name");
+        }
+        return byName.stream().findFirst().orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown or inactive delivery zone"));
     }
 }

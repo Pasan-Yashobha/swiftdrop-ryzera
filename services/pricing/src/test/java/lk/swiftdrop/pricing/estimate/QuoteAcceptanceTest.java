@@ -81,14 +81,17 @@ class QuoteAcceptanceTest {
     @Autowired ZoneRepository zones;
     @Autowired RateCardRepository cards;
 
+    Zone colombo;
+    Zone kandy;
+
     @BeforeEach
     void route() {
         jdbc.sql("DELETE FROM fee_quote").update();
         jdbc.sql("DELETE FROM promo_code").update();
         jdbc.sql("DELETE FROM rate_card").update();
         jdbc.sql("DELETE FROM zone").update();
-        Zone colombo = zones.saveAndFlush(new Zone("COLOMBO", "Colombo", null, NOW));
-        Zone kandy = zones.saveAndFlush(new Zone("KANDY", "Kandy", null, NOW));
+        colombo = zones.saveAndFlush(new Zone("COLOMBO", "Colombo", null, NOW));
+        kandy = zones.saveAndFlush(new Zone("KANDY", "Kandy", null, NOW));
         cards.saveAndFlush(new RateCard(new RateCardRequest(colombo.getId(), kandy.getId(),
                 new BigDecimal("300.00"), new BigDecimal("100.00"), BigDecimal.ZERO,
                 new BigDecimal("50.00"), new BigDecimal("100.00"), TODAY, null), NOW));
@@ -260,5 +263,188 @@ class QuoteAcceptanceTest {
                 .isInstanceOf(ResponseStatusException.class)
                 .satisfies(error -> assertThat(((ResponseStatusException) error).getStatusCode().value())
                         .isEqualTo(404));
+    }
+
+    // ---- what the accepted quote says about the booking ----
+
+    private ResultActions acceptWith(UUID quoteId, String body) throws Exception {
+        return mvc.perform(post("/internal/quotes/{id}/accept", quoteId).header("X-Internal-Token", TOKEN)
+                .contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    private static String booking(UUID parcel, String requestedBy, String weight, String size, String delivery) {
+        return """
+                {"parcelId":"%s","requestedBy":"%s","weightKg":%s,"sizeClass":"%s","deliveryType":"%s"}
+                """.formatted(parcel, requestedBy, weight, size, delivery);
+    }
+
+    @Test
+    void acceptingTellsTheZonesAndWhatTheQuoteWasPricedFor() throws Exception {
+        EstimateResponse quote = quote(null);
+
+        accept(quote.quoteId(), UUID.randomUUID(), TOKEN)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.originZoneId").value(colombo.getId().toString()))
+                .andExpect(jsonPath("$.destinationZoneId").value(kandy.getId().toString()))
+                .andExpect(jsonPath("$.weightKg").value(2.0))
+                .andExpect(jsonPath("$.sizeClass").value("MEDIUM"))
+                .andExpect(jsonPath("$.strategyUsed").value("STANDARD"));
+    }
+
+    @Test
+    void aBookingThatMatchesTheQuoteIsAccepted() throws Exception {
+        EstimateResponse quote = quote(null);
+        UUID parcel = UUID.randomUUID();
+
+        acceptWith(quote.quoteId(), booking(parcel, "customer-1", "2.00", "MEDIUM", "STANDARD"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.parcelId").value(parcel.toString()))
+                .andExpect(jsonPath("$.pricing.totalAmount").value(550.00));
+        acceptWith(quote.quoteId(), booking(parcel, "customer-1", "2", "MEDIUM", "STANDARD"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void aBookingThatDiffersFromTheQuoteIsRefusedAndDoesNotUseUpTheQuoteOrItsPromo() throws Exception {
+        UUID promoId = promo("SAVE10", null);
+        EstimateResponse quote = quote("SAVE10");
+        UUID parcel = UUID.randomUUID();
+
+        acceptWith(quote.quoteId(), booking(parcel, "customer-1", "3", "MEDIUM", "STANDARD"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.message").value(
+                        "The booked weight differs from the quoted weight; request a new estimate"));
+        acceptWith(quote.quoteId(), booking(parcel, "customer-1", "2", "LARGE", "STANDARD"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.message").value(
+                        "The booked size differs from the quoted size; request a new estimate"));
+        acceptWith(quote.quoteId(), booking(parcel, "customer-1", "2", "MEDIUM", "EXPRESS"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.message").value(
+                        "The booked delivery type differs from the quoted delivery type; request a new estimate"));
+        acceptWith(quote.quoteId(), booking(parcel, "customer-2", "2", "MEDIUM", "STANDARD"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.message").value("This quote was issued to someone else; request a new estimate"));
+
+        assertThat(isAccepted(quote.quoteId())).isFalse();
+        assertThat(usedCount(promoId)).isZero();
+        acceptWith(quote.quoteId(), booking(parcel, "customer-1", "2", "MEDIUM", "STANDARD"))
+                .andExpect(status().isOk());
+        assertThat(usedCount(promoId)).isEqualTo(1);
+    }
+
+    @Test
+    void anAcceptedQuoteIsStillCheckedAgainstTheBooking() throws Exception {
+        EstimateResponse quote = quote(null);
+        UUID parcel = UUID.randomUUID();
+        acceptWith(quote.quoteId(), booking(parcel, "customer-1", "2", "MEDIUM", "STANDARD"))
+                .andExpect(status().isOk());
+
+        acceptWith(quote.quoteId(), booking(parcel, "customer-1", "9", "MEDIUM", "STANDARD"))
+                .andExpect(status().isUnprocessableEntity());
+        acceptWith(quote.quoteId(), booking(parcel, "customer-3", "2", "MEDIUM", "STANDARD"))
+                .andExpect(status().isUnprocessableEntity());
+    }
+
+    @Test
+    void aQuoteAcceptedWithoutAParcelBelongsToTheFirstParcelThatAcceptsItAgain() throws Exception {
+        EstimateResponse quote = quote(null);
+        UUID first = UUID.randomUUID();
+        accept(quote.quoteId(), null, TOKEN).andExpect(status().isOk());
+
+        accept(quote.quoteId(), first, TOKEN)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.parcelId").value(first.toString()));
+        accept(quote.quoteId(), UUID.randomUUID(), TOKEN).andExpect(status().isConflict());
+    }
+
+    // ---- quotes asked for by another service ----
+
+    private ResultActions createQuote(String body, String token) throws Exception {
+        var request = post("/internal/quotes").contentType(MediaType.APPLICATION_JSON).content(body);
+        if (token != null) request.header("X-Internal-Token", token);
+        return mvc.perform(request);
+    }
+
+    private static String quoteBody(String origin, String destination, String weight, String requestedBy) {
+        return """
+                {"originZone":"%s","destinationZone":"%s","weightKg":%s,"sizeClass":"SMALL",
+                 "deliveryType":"STANDARD","requestedBy":"%s"}
+                """.formatted(origin, destination, weight, requestedBy);
+    }
+
+    @Test
+    void aServiceCanAskForAQuoteByCityNameAndAcceptItForTheSameOwner() throws Exception {
+        String answer = createQuote(quoteBody("Colombo", "kandy", "1.5", "merchant-9"), TOKEN)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.originZone").value("COLOMBO"))
+                .andExpect(jsonPath("$.destinationZone").value("KANDY"))
+                .andExpect(jsonPath("$.strategyUsed").value("STANDARD"))
+                .andExpect(jsonPath("$.amounts.totalAmount").value(450.00))
+                .andReturn().getResponse().getContentAsString();
+        UUID quoteId = UUID.fromString(com.jayway.jsonpath.JsonPath.read(answer, "$.quoteId"));
+
+        acceptWith(quoteId, booking(UUID.randomUUID(), "merchant-8", "1.5", "SMALL", "STANDARD"))
+                .andExpect(status().isUnprocessableEntity());
+        acceptWith(quoteId, booking(UUID.randomUUID(), "merchant-9", "1.5", "SMALL", "STANDARD"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pricing.totalAmount").value(450.00));
+        assertThat(jdbc.sql("SELECT requested_by FROM fee_quote WHERE id = :id").param("id", quoteId)
+                .query(String.class).single()).isEqualTo("merchant-9");
+    }
+
+    @Test
+    void zonesCanBeGivenByCodeInAnyCase() throws Exception {
+        createQuote(quoteBody("colombo", "KANDY", "1", "merchant-9"), TOKEN)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.originZone").value("COLOMBO"));
+    }
+
+    @Test
+    void anUnknownInactiveOrAmbiguousZoneIsRefused() throws Exception {
+        zones.saveAndFlush(new Zone("TWIN-1", "Twin Town", null, NOW));
+        zones.saveAndFlush(new Zone("TWIN-2", "twin town", null, NOW));
+        Zone closed = zones.saveAndFlush(new Zone("GALLE", "Galle", null, NOW));
+        closed.deactivate(NOW);
+        zones.saveAndFlush(closed);
+
+        createQuote(quoteBody("Atlantis", "Kandy", "1", "merchant-9"), TOKEN)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Unknown or inactive delivery zone"));
+        createQuote(quoteBody("Colombo", "Galle", "1", "merchant-9"), TOKEN)
+                .andExpect(status().isBadRequest());
+        createQuote(quoteBody("Colombo", "Twin Town", "1", "merchant-9"), TOKEN)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("More than one delivery zone has this name"));
+    }
+
+    @Test
+    void aRouteWithoutARateCardCannotBePriced() throws Exception {
+        zones.saveAndFlush(new Zone("GALLE", "Galle", null, NOW));
+
+        createQuote(quoteBody("Colombo", "Galle", "1", "merchant-9"), TOKEN)
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.message").value("No active rate card covers this route today"));
+    }
+
+    @Test
+    void theWeightLimitsOfTheEstimateApplyToServiceQuotes() throws Exception {
+        for (String weight : new String[]{"0", "20.5", "-1", "1.2345"}) {
+            createQuote(quoteBody("Colombo", "Kandy", weight, "merchant-9"), TOKEN)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        }
+        createQuote(quoteBody("Colombo", "Kandy", "1", " "), TOKEN).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void serviceQuotesNeedTheInternalToken() throws Exception {
+        String body = quoteBody("Colombo", "Kandy", "1", "merchant-9");
+
+        createQuote(body, null).andExpect(status().isUnauthorized());
+        createQuote(body, "wrong-token").andExpect(status().isUnauthorized());
+        mvc.perform(post("/internal/quotes").header("Authorization", "Bearer some.user.token")
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isUnauthorized());
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM fee_quote").query(Integer.class).single()).isZero();
     }
 }

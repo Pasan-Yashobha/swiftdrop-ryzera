@@ -16,7 +16,8 @@ The local `.env` file must also contain `POSTGRES_PORT=5433` to publish Docker P
 The default port for teammates without this override is 5432. The database is `pricing_db`, owned by
 `pricing_svc`. Development defaults match Docker Compose. Flyway applies the schema migrations at startup.
 
-Pricing listens on port 8085. Its health endpoint is `http://localhost:8085/actuator/health`.
+Pricing listens on port 8085. Its health endpoint is `http://localhost:8085/actuator/health` and Prometheus
+scrapes `http://localhost:8085/actuator/prometheus` (both open, meant for the internal network).
 
 The screens live in the shared Angular apps. In another terminal, from the repository root:
 
@@ -40,6 +41,7 @@ All admin paths require an Admin JWT.
 |---|---|---|
 | GET / POST | `/api/v1/admin/zones` | List / create zones |
 | GET / PUT / DELETE | `/api/v1/admin/zones/{id}` | Read / update / deactivate zone |
+| GET / PUT | `/api/v1/admin/zones/{id}/neighbours` | Read / replace the neighbouring zones of a zone (`{"neighbourIds": [...]}`, symmetric) |
 | GET / POST | `/api/v1/admin/rate-cards` | List / create rate cards |
 | GET / PUT / DELETE | `/api/v1/admin/rate-cards/{id}` | Read / update / deactivate rate card |
 | GET / POST | `/api/v1/admin/promo-codes` | List / create promo codes |
@@ -89,16 +91,28 @@ service secret in the `X-Internal-Token` header (`INTERNAL_API_TOKEN`; the dev p
 ```
 POST /internal/quotes/{quoteId}/accept
 X-Internal-Token: <shared secret>
-{ "parcelId": "uuid" }            (body optional)
+{ "parcelId": "uuid",                                                    (the whole body is optional)
+  "requestedBy": "who the booking is for", "weightKg": 2.5,
+  "sizeClass": "MEDIUM", "deliveryType": "STANDARD" }
 ```
+
+`requestedBy`, `weightKg`, `sizeClass` and `deliveryType` say what is being booked. The Parcel service always sends
+them: the quote is only for the person who asked for it (the subject of the JWT that made the estimate), for the
+weight, size and delivery type it was priced for. Fields that are left out are not checked. The check comes before
+anything is changed, so a booking that does not match is refused (422) without using up the quote or its promo code.
+A quote that was accepted without a `parcelId` belongs to the first parcel that accepts it again.
 
 ```json
 { "quoteId": "uuid", "parcelId": "uuid", "acceptedAt": "2026-11-11T20:00:00Z",
   "originZone": "COLOMBO", "destinationZone": "KANDY", "strategyUsed": "STANDARD",
   "promoCode": "SAVE10", "currency": "LKR",
   "pricing": { "baseAmount": 300.00, "weightAmount": 200.00, "sizeAmount": 50.00,
-               "expressAmount": 0.00, "discountAmount": 55.00, "totalAmount": 495.00 } }
+               "expressAmount": 0.00, "discountAmount": 55.00, "totalAmount": 495.00 },
+  "originZoneId": "uuid", "destinationZoneId": "uuid", "weightKg": 2.000, "sizeClass": "MEDIUM" }
 ```
+
+`originZoneId` and `destinationZoneId` are the zone ids the Parcel service puts into `parcel.created`
+(`pickupZoneId`, `dropoffZoneId`) for the Reporting and Dispatch services.
 
 | Answer | Meaning |
 |---|---|
@@ -107,6 +121,48 @@ X-Internal-Token: <shared secret>
 | 404 | Unknown quote |
 | 409 | The promo code can no longer be used (used up, disabled or out of date), or the quote was already accepted for a different parcel: request a new estimate |
 | 410 | The quote is older than 15 minutes: request a new estimate |
+| 422 | The booking is not what the quote prices (someone else's quote, another weight, size or delivery type): request a new estimate |
+
+## Internal API: zone neighbours for Dispatch
+
+The Dispatch service (ZONE_BASED strategy) asks which zones border a pickup zone when no courier of that zone is free.
+Same protection as the other internal endpoints (`X-Internal-Token`).
+
+```
+GET /internal/zones/{zoneId}/neighbours
+X-Internal-Token: <shared secret>
+```
+
+The answer is a JSON array of zone ids, ordered by zone code, `[]` for a zone without neighbours:
+`["6f1d...", "9a3c..."]`. Only active zones are listed; an unknown or inactive zone is `404`, a missing or wrong token `401`.
+Neighbours are maintained by an administrator with `PUT /api/v1/admin/zones/{id}/neighbours`
+(`{"neighbourIds": ["uuid", ...]}`): the list replaces the zone's neighbours, and the relation is symmetric, so the
+other zones follow (a zone dropped from the list no longer lists this one). No neighbours exist until an administrator
+sets them.
+
+## Internal API: a quote for a booking that has none
+
+A merchant order reaches the Parcel service without an estimate. The Parcel service asks for a quote itself and then
+accepts it as above. Same protection (`X-Internal-Token`), same price rules, weight limits and 15 minute lifetime as
+an estimate; no promo code.
+
+```
+POST /internal/quotes
+X-Internal-Token: <shared secret>
+{ "originZone": "Colombo", "destinationZone": "Kandy", "weightKg": 1.5,
+  "sizeClass": "SMALL", "deliveryType": "STANDARD", "requestedBy": "merchant id" }
+```
+
+The zones are given by code (`COLOMBO`, any case) or by name (`Colombo`, case-insensitive): the booking only knows its
+cities, so name the zones after the cities merchants ship from and to. The answer is the same as the estimate's
+(`quoteId`, `amounts`, `expiresAt`, ...); the quote belongs to `requestedBy`.
+
+| Answer | Meaning |
+|---|---|
+| 200 | The quote |
+| 400 | Invalid fields, or a zone that is unknown, inactive or named like another zone |
+| 401 | Missing or wrong `X-Internal-Token` |
+| 422 | No active rate card covers the route today, or Express is not configured for it |
 
 Store the `pricing` object with the parcel and send it unchanged in `parcel.status.delivered`: the Document
 service makes the receipt from exactly these fields (`docs/events/document-service-events.md`).

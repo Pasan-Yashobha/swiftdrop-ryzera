@@ -55,7 +55,7 @@ public class SecurityConfig {
                     if (environment.acceptsProfiles(Profiles.of("dev"))) {
                         auth.requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/dev/tokens").permitAll();
                     }
-                    auth.requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                    auth.requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/prometheus").permitAll()
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/pricing/zones")
                         .hasAnyRole("ADMIN", "CUSTOMER", "MERCHANT")
