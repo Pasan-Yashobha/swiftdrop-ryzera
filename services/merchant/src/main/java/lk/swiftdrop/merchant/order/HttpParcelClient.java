@@ -31,9 +31,11 @@ import org.springframework.web.client.RestClientResponseException;
  * knows it: {@code POST /internal/parcels} with the internal token and the order id as Idempotency-Key.
  *
  * <p>An answer that refuses the order (4xx) becomes {@code PARCEL_REJECTED}; every other failure (5xx, timeout,
- * connection error, unreadable or incomplete answer) becomes {@code PARCEL_SERVICE_UNAVAILABLE}. The request is
- * personal data and is never logged; neither are upstream response bodies, only a short sanitised message of a
- * rejection is passed on.
+ * connection error, unreadable or incomplete answer) becomes {@code PARCEL_SERVICE_UNAVAILABLE}. The one 4xx that is
+ * not a refusal is {@code 409 IDEMPOTENCY_KEY_IN_USE}: the parcel service is still booking this order (an earlier
+ * request of the same order id has not finished), so the order is neither booked nor refused yet and becomes
+ * {@link IdempotencyKeyInUseException}, to be retried. The request is personal data and is never logged; neither are
+ * upstream response bodies, only a short sanitised message of a rejection is passed on.
  */
 @Component
 public class HttpParcelClient implements ParcelClient {
@@ -42,6 +44,7 @@ public class HttpParcelClient implements ParcelClient {
 
     private static final String PARCELS_PATH = "/internal/parcels";
     private static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
+    private static final String KEY_IN_USE_CODE = "IDEMPOTENCY_KEY_IN_USE";
     private static final int MAX_MESSAGE_LENGTH = 200;
     private static final int MAX_PARCEL_ID_LENGTH = 64;
     private static final int MAX_TRACKING_NO_LENGTH = 40;
@@ -107,10 +110,23 @@ public class HttpParcelClient implements ParcelClient {
     private RuntimeException failedWith(UUID orderId, RestClientResponseException e) {
         int status = e.getStatusCode().value();
         log.warn("Parcel service answered order {} with HTTP status {}", orderId, status);
+        if (status == 409 && KEY_IN_USE_CODE.equals(errorCode(e))) {
+            return new IdempotencyKeyInUseException();
+        }
         if (e.getStatusCode().is4xxClientError() && !NOT_ABOUT_THE_ORDER.contains(status)) {
             return new UnprocessableException(ErrorCode.PARCEL_REJECTED, rejectionMessage(e));
         }
         return unavailable();
+    }
+
+    /** The {@code code} of a JSON error body; null when the body is not JSON or has none. */
+    private static String errorCode(RestClientResponseException e) {
+        try {
+            JsonNode body = e.getResponseBodyAs(JsonNode.class);
+            return body == null ? null : text(body, "code");
+        } catch (RestClientException notJson) {
+            return null;
+        }
     }
 
     /** The {@code message} of a JSON error body, stripped of control characters and shortened; else a fixed text. */

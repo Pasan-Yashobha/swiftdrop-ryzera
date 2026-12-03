@@ -297,6 +297,21 @@ class OrderCreationApiTest extends AbstractOrderTest {
     }
 
     @Test
+    void parcelServiceStillBookingTheOrderKeepsThePlaceholderAndAsksToRetryShortly() throws Exception {
+        IssuedKey key = liveKey();
+        when(parcelClient.createParcel(any())).thenThrow(new IdempotencyKeyInUseException());
+
+        createViaApi(key, OrderFixtures.payload("ORDER-1001"), "key-1")
+                .andExpect(status().isConflict())
+                .andExpect(header().string("Retry-After", "1"))
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_IN_USE"));
+
+        // The booking may still finish in the parcel service: the order is neither deleted nor refused.
+        assertThat(orders.findAll()).extracting(MerchantOrder::getStatus).containsExactly(OrderStatus.PENDING);
+        verify(parcelClient, times(1)).createParcel(any());
+    }
+
+    @Test
     void unexpectedParcelClientFailureAlsoKeepsThePlaceholderAndIsReportedAsInternalError() throws Exception {
         when(parcelClient.createParcel(any())).thenThrow(new IllegalStateException("boom"));
 

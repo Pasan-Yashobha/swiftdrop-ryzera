@@ -139,6 +139,30 @@ class HttpParcelClientTest {
         }
     }
 
+    /**
+     * The body Parcel's own contract test sends to {@code POST /internal/parcels} ({@code MerchantPayload.JSON} in
+     * services/parcel): the two texts are identical, so whichever side changes breaks one test. There is no
+     * {@code quoteId}: the Merchant service has no price, and the Parcel service prices a merchant booking itself.
+     */
+    private static final String PARCEL_SERVICE_PAYLOAD = """
+            {"merchantId":"5f1a7a0e-23c4-4c52-8a61-6a2f8d9c4e01","externalRef":"ORDER-1001",
+             "recipient":{"name":"Nimali Perera","phone":"+94771234567"},
+             "pickup":{"addressLine":"12 Galle Rd","city":"Colombo","postalCode":"00300"},
+             "dropoff":{"addressLine":"45 Temple St","city":"Kandy","postalCode":"20000"},
+             "parcel":{"weightKg":2.50,"size":"SMALL","description":"Phone case"},
+             "notes":"Call on arrival"}""";
+
+    @Test
+    void payloadIsExactlyWhatTheParcelServiceContractTestSendsAndHasNoQuoteId() throws Exception {
+        try (FakeParcelService service = FakeParcelService.responding(201, CREATED)) {
+            clientFor(service).createParcel(request);
+
+            JsonNode sent = mapper.readTree(service.requests().get(0).body());
+            assertThat(sent).isEqualTo(mapper.readTree(PARCEL_SERVICE_PAYLOAD));
+            assertThat(sent.has("quoteId")).isFalse();
+        }
+    }
+
     private static List<String> fieldNames(JsonNode node) {
         List<String> names = new ArrayList<>();
         node.fieldNames().forEachRemaining(names::add);
@@ -156,6 +180,31 @@ class HttpParcelClientTest {
 
             assertThat(failure.getCode()).isEqualTo(ErrorCode.PARCEL_REJECTED);
             assertThat(failure.getMessage()).isEqualTo("Pickup address is outside our service area");
+        }
+    }
+
+    @Test
+    void keyInUseAnswerMeansTheParcelIsStillBeingBookedNotThatTheOrderWasRefused() throws Exception {
+        try (FakeParcelService service = FakeParcelService.responding(409,
+                "{\"code\":\"IDEMPOTENCY_KEY_IN_USE\",\"message\":\"A request with Idempotency-Key 'x' is currently "
+                        + "being processed\"}")) {
+            ApiException failure = failureOf(service);
+
+            assertThat(failure).isInstanceOf(IdempotencyKeyInUseException.class);
+            assertThat(failure.getCode()).isEqualTo(ErrorCode.IDEMPOTENCY_KEY_IN_USE);
+            assertThat(failure.getStatus().value()).isEqualTo(409);
+            assertThat(failure.getMessage()).doesNotContain("Idempotency-Key 'x'");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{\"code\":\"CONFLICT\",\"message\":\"Unable to generate a unique tracking number\"}",
+            "{\"code\":\"INVALID_STATE\"}", "{\"message\":\"no code\"}", "{\"code\":42}", "<html>conflict</html>", ""})
+    void anyOtherConflictIsStillARefusalOfTheOrder(String body) throws Exception {
+        try (FakeParcelService service = FakeParcelService.responding(409, body)) {
+            ApiException failure = failureOf(service);
+
+            assertThat(failure.getCode()).isEqualTo(ErrorCode.PARCEL_REJECTED);
         }
     }
 

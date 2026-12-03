@@ -189,7 +189,7 @@ setting is missing or malformed (`AppProperties` is validated).
 | Variable | Required | Secret | Default | Purpose |
 |---|---|---|---|---|
 | `SPRING_PROFILES_ACTIVE` | no | no | none | `dev` for local development. Never use `dev` in a shared or production environment |
-| `SPRING_DATASOURCE_URL` | yes | no | `dev` profile: `jdbc:postgresql://localhost:5432/merchant_db` | JDBC URL, e.g. `jdbc:postgresql://postgres:5432/merchant_db` |
+| `SPRING_DATASOURCE_URL` | yes | no | `dev` profile: `jdbc:postgresql://localhost:${POSTGRES_PORT:5433}/merchant_db` (compose publishes Postgres on host port 5433) | JDBC URL, e.g. `jdbc:postgresql://postgres:5432/merchant_db` |
 | `SPRING_DATASOURCE_USERNAME` | yes | no | `dev`: `merchant_svc` | database role |
 | `SPRING_DATASOURCE_PASSWORD` | yes | **yes** | `dev`: `dev_service_pw` | database password |
 | `SPRING_RABBITMQ_HOST` | yes | no | `dev`: `localhost` (Spring's default otherwise) | broker host |
@@ -202,7 +202,7 @@ setting is missing or malformed (`AppProperties` is validated).
 | `INTERNAL_API_TOKEN` | yes | **yes** | `dev`: `dev-internal-token` | shared secret for `/internal/**` and for calls to M4 and M9 |
 | `MERCHANT_TOKEN_SECRET` | yes | **yes** | `dev`: `dev-only-merchant-token-secret-0123456789` | HS256 key that signs client-credentials access tokens, at least 32 bytes |
 | `WEBHOOK_ENCRYPTION_KEY` | yes | **yes** | `dev`: a fixed 32-byte development key | base64 of exactly 32 bytes (AES-256 key for stored webhook secrets). Generate with `openssl rand -base64 32` |
-| `PARCEL_SERVICE_URL` | no | no | `http://parcel:8080`; `dev`: `http://localhost:8084` | Parcel Service (M4) base URL |
+| `PARCEL_SERVICE_URL` | no | no | `http://parcel:8080`; `dev`: `http://localhost:8094` (the Parcel service on the host; 8084 is Dispatch) | Parcel Service (M4) base URL |
 | `WEBHOOK_SERVICE_URL` | no | no | `http://webhook:8080`; `dev`: `http://localhost:8089` | Webhook Delivery Service (M9) base URL, for the delivery log |
 | `PUBLIC_TRACKING_URL` | no | no | `http://localhost:4200/track` | base of `trackingUrl` in order responses |
 | `WEBHOOK_ALLOW_INSECURE_URLS` | no | no | `false` | accept `http://` webhook URLs (development only) |
@@ -316,8 +316,10 @@ curl -s $BASE/merchant-api/orders/$TRACKING -H "X-API-Key: $API_KEY"
 curl -s "$BASE/merchant-api/orders?status=FAILED" -H "X-API-Key: $API_KEY"
 ```
 
-Note: an order created with a `sd_live_...` key calls the Parcel Service at `PARCEL_SERVICE_URL` (`http://localhost:8084`
-in dev) and answers `503 PARCEL_SERVICE_UNAVAILABLE` while that service is not running. Use TEST keys until M4 exists.
+Note: an order created with a `sd_live_...` key calls the Parcel Service at `PARCEL_SERVICE_URL` (`http://localhost:8094`
+in dev) and answers `503 PARCEL_SERVICE_UNAVAILABLE` while that service is not running. The Parcel service prices the
+booking itself (the order carries no quote), so Pricing needs zones named after the order's cities and a rate card for the
+route; otherwise the order is refused with `422 PARCEL_REJECTED`. Use TEST keys when only the Merchant service runs.
 
 **OAuth client credentials instead of a key:**
 
@@ -491,7 +493,7 @@ Copied from CONTRACT sections 6, 8 and 11; each is isolated in one class.
 
 | With | Assumption | Isolated in |
 |---|---|---|
-| M4 Parcel | `POST {PARCEL_SERVICE_URL}/internal/parcels`, headers `X-Internal-Token`, `X-Correlation-Id`, `Idempotency-Key` (= order id), body `{merchantId, externalRef, recipient, pickup, dropoff, parcel, notes}`, answer `201 {parcelId, trackingNo, status, fee{amount,currency}}`. A 4xx (except 401, 403, 404, 405, 408, 429) is `PARCEL_REJECTED` with a sanitised message; everything else is `PARCEL_SERVICE_UNAVAILABLE`. M4 must publish `parcel.created` and `parcel.status.*` with `merchantId` and `trackingNo` in `data` and honour the idempotency key | `HttpParcelClient` |
+| M4 Parcel | `POST {PARCEL_SERVICE_URL}/internal/parcels`, headers `X-Internal-Token`, `X-Correlation-Id`, `Idempotency-Key` (= order id), body `{merchantId, externalRef, recipient, pickup, dropoff, parcel, notes}`, answer `201 {parcelId, trackingNo, status, fee{amount,currency}}`. There is no `quoteId`: M4 prices the booking itself. A 4xx (except 401, 403, 404, 405, 408, 429) is `PARCEL_REJECTED` with a sanitised message, except `409 IDEMPOTENCY_KEY_IN_USE` (M4 is still booking this order): the order stays and the caller gets `409 IDEMPOTENCY_KEY_IN_USE` with `Retry-After: 1`; everything else is `PARCEL_SERVICE_UNAVAILABLE`. M4 must publish `parcel.created` and `parcel.status.*` with `merchantId` and `trackingNo` in `data` and honour the idempotency key | `HttpParcelClient` |
 | M9 Webhooks | delivery by M9 with the headers and signature above (2xx within 5 s is success; reject timestamps older than 5 minutes; ignore duplicate event ids and out-of-order updates); delivery log at `GET {WEBHOOK_SERVICE_URL}/internal/merchants/{merchantId}/webhook-deliveries` | `DeliveryLogClient`, `WebhookSigner` |
 | M2 Identity | RS256 JWTs with `sub` and `role` (`MERCHANT` for merchant sign-ups, `ADMIN` for the console), published JWKS; sign-up with role `MERCHANT` allowed | `JwtDecoderConfig`, `JwtRoleConverter` |
 | M1 Gateway | route `/api/v1/merchants/**`, `/api/v1/admin/merchants/**`, `/api/v1/merchant-api/**` and `/api/v1/oauth/token` to `merchant:8080`; **no** Identity-JWT validation on `/merchant-api/**` and `/oauth/token`; never route `/internal/**`; forward `Authorization`, `X-API-Key`, `Idempotency-Key`, `X-Correlation-Id`; do not rate limit `/merchant-api/**` a second time with a lower limit | n/a |

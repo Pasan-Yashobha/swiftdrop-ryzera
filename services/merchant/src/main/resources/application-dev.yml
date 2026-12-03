@@ -1,9 +1,10 @@
 # Local development defaults (profile "dev"). Never use these values outside a developer machine.
-# Matches the Postgres and RabbitMQ containers started by the root docker-compose.yml.
+# Matches the containers started by the root docker-compose.yml: Postgres is published on host port 5433
+# (POSTGRES_PORT overrides it), the Parcel service on 8094 (PARCEL_PORT). Port 8084 is the Dispatch service.
 
 spring:
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/merchant_db}
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:${POSTGRES_PORT:5433}/merchant_db}
     username: ${SPRING_DATASOURCE_USERNAME:merchant_svc}
     password: ${SPRING_DATASOURCE_PASSWORD:dev_service_pw}
   rabbitmq:
@@ -24,7 +25,7 @@ swiftdrop:
     internal-token: ${INTERNAL_API_TOKEN:dev-internal-token}
     merchant-token-secret: ${MERCHANT_TOKEN_SECRET:dev-only-merchant-token-secret-0123456789}
   parcel:
-    base-url: ${PARCEL_SERVICE_URL:http://localhost:8084}
+    base-url: ${PARCEL_SERVICE_URL:http://localhost:8094}
   webhook:
     # base64 of a 32-byte dev-only key
     encryption-key: ${WEBHOOK_ENCRYPTION_KEY:ZGV2LW9ubHktd2ViaG9vay1rZXktMDEyMzQ1Njc4ISE=}

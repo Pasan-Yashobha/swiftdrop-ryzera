@@ -27,7 +27,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  *
  * <p>When the parcel service rejects the order for good (4xx), the placeholder is removed so that the key and the
  * external reference can be used again. When the outcome is unknown (timeout, 5xx, lost answer) the parcel may have
- * been booked, so the placeholder stays. The parcel service de-duplicates on the placeholder's id, which is sent as
+ * been booked, so the placeholder stays; so it does when the parcel service answers that it is still booking this
+ * very order ({@code 409 IDEMPOTENCY_KEY_IN_USE}). The parcel service de-duplicates on the placeholder's id, which is sent as
  * its Idempotency-Key; a retry with the same key (or, without a key, the same external reference and request)
  * therefore completes <em>that</em> placeholder once it is old enough for its first request to be over, instead of
  * booking a second parcel.
@@ -194,6 +195,7 @@ public class OrderService {
             writer.discard(placeholder.getId());
             throw rejected;
         }
-        // Any other failure leaves the placeholder: the parcel may have been booked (see the class comment).
+        // Any other failure, including "still being booked" (IDEMPOTENCY_KEY_IN_USE), leaves the placeholder: the
+        // parcel may have been booked (see the class comment).
     }
 }
