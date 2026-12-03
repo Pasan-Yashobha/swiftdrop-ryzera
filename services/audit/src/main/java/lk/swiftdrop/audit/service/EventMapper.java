@@ -16,13 +16,17 @@ import java.util.UUID;
 /**
  * Turns any SwiftDrop event into an audit entry with one generic rule, so a new event type needs no code:
  * {@code merchant.approved} becomes action MERCHANT_APPROVED about entity type MERCHANT.
- * Who did it comes from the event data (first of: actorId, decidedBy, adminId, performedBy, changedBy, userId, ownerUserId).
+ * Who did it comes from the event data (first of: actorId, decidedBy, adminId, performedBy, changedBy, assignedBy,
+ * reassignedBy, replayedBy, userId, ownerUserId): {@code assignedBy} of parcel.assigned, {@code replayedBy} of
+ * webhook.delivery.replayed, {@code actorId} of an admin action on a user, and the {@code userId} itself for what a
+ * user did to their own account (registered, locked, password changed).
  */
 @Component
 public class EventMapper {
 
     private static final List<String> ACTOR_KEYS =
-            List.of("actorId", "decidedBy", "adminId", "performedBy", "changedBy", "userId", "ownerUserId");
+            List.of("actorId", "decidedBy", "adminId", "performedBy", "changedBy", "assignedBy", "reassignedBy",
+                    "replayedBy", "userId", "ownerUserId");
 
     private final DetailsSanitizer sanitizer;
 

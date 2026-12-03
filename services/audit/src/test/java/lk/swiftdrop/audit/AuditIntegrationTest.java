@@ -100,6 +100,41 @@ class AuditIntegrationTest {
     }
 
     @Test
+    void eventsOfIdentityDispatchAndWebhookAreRecordedWithTheirActor() {
+        UUID roleChanged = UUID.randomUUID();
+        UUID locked = UUID.randomUUID();
+        UUID assigned = UUID.randomUUID();
+        UUID replayed = UUID.randomUUID();
+        publish("user.role_changed", event("identity-service", roleChanged, "user.role_changed", "u-7",
+                "{\"userId\":\"u-7\",\"actorId\":\"admin-1\",\"actorRole\":\"ADMIN\","
+                        + "\"previousRole\":\"CUSTOMER\",\"newRole\":\"DISPATCHER\"}"));
+        publish("user.locked", event("identity-service", locked, "user.locked", "u-8",
+                "{\"userId\":\"u-8\",\"failedAttempts\":5,\"lockedUntil\":\"2026-11-10T09:00:00Z\"}"));
+        publish("parcel.assigned", event("dispatch-service", assigned, "parcel.assigned", "p-1",
+                "{\"parcelId\":\"p-1\",\"courierId\":\"c-1\",\"strategy\":\"MANUAL\",\"assignedBy\":\"d-3\"}"));
+        publish("webhook.delivery.replayed", event("webhook-service", replayed, "webhook.delivery.replayed", "wd-1",
+                "{\"deliveryId\":\"wd-1\",\"merchantId\":\"m-1\",\"eventId\":\"e-1\",\"replayedBy\":\"admin-2\"}"));
+        awaitRecorded(roleChanged);
+        awaitRecorded(locked);
+        awaitRecorded(assigned);
+        awaitRecorded(replayed);
+
+        AuditLog roleRow = repository.findByEventId(roleChanged).orElseThrow();
+        assertThat(roleRow.getActorId()).isEqualTo("admin-1");
+        assertThat(roleRow.getActorRole()).isEqualTo("ADMIN");
+        assertThat(roleRow.getAction()).isEqualTo("USER_ROLE_CHANGED");
+        assertThat(roleRow.getEntityType()).isEqualTo("USER");
+        assertThat(roleRow.getEntityId()).isEqualTo("u-7");
+        assertThat(roleRow.getDetails()).containsEntry("previousRole", "CUSTOMER").containsEntry("newRole", "DISPATCHER");
+        AuditLog lockedRow = repository.findByEventId(locked).orElseThrow();
+        assertThat(lockedRow.getActorId()).isEqualTo("u-8");
+        assertThat(lockedRow.getDetails()).containsEntry("failedAttempts", "5")
+                .containsEntry("lockedUntil", "2026-11-10T09:00:00Z");
+        assertThat(repository.findByEventId(assigned).orElseThrow().getActorId()).isEqualTo("d-3");
+        assertThat(repository.findByEventId(replayed).orElseThrow().getActorId()).isEqualTo("admin-2");
+    }
+
+    @Test
     void hashChainVerifies() {
         awaitRecorded(publishNew("merchant.registered"));
         awaitRecorded(publishNew("merchant.rejected"));
@@ -223,8 +258,12 @@ class AuditIntegrationTest {
     }
 
     private static String event(UUID id, String type, String aggregateId, String dataJson) {
+        return event("merchant-service", id, type, aggregateId, dataJson);
+    }
+
+    private static String event(String producer, UUID id, String type, String aggregateId, String dataJson) {
         return "{\"eventId\":\"" + id + "\",\"eventType\":\"" + type + "\",\"version\":1,"
-                + "\"occurredAt\":\"2026-11-10T08:30:00Z\",\"producer\":\"merchant-service\","
+                + "\"occurredAt\":\"2026-11-10T08:30:00Z\",\"producer\":\"" + producer + "\","
                 + "\"correlationId\":\"corr-1\",\"aggregateId\":\"" + aggregateId + "\",\"data\":" + dataJson + "}";
     }
 }

@@ -65,6 +65,30 @@ class WebhookSenderTest {
     }
 
     @Test
+    void aNulByteInTheResponseIsReplacedSoThatTheAttemptCanBeRecorded() throws Exception {
+        // PostgreSQL rejects U+0000 in text: the attempt could never be stored and would be sent again and again
+        String body = "ok" + (char) 0 + "bad" + (char) 0;
+        try (TestHttpServer receiver = TestHttpServer.responding(200, body)) {
+            AttemptResult result = sender.post(receiver.url(), "{}", Map.of());
+
+            assertThat(result.kind()).isEqualTo(AttemptResult.Kind.SUCCESS);
+            assertThat(result.responseSnippet())
+                    .isEqualTo("ok" + AttemptResult.NUL_REPLACEMENT + "bad" + AttemptResult.NUL_REPLACEMENT)
+                    .doesNotContain(String.valueOf((char) 0));
+        }
+    }
+
+    @Test
+    void aNulByteInAnErrorResponseIsReplacedToo() throws Exception {
+        try (TestHttpServer receiver = TestHttpServer.responding(500, "boom" + (char) 0)) {
+            AttemptResult result = sender.post(receiver.url(), "{}", Map.of());
+
+            assertThat(result.kind()).isEqualTo(AttemptResult.Kind.TEMPORARY);
+            assertThat(result.responseSnippet()).doesNotContain(String.valueOf((char) 0)).startsWith("boom");
+        }
+    }
+
+    @Test
     void emptyBodyHasNoSnippet() throws Exception {
         try (TestHttpServer receiver = TestHttpServer.responding(204, "")) {
             assertThat(sender.post(receiver.url(), "{}", Map.of()).responseSnippet()).isNull();

@@ -19,7 +19,9 @@ publishers (Merchant, Identity, Dispatch, Webhook...)
 
 * **Generic mapping:** `merchant.approved` becomes action `MERCHANT_APPROVED`, entity type `MERCHANT`, entity id = the event's
   `aggregateId`. A new event type needs **no code change**, only a routing key that `audit.q` is bound to.
-* **Who did it:** the first of `actorId`, `decidedBy`, `adminId`, `performedBy`, `changedBy`, `userId`, `ownerUserId` in the event's `data`.
+* **Who did it:** the first of `actorId`, `decidedBy`, `adminId`, `performedBy`, `changedBy`, `assignedBy` (`parcel.assigned`),
+  `reassignedBy`, `replayedBy` (`webhook.delivery.replayed`), `userId`, `ownerUserId` in the event's `data`: an admin action on a user
+  names the admin (`actorId`), what users do to their own account (registered, locked, password changed) names the user (`userId`).
   Optional `data.actorRole` and `data.ipAddress` are stored too.
 * **Idempotent:** `event_id` is unique, so a redelivered event is recorded once.
 * **No sensitive data:** keys containing password, secret, token, authorization, email, phone, address, hash, credential (or `key`, `apiKey`)
@@ -65,9 +67,9 @@ Use the shared envelope (same as Merchant's) on exchange `swiftdrop.events` with
 | Event | Published by | Status |
 |---|---|---|
 | `merchant.registered`, `merchant.approved`, `merchant.rejected`, `merchant.apikey.rotated` | Merchant | already published |
-| `user.registered`, `user.locked`, `user.role_changed` | Identity (Member 2) | **to do** |
-| `parcel.assigned` | Dispatch (Member 6) | to do |
-| `webhook.delivery.exhausted`, `webhook.delivery.replayed` | Webhook (Member 9) | to do |
+| `user.registered` (`userId, role, method`), `user.locked` (`userId, failedAttempts, lockedUntil`), `user.unlocked`, `user.deleted` (`userId, actorId, actorRole`), `user.role_changed` (`userId, actorId, actorRole, previousRole, newRole`), `user.password_changed`, `user.password_reset` (`userId`) | Identity (Member 2) | already published |
+| `parcel.assigned` (actor: `assignedBy`) | Dispatch (Member 6) | already published |
+| `webhook.delivery.exhausted`, `webhook.delivery.replayed` (actor: `replayedBy`) | Webhook (Member 9) | already published |
 | `admin.zone.updated`, `admin.pricing.updated`, ... | Pricing and others | to do |
 
 ## Run it
@@ -103,5 +105,4 @@ not counted; they will move to the shared library.
 ## Known limits
 
 * One consumer thread keeps the chain in order, so throughput is modest. That is fine for audit volume.
-* Identity does not publish events yet, so user actions will not appear until it does.
 * If the database is down, an event is retried 3 times and then moved to `audit.dlq` (alert on that queue); replay it from the RabbitMQ UI.

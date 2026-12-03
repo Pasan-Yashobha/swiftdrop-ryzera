@@ -72,3 +72,6 @@ swiftdrop:
   delivery:
     # Delay before attempts 2..6 (5 s, 30 s, 2 min, 10 min, 30 min). Also the x-message-ttl of the delay queues.
     retry-delays-ms: ${WEBHOOK_RETRY_DELAYS_MS:5000,30000,120000,600000,1800000}
+    # Webhooks may not point at loopback, private, link-local (cloud metadata) or other internal addresses: the
+    # address is checked again for every delivery, because DNS may have changed since the URL was saved.
+    allow-private-hosts: ${WEBHOOK_ALLOW_PRIVATE_HOSTS:false}

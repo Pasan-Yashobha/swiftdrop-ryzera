@@ -103,12 +103,16 @@ public record AppProperties(
      * @param retryDelaysMs   delay before attempt 2, 3, 4, 5 and 6; one delay queue each
      * @param sweepIntervalMs pause between two runs of the stalled delivery sweeper
      * @param stalledAfterMs  age after which a PENDING delivery, or a RETRYING one past its next attempt, is stalled
+     * @param allowPrivateHosts whether a webhook may point at a loopback, private, link-local (cloud metadata) or other
+     *                        internal address; false everywhere except local development, where receivers run next to
+     *                        the stack
      */
     public record Delivery(
             @DefaultValue("5000") @Min(100) int timeoutMs,
             @DefaultValue({"5000", "30000", "120000", "600000", "1800000"}) List<Long> retryDelaysMs,
             @DefaultValue("60000") @Min(1000) long sweepIntervalMs,
-            @DefaultValue("120000") @Min(1000) long stalledAfterMs) {
+            @DefaultValue("120000") @Min(1000) long stalledAfterMs,
+            @DefaultValue("false") boolean allowPrivateHosts) {
 
         /** Names of the delay queues, in the order of {@link #retryDelaysMs()}. */
         public static final List<String> DELAY_QUEUES = List.of(

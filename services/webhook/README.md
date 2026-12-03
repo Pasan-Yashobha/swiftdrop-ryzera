@@ -20,6 +20,7 @@ Spring Boot 3.5, Java 21, PostgreSQL (`webhook_db` / `webhook_svc`, Flyway), Rab
 | `MERCHANT_SERVICE_URL` | Merchant Service base URL | `http://merchant:8080` (dev: `http://localhost:8083`) |
 | `CORS_ALLOWED_ORIGINS` | browser origins of the admin console | `http://localhost:4200` |
 | `WEBHOOK_RETRY_DELAYS_MS` | the 5 retry delays, comma separated (also the delay queue TTLs) | `5000,30000,120000,600000,1800000` |
+| `WEBHOOK_ALLOW_PRIVATE_HOSTS` | allow webhooks that resolve to loopback, private, link-local (cloud metadata) or other internal addresses; keep `false` outside local development, where receivers run next to the stack | `false` (dev profile: `true`) |
 
 Secrets come only from the environment. The service never stores webhook secrets: it fetches them from the Merchant
 Service for every attempt (cached in memory for up to 60 s). Logs never contain secrets, signatures or payloads.
@@ -75,6 +76,12 @@ and `X-Correlation-Id`. 5 s timeout, redirects are not followed, only the first 
   2 min, 5 after 10 min, 6 after 30 min. When the TTL expires RabbitMQ moves it to `webhook.retry.q`, which this
   service consumes. A retry message for a delivery that is no longer `RETRYING` is ignored.
 - Other 4xx, 3xx, webhook removed or disabled: `FAILED` at once.
+- Destination not allowed: `FAILED` at once with the error `destination not allowed`, nothing is sent. The host of the URL is
+  resolved for every attempt, at the moment the connection is made, and the connection goes to exactly the addresses that
+  were checked (a second lookup could lead elsewhere: DNS rebinding). A host with any loopback, private, link-local
+  (cloud metadata, 169.254.169.254), shared (100.64.0.0/10), multicast, reserved or IPv6 unique-local address is refused,
+  also when such an address is hidden in an IPv4-mapped, NAT64 or 6to4 IPv6 address. `WEBHOOK_ALLOW_PRIVATE_HOSTS=true`
+  switches the check off (local development only).
 - After the 6th failure, or any final failure: `FAILED`, the envelope is copied to `webhook.dlq` and
   `webhook.delivery.exhausted` is published.
 - Replay (admin): one immediate attempt with a fresh timestamp and signature, same `eventId`. A failure leaves it
@@ -84,6 +91,8 @@ and `X-Correlation-Id`. 5 s timeout, redirects are not followed, only the first 
 
 Every attempt adds a row to `webhook_delivery_attempts` (number, time, HTTP status, duration, outcome, error,
 response snippet).
+The response snippet is receiver-controlled text: a NUL character in it is replaced by U+FFFD, because PostgreSQL cannot store
+it and the attempt could otherwise never be recorded.
 
 ## Verifying a signature (receiver side)
 

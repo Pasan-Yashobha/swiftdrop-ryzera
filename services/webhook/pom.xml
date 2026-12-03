@@ -70,6 +70,13 @@
             <artifactId>spring-boot-starter-amqp</artifactId>
         </dependency>
 
+        <!-- HTTP client of the webhook sender: it lets the sender decide which addresses a host name may connect to
+             (the JDK client resolves the name itself), see WebhookSender. Version managed by Spring Boot. -->
+        <dependency>
+            <groupId>org.apache.httpcomponents.client5</groupId>
+            <artifactId>httpclient5</artifactId>
+        </dependency>
+
         <!-- Operations -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

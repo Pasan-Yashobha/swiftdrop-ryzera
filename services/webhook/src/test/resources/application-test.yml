@@ -41,3 +41,5 @@ swiftdrop:
     timeout-ms: 2000
   delivery:
     timeout-ms: 2000
+    # the tests deliver to receivers on 127.0.0.1
+    allow-private-hosts: true

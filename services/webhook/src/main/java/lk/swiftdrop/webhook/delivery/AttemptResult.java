@@ -15,6 +15,22 @@ import java.util.Map;
 public record AttemptResult(Kind kind, Integer httpStatus, long durationMs, String error, String responseSnippet,
                             Map<String, String> requestHeaders) {
 
+    /** What replaces a NUL character of a response: PostgreSQL cannot store U+0000 in a text column. */
+    static final char NUL_REPLACEMENT = (char) 0xFFFD;
+
+    public AttemptResult {
+        responseSnippet = withoutNul(responseSnippet);
+    }
+
+    /**
+     * The response comes from the merchant's server and may contain anything. A NUL byte would make the insert of the
+     * attempt fail for good, so the delivery would never be recorded and the sweeper would send the event again,
+     * every minute, forever.
+     */
+    static String withoutNul(String text) {
+        return text == null ? null : text.replace((char) 0, NUL_REPLACEMENT);
+    }
+
     public enum Kind {
         /** 2xx. */
         SUCCESS,

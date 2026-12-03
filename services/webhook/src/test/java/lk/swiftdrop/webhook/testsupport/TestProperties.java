@@ -14,6 +14,12 @@ public final class TestProperties {
 
     public static AppProperties with(String merchantBaseUrl, long cacheTtlMs, int deliveryTimeoutMs,
                                      long confirmTimeoutMs) {
+        return with(merchantBaseUrl, cacheTtlMs, deliveryTimeoutMs, confirmTimeoutMs, true);
+    }
+
+    /** {@code allowPrivateHosts} true lets the sender deliver to the receivers on 127.0.0.1 that the tests start. */
+    public static AppProperties with(String merchantBaseUrl, long cacheTtlMs, int deliveryTimeoutMs,
+                                     long confirmTimeoutMs, boolean allowPrivateHosts) {
         return new AppProperties(
                 new AppProperties.Security("", "", HMAC_SECRET, TestAuth.INTERNAL_TOKEN,
                         List.of("http://localhost:4200")),
@@ -23,7 +29,7 @@ public final class TestProperties {
                                 "invoice.generated"),
                         10, 3, confirmTimeoutMs),
                 new AppProperties.Merchant(merchantBaseUrl, 2000, cacheTtlMs),
-                new AppProperties.Delivery(deliveryTimeoutMs, DELAYS, 60_000, 120_000));
+                new AppProperties.Delivery(deliveryTimeoutMs, DELAYS, 60_000, 120_000, allowPrivateHosts));
     }
 
     public static AppProperties defaults() {
