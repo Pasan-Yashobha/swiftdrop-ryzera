@@ -50,6 +50,7 @@ to use the Orders page.
 | DELETE | `/api/v1/assistant/conversations/{id}` | Customer or Merchant ("new chat") |
 | any | `/mcp` | Customer or Merchant (MCP Streamable HTTP) |
 | GET | `/actuator/health` | Public |
+| GET | `/actuator/prometheus` | Public (JVM and HTTP metrics, scraped by Prometheus) |
 
 ```json
 POST /api/v1/assistant/chat
@@ -124,5 +125,5 @@ also enforces 70% line coverage.
 
 - Conversations live in memory only (30-minute expiry, last 10 turns, 5 per user). Saving them to a database needs
   an `assistant_db`, which `infra/postgres/init/01-init-databases.sh` does not create yet.
-- Metrics (`ai_tool_calls_total` and others from the design) and a Prometheus endpoint.
+- Custom metrics (`ai_tool_calls_total` and others from the design). The Prometheus endpoint itself exists and serves the standard JVM and HTTP metrics.
 - A merchant's parcel history: the Parcel service lists parcels for customer accounts only.

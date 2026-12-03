@@ -14,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.client.TestRestTemplate;
@@ -40,6 +41,7 @@ import org.springframework.web.server.ResponseStatusException;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("dev")
+@AutoConfigureObservability // @SpringBootTest switches the metrics exporters off, and with them /actuator/prometheus
 class ChatEndToEndTest {
     static final FakeDownstream PRICING = new FakeDownstream();
     static final String QUOTE = """
@@ -201,6 +203,14 @@ class ChatEndToEndTest {
         assertThat(again).isEqualTo(HttpStatus.NO_CONTENT);
         assertThat(post(bearer, Map.of("message", "hello", "conversationId", id)).getBody().get("conversationId").asText())
                 .isNotEqualTo(id);
+    }
+
+    @Test
+    void prometheusMetricsAreOpenForScrapingAndCarryTheApplicationTag() {
+        ResponseEntity<String> metrics = rest.getForEntity("/actuator/prometheus", String.class);
+
+        assertThat(metrics.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(metrics.getBody()).contains("jvm_memory_used_bytes").contains("application=\"assistant-service\"");
     }
 
     @Test
