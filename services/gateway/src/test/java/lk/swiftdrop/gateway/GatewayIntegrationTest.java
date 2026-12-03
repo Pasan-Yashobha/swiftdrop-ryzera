@@ -13,10 +13,15 @@ import com.nimbusds.jwt.SignedJWT;
 import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import lk.swiftdrop.gateway.config.GatewayProperties;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.reactive.AutoConfigureWebTestClient;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.cloud.gateway.route.Route;
+import org.springframework.cloud.gateway.route.RouteLocator;
+import org.springframework.core.env.Environment;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.reactive.server.WebTestClient;
@@ -26,11 +31,19 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -50,20 +63,34 @@ class GatewayIntegrationTest {
     private static final String DEV_SECRET = "test-only-hmac-secret-0123456789-0123456789";
     private static final RSAKey KEY;
     private static final RSAKey ATTACKER_KEY; // same key id, different key
+    private static final RSAKey ROTATED_KEY; // another key id: what Identity publishes after a restart with a new key
     private static final HttpServer BACKEND;
+    private static final AtomicReference<String> JWKS = new AtomicReference<>();
     private static final AtomicReference<Headers> LAST_REQUEST = new AtomicReference<>();
+    private static final AtomicReference<String> LAST_CALL = new AtomicReference<>(); // "METHOD /path?query"
+    private static final AtomicReference<CountDownLatch> FIRST_EVENT_SEEN = new AtomicReference<>();
+    private static final AtomicBoolean SECOND_EVENT_WAITED_FOR_CLIENT = new AtomicBoolean();
 
     static {
         try {
             KEY = new RSAKeyGenerator(2048).keyID(KEY_ID).generate();
             ATTACKER_KEY = new RSAKeyGenerator(2048).keyID(KEY_ID).generate();
-            String jwks = new JWKSet(KEY.toPublicJWK()).toString();
+            ROTATED_KEY = new RSAKeyGenerator(2048).keyID("rotated-key").generate();
+            JWKS.set(new JWKSet(KEY.toPublicJWK()).toString());
 
             BACKEND = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-            BACKEND.createContext("/.well-known/jwks.json", exchange -> respond(exchange, jwks));
+            // one thread per request: the event stream below blocks its thread while it waits for the test
+            BACKEND.setExecutor(Executors.newCachedThreadPool());
+            BACKEND.createContext("/.well-known/jwks.json", exchange -> respond(exchange, JWKS.get()));
             BACKEND.createContext("/", exchange -> {
                 LAST_REQUEST.set(exchange.getRequestHeaders());
+                LAST_CALL.set(exchange.getRequestMethod() + " " + exchange.getRequestURI());
                 respond(exchange, "{\"ok\":true}");
+            });
+            BACKEND.createContext("/api/v1/dispatch/stream", exchange -> {
+                LAST_REQUEST.set(exchange.getRequestHeaders());
+                LAST_CALL.set(exchange.getRequestMethod() + " " + exchange.getRequestURI());
+                streamTwoEvents(exchange);
             });
             BACKEND.start();
         } catch (JOSEException | IOException e) {
@@ -84,7 +111,8 @@ class GatewayIntegrationTest {
                 "notification", "webhook", "reporting", "audit", "document")) {
             registry.add("swiftdrop.gateway.uris." + service, () -> backend);
         }
-        registry.add("swiftdrop.gateway.uris.pricing", () -> "http://127.0.0.1:1"); // nothing listens here
+        // a port that was just released: nothing listens there, and it is a valid port number for the HTTP client
+        registry.add("swiftdrop.gateway.uris.pricing", () -> "http://127.0.0.1:" + unusedPort());
         registry.add("spring.data.redis.host", redis::getHost);
         registry.add("spring.data.redis.port", () -> redis.getMappedPort(6379));
         registry.add("spring.data.redis.password", () -> "testpw");
@@ -96,6 +124,15 @@ class GatewayIntegrationTest {
 
     @Autowired
     WebTestClient client;
+
+    @Autowired
+    RouteLocator routeLocator;
+
+    @Autowired
+    GatewayProperties properties;
+
+    @Autowired
+    Environment environment;
 
     // ---------------------------------------------------------------- authentication
 
@@ -172,6 +209,23 @@ class GatewayIntegrationTest {
                 .expectStatus().isUnauthorized();
     }
 
+    @Test
+    void tokenSignedWithANewKeyIdIsAcceptedOnceTheKeySetIsReloaded() throws Exception {
+        // the gateway now holds the key set that only has KEY
+        client.get().uri("/api/v1/parcels/1")
+                .header("Authorization", "Bearer " + token("user-before-rotation", List.of("CUSTOMER"), ISSUER, minutes(10), KEY))
+                .exchange()
+                .expectStatus().isOk();
+
+        // Identity restarted with another key, so it publishes a new key id; the gateway sees an unknown id and reloads
+        JWKS.set(new JWKSet(List.of(KEY.toPublicJWK(), ROTATED_KEY.toPublicJWK())).toString());
+
+        client.get().uri("/api/v1/parcels/1")
+                .header("Authorization", "Bearer " + token("user-after-rotation", List.of("CUSTOMER"), ISSUER, minutes(10), ROTATED_KEY))
+                .exchange()
+                .expectStatus().isOk();
+    }
+
     // ---------------------------------------------------------------- authorization
 
     @Test
@@ -212,6 +266,173 @@ class GatewayIntegrationTest {
         client.get().uri("/internal/users/1")
                 .header("Authorization", "Bearer " + token)
                 .exchange().expectStatus().isForbidden();
+    }
+
+    // ---------------------------------------------------------------- CORS (answered by the gateway only)
+
+    @Test
+    void defaultOriginsCoverTheThreeAngularApps() {
+        assertThat(properties.corsAllowedOrigins())
+                .contains("http://localhost:4200", "http://localhost:4201", "http://localhost:4202");
+    }
+
+    @Test
+    void browserOriginIsNotForwardedSoNoServiceAppliesItsOwnCorsList() throws Exception {
+        String token = token("user-cors", List.of("CUSTOMER"), ISSUER, minutes(10), KEY);
+
+        browser().get().uri("/api/v1/parcels/42")
+                .header("Authorization", "Bearer " + token)
+                .header("Origin", "http://localhost:4202") // the admin console
+                .exchange()
+                .expectStatus().isOk()
+                .expectHeader().valueEquals("Access-Control-Allow-Origin", "http://localhost:4202");
+
+        assertThat(LAST_REQUEST.get().getFirst("Origin")).isNull();
+        assertThat(LAST_REQUEST.get().getFirst("Authorization")).isEqualTo("Bearer " + token);
+    }
+
+    @Test
+    void originIsNotForwardedOnPublicRoutesEither() {
+        browser().post().uri("/api/v1/auth/login")
+                .header("Origin", "http://localhost:4202")
+                .exchange()
+                .expectStatus().isOk();
+
+        assertThat(LAST_REQUEST.get().getFirst("Origin")).isNull();
+    }
+
+    @Test
+    void preflightIsAnsweredByTheGatewayItself() {
+        LAST_REQUEST.set(null);
+
+        browser().options().uri("/api/v1/auth/login")
+                .header("Origin", "http://localhost:4202")
+                .header("Access-Control-Request-Method", "POST")
+                .header("Access-Control-Request-Headers", "content-type")
+                .exchange()
+                .expectStatus().isOk()
+                .expectHeader().valueEquals("Access-Control-Allow-Origin", "http://localhost:4202")
+                .expectHeader().valueMatches("Access-Control-Allow-Methods", ".*POST.*");
+
+        assertThat(LAST_REQUEST.get()).isNull();
+    }
+
+    @Test
+    void originThatIsNotOnTheListIsRejectedByTheGateway() {
+        LAST_REQUEST.set(null);
+
+        browser().post().uri("/api/v1/auth/login")
+                .header("Origin", "http://evil.example")
+                .exchange()
+                .expectStatus().isForbidden();
+
+        assertThat(LAST_REQUEST.get()).isNull();
+    }
+
+    // ---------------------------------------------------------------- reporting: merchant endpoint
+
+    @Test
+    void merchantReportsAreRoutedToReportingForSignedInUsersOnly() throws Exception {
+        client.get().uri("/api/v1/merchant/reports/orders").exchange().expectStatus().isUnauthorized();
+
+        String merchant = token("user-merchant", List.of("MERCHANT"), ISSUER, minutes(10), KEY);
+        client.get().uri("/api/v1/merchant/reports/orders?from=2026-11-01&to=2026-11-30")
+                .header("Authorization", "Bearer " + merchant)
+                .exchange()
+                .expectStatus().isOk();
+
+        assertThat(LAST_CALL.get()).isEqualTo("GET /api/v1/merchant/reports/orders?from=2026-11-01&to=2026-11-30");
+        assertThat(LAST_REQUEST.get().getFirst("Authorization")).isEqualTo("Bearer " + merchant);
+    }
+
+    // ---------------------------------------------------------------- dispatch live feed (SSE)
+
+    @Test
+    void liveFeedNeedsNoBearerTokenAndItsTicketReachesDispatch() {
+        FIRST_EVENT_SEEN.set(null);
+
+        List<String> events = client.get().uri("/api/v1/dispatch/stream?ticket=one-time-ticket")
+                .accept(MediaType.TEXT_EVENT_STREAM)
+                .exchange()
+                .expectStatus().isOk()
+                .expectHeader().contentTypeCompatibleWith(MediaType.TEXT_EVENT_STREAM)
+                .returnResult(String.class).getResponseBody()
+                .collectList().block(Duration.ofSeconds(10));
+
+        assertThat(events).containsExactly("one", "two");
+        assertThat(LAST_CALL.get()).isEqualTo("GET /api/v1/dispatch/stream?ticket=one-time-ticket");
+    }
+
+    @Test
+    void liveFeedEventsAreForwardedAsTheyHappenNotBufferedUntilTheStreamEnds() {
+        CountDownLatch firstEventSeen = new CountDownLatch(1);
+        FIRST_EVENT_SEEN.set(firstEventSeen);
+        SECOND_EVENT_WAITED_FOR_CLIENT.set(false);
+        try {
+            List<String> events = client.get().uri("/api/v1/dispatch/stream?ticket=one-time-ticket")
+                    .accept(MediaType.TEXT_EVENT_STREAM)
+                    .exchange()
+                    .expectStatus().isOk()
+                    .returnResult(String.class).getResponseBody()
+                    .doOnNext(data -> {
+                        if ("one".equals(data)) {
+                            firstEventSeen.countDown();
+                        }
+                    })
+                    .collectList().block(Duration.ofSeconds(15));
+
+            assertThat(events).containsExactly("one", "two");
+            // the client had "one" while the backend was still holding back "two"
+            assertThat(SECOND_EVENT_WAITED_FOR_CLIENT).isTrue();
+        } finally {
+            FIRST_EVENT_SEEN.set(null);
+        }
+    }
+
+    @Test
+    void liveFeedRouteHasNoCircuitBreakerOrResponseTimeoutButOtherDispatchCallsHaveABreaker() {
+        Map<String, Route> routes = routeLocator.getRoutes().collectMap(Route::getId).block(Duration.ofSeconds(10));
+
+        assertThat(routes).containsKeys("dispatch-stream", "dispatch", "tracking-stream");
+        // same treatment as the other long-lived stream (live tracking): rate limit and header handling, no breaker
+        assertThat(filtersOf(routes.get("dispatch-stream"))).noneMatch(filter -> filter.contains("CircuitBreaker"));
+        assertThat(filtersOf(routes.get("dispatch-stream")))
+                .anyMatch(filter -> filter.contains("RequestRateLimiter"))
+                .anyMatch(filter -> filter.contains("RemoveRequestHeader"));
+        assertThat(filtersOf(routes.get("tracking-stream"))).noneMatch(filter -> filter.contains("CircuitBreaker"));
+        assertThat(filtersOf(routes.get("dispatch"))).anyMatch(filter -> filter.contains("CircuitBreaker"));
+        // nothing that would cut an event stream after some seconds: no route or global response timeout
+        assertThat(routes.get("dispatch-stream").getMetadata()).doesNotContainKey("response-timeout");
+        assertThat(environment.getProperty("spring.cloud.gateway.server.webflux.httpclient.response-timeout")).isNull();
+    }
+
+    @Test
+    void streamTicketIsIssuedOnlyToDispatchersAndAdmins() throws Exception {
+        client.post().uri("/api/v1/dispatch/stream-ticket").exchange().expectStatus().isUnauthorized();
+
+        String customer = token("user-stream-customer", List.of("CUSTOMER"), ISSUER, minutes(10), KEY);
+        client.post().uri("/api/v1/dispatch/stream-ticket")
+                .header("Authorization", "Bearer " + customer)
+                .exchange().expectStatus().isForbidden();
+
+        String dispatcher = token("user-stream-dispatcher", List.of("DISPATCHER"), ISSUER, minutes(10), KEY);
+        client.post().uri("/api/v1/dispatch/stream-ticket")
+                .header("Authorization", "Bearer " + dispatcher)
+                .exchange().expectStatus().isOk();
+        assertThat(LAST_CALL.get()).isEqualTo("POST /api/v1/dispatch/stream-ticket");
+        assertThat(LAST_REQUEST.get().getFirst("Authorization")).isEqualTo("Bearer " + dispatcher);
+
+        String admin = token("user-stream-admin", List.of("ADMIN"), ISSUER, minutes(10), KEY);
+        client.post().uri("/api/v1/dispatch/stream-ticket")
+                .header("Authorization", "Bearer " + admin)
+                .exchange().expectStatus().isOk();
+    }
+
+    @Test
+    void onlyGetOnTheStreamPathIsOpenWithoutAToken() {
+        client.post().uri("/api/v1/dispatch/stream").exchange().expectStatus().isUnauthorized();
+        client.get().uri("/api/v1/dispatch/stream/other").exchange().expectStatus().isUnauthorized();
+        client.get().uri("/api/v1/dispatch/assignments").exchange().expectStatus().isUnauthorized();
     }
 
     // ---------------------------------------------------------------- resilience and errors
@@ -304,6 +525,15 @@ class GatewayIntegrationTest {
 
     // ---------------------------------------------------------------- helpers
 
+    /** The injected client calls the application in memory, so its requests have no Host; a browser's always has one. */
+    private WebTestClient browser() {
+        return client.mutate().baseUrl("http://localhost:8080").build();
+    }
+
+    private static List<String> filtersOf(Route route) {
+        return route.getFilters().stream().map(Object::toString).toList();
+    }
+
     private static Date minutes(int fromNow) {
         return new Date(System.currentTimeMillis() + fromNow * 60_000L);
     }
@@ -335,6 +565,14 @@ class GatewayIntegrationTest {
         return jwt.serialize();
     }
 
+    private static int unusedPort() {
+        try (ServerSocket socket = new ServerSocket(0)) {
+            return socket.getLocalPort();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     private static void respond(HttpExchange exchange, String body) throws IOException {
         exchange.getRequestBody().readAllBytes();
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
@@ -342,6 +580,25 @@ class GatewayIntegrationTest {
         exchange.sendResponseHeaders(200, bytes.length);
         try (OutputStream out = exchange.getResponseBody()) {
             out.write(bytes);
+        }
+    }
+
+    /** Sends "one", then waits until the test has received it before sending "two": a buffering proxy would stall. */
+    private static void streamTwoEvents(HttpExchange exchange) throws IOException {
+        exchange.getRequestBody().readAllBytes();
+        exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+        exchange.sendResponseHeaders(200, 0); // chunked
+        try (OutputStream out = exchange.getResponseBody()) {
+            out.write("event: assignment\ndata: one\n\n".getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            CountDownLatch firstEventSeen = FIRST_EVENT_SEEN.get();
+            try {
+                SECOND_EVENT_WAITED_FOR_CLIENT.set(firstEventSeen != null && firstEventSeen.await(5, TimeUnit.SECONDS));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            out.write("event: assignment\ndata: two\n\n".getBytes(StandardCharsets.UTF_8));
+            out.flush();
         }
     }
 }

@@ -61,6 +61,13 @@ public class SecurityConfig {
     };
 
     /**
+     * The dispatch live feed (GET only). A browser EventSource cannot send an Authorization header, so Dispatch
+     * authenticates the one-time ticket in the query string itself (the ticket is issued by
+     * POST /api/v1/dispatch/stream-ticket, which stays behind the normal token and role rules below).
+     */
+    private static final String DISPATCH_STREAM = "/api/v1/dispatch/stream";
+
+    /**
      * Verifies Identity's RS256 access tokens with the public keys Identity publishes (JWKS).
      * Only when DEV_JWT_HMAC_SECRET is set (local development) it also accepts the HS256 development tokens that
      * Merchant's /api/v1/dev/tokens endpoint issues, so the admin console's dev sign-in works through the gateway.
@@ -107,7 +114,9 @@ public class SecurityConfig {
 
         // Do not even read an Authorization header on public paths (an expired token sent to
         // /auth/refresh must not turn into a 401).
-        ServerWebExchangeMatcher publicMatcher = ServerWebExchangeMatchers.pathMatchers(publicPaths);
+        ServerWebExchangeMatcher publicMatcher = ServerWebExchangeMatchers.matchers(
+                ServerWebExchangeMatchers.pathMatchers(publicPaths),
+                ServerWebExchangeMatchers.pathMatchers(HttpMethod.GET, DISPATCH_STREAM));
         ServerBearerTokenAuthenticationConverter bearer = new ServerBearerTokenAuthenticationConverter();
         ServerAuthenticationConverter converter = exchange -> publicMatcher.matches(exchange)
                 .flatMap(match -> match.isMatch() ? Mono.<Authentication>empty() : bearer.convert(exchange));
@@ -123,6 +132,7 @@ public class SecurityConfig {
                         .pathMatchers("/actuator/health", "/actuator/health/**", "/actuator/info",
                                 "/actuator/prometheus").permitAll()
                         .pathMatchers(publicPaths).permitAll()
+                        .pathMatchers(HttpMethod.GET, DISPATCH_STREAM).permitAll()
                         .pathMatchers("/internal/**").denyAll()
                         // coarse role rules; each service still enforces its own fine-grained rules
                         .pathMatchers("/api/v1/admin/reports/**").hasAnyRole("ADMIN", "DISPATCHER")

@@ -9,11 +9,11 @@ the caller and forwards the request to the right service.
 | Step | Behaviour |
 |---|---|
 | Correlation ID | Keeps the caller's `X-Correlation-Id` or creates one; sent to the service and returned in the response; one access-log line per request (no headers, tokens or bodies) |
-| Authentication | Verifies Identity's RS256 access token with Identity's public keys (`/.well-known/jwks.json`): signature, expiry, issuer. Missing or bad token: `401` |
+| Authentication | Verifies Identity's RS256 access token with Identity's public keys (`/.well-known/jwks.json`): signature, expiry, issuer. The key set is cached and reloaded when a token names a key id the gateway does not know (Identity's key id is the RFC 7638 thumbprint of its key, so a new key is noticed). Missing or bad token: `401` |
 | Authorization (coarse) | `/api/v1/admin/**` ADMIN (reports: ADMIN or DISPATCHER), `/api/v1/dispatch/**` DISPATCHER or ADMIN, `/api/v1/courier/**` COURIER or ADMIN. Everything else needs any valid token. Wrong role: `403`. **Services still enforce their own fine-grained rules.** |
 | Rate limiting | Redis token bucket shared by all gateway instances. `429` when exceeded |
 | Routing + circuit breaker | Prefix to service (table below). Service down or breaker open: `503` in the standard error format |
-| CORS | Only the Angular origins in `CORS_ALLOWED_ORIGINS` |
+| CORS | Only the Angular origins in `CORS_ALLOWED_ORIGINS`. The gateway answers CORS (preflight included) on its own: the browser's `Origin` header is **not** passed on, so no service applies its own origin list again |
 | Errors | Same JSON as Identity and Merchant: `timestamp, status, error, code, message, path, correlationId` |
 
 The gateway **passes the `Authorization` header through unchanged**. Identity and Merchant also validate
@@ -24,6 +24,11 @@ the token themselves (defense in depth). It does not inject `X-User-*` headers.
 `/api/v1/oauth/token` and `/api/v1/merchant-api/**`. Merchant tokens and API keys are issued and checked by the
 Merchant service (they are not Identity tokens). An `Authorization` header on these paths is ignored by the gateway,
 so an expired token sent to `/auth/refresh` does not cause a 401.
+
+Also open, for **GET only**: `/api/v1/dispatch/stream` (the dispatch console's live feed). A browser `EventSource` cannot
+send an `Authorization` header, so the Dispatch service checks the one-time `?ticket=` itself. The ticket comes from
+`POST /api/v1/dispatch/stream-ticket`, which is routed to Dispatch and stays behind a normal token (DISPATCHER or ADMIN).
+The stream route has no circuit breaker (long-lived connection) and is rate limited per IP.
 
 `/internal/**` is **never** routed or reachable from outside.
 
@@ -48,6 +53,7 @@ When `DEV_JWT_HMAC_SECRET` is set, the gateway accepts those tokens **in additio
 | `/api/v1/parcels/**` | parcel | per user |
 | `/api/v1/quotes/**`, `/api/v1/zones/**`, `/api/v1/admin/pricing/**`, `/api/v1/admin/zones/**` | pricing | per user |
 | `/api/v1/dispatch/**` | dispatch | per user |
+| `GET /api/v1/dispatch/stream` (live feed, no token, no breaker) | dispatch | per IP |
 | `/api/v1/courier/**` | courier | per user |
 | `/api/v1/public/tracking/**` | tracking | 5 req/s per IP |
 | `/api/v1/tracking/**` (live stream, no breaker) | tracking | per user |
@@ -55,6 +61,7 @@ When `DEV_JWT_HMAC_SECRET` is set, the gateway accepts those tokens **in additio
 | `/api/v1/admin/notifications/**` | notification | per user |
 | `/api/v1/admin/webhooks/**` | webhook | per user |
 | `/api/v1/admin/reports/**` | reporting | per user |
+| `/api/v1/merchant/reports/**` (the merchant's own orders report; Reporting checks the MERCHANT role) | reporting | per user |
 | `/api/v1/receipts/**` | document | per user |
 | `GET /api/v1/admin/system/health` | handled by the gateway itself (feeds the System Status page, ADMIN only) | - |
 
@@ -95,13 +102,17 @@ Optionally set `GOOGLE_REDIRECT_URI` to `http://localhost:8080/api/v1/auth/googl
 | `DEV_JWT_HMAC_SECRET` | empty (off) | local development only: also accept HS256 dev tokens signed with this secret |
 | `GATEWAY_DEV_ROUTES` | `false` | expose Merchant's dev-token endpoint (local development only) |
 | `JWT_ISSUER` | `swiftdrop-identity` | expected `iss` claim |
-| `CORS_ALLOWED_ORIGINS` | `http://localhost:4200,http://localhost:4201` | browser origins allowed |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:4200,http://localhost:4201,http://localhost:4202` | browser origins allowed (customer app, merchant portal, admin console) |
 | `SPRING_DATA_REDIS_HOST/PORT/PASSWORD` | `localhost / 6379 / dev_redis_pw` | rate limit store |
 
 ## Tests
-`mvn verify` runs `GatewayIntegrationTest` (needs Docker: it starts a real Redis). It checks: 401 without token,
-public routes, token forwarding and correlation ID, forged/expired/wrong-issuer tokens, role rules (customer vs admin
-vs dispatcher), `/internal/**` blocked, 503 when a service is down, 404 format, 429 rate limit, system health.
+`mvn verify` runs `GatewayIntegrationTest` (needs Docker: it starts a real Redis) and enforces 70% line coverage (JaCoCo).
+It checks: 401 without token, public routes, token forwarding and correlation ID, forged/expired/wrong-issuer tokens, a
+token signed with a new key id after Identity restarted (key set reload), role rules (customer vs admin vs dispatcher),
+`/internal/**` blocked, CORS answered by the gateway only (the `Origin` header is not forwarded), the merchant reports
+route, the dispatch live feed (open for GET without a token, streamed without buffering, no circuit breaker) and its
+ticket endpoint (DISPATCHER/ADMIN only), 503 when a service is down (the test uses a just-released port), 404 format, 429
+rate limit, system health.
 
 ## Known limits
 - A `429` from the rate limiter has an empty body (status only); other errors use the JSON format.

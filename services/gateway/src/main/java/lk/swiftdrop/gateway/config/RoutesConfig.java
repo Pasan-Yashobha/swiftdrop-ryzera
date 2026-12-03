@@ -9,6 +9,8 @@ import org.springframework.cloud.gateway.route.builder.UriSpec;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 
 import java.util.function.Function;
 
@@ -70,6 +72,13 @@ public class RoutesConfig {
                         .path("/api/v1/assistant/**")
                         .filters(guarded("assistant", userLimiter, userKey))
                         .uri(props.uri("assistant")))
+                // Live feed (SSE): EventSource cannot send an Authorization header, so Dispatch checks the one-time
+                // ticket in the query string itself (see SecurityConfig). Long-lived, so no circuit breaker.
+                // Listed before the general dispatch route, which would otherwise match first.
+                .route("dispatch-stream", r -> r
+                        .method(HttpMethod.GET).and().path("/api/v1/dispatch/stream")
+                        .filters(streaming(userLimiter, ipKey))
+                        .uri(props.uri("dispatch")))
                 .route("dispatch", r -> r
                         .path("/api/v1/dispatch/**")
                         .filters(guarded("dispatch", userLimiter, userKey))
@@ -103,7 +112,7 @@ public class RoutesConfig {
                         .filters(guarded("webhook", userLimiter, userKey))
                         .uri(props.uri("webhook")))
                 .route("reporting", r -> r
-                        .path("/api/v1/admin/reports/**")
+                        .path("/api/v1/admin/reports/**", "/api/v1/merchant/reports/**")
                         .filters(guarded("reporting", userLimiter, userKey))
                         .uri(props.uri("reporting")))
                 // Document (Member 5): customer receipts and merchant invoices
@@ -122,11 +131,15 @@ public class RoutesConfig {
         return routes.build();
     }
 
-    /** Rate limit + circuit breaker + CORS header de-duplication (services also add CORS headers). */
+    /**
+     * Rate limit + circuit breaker. The gateway alone answers CORS: the browser's Origin header is not passed on, so no
+     * service applies its own origin list again (and a CORS header a service adds anyway is de-duplicated).
+     */
     private static Function<GatewayFilterSpec, UriSpec> guarded(String service,
                                                                 RedisRateLimiter limiter,
                                                                 KeyResolver keyResolver) {
         return f -> f
+                .removeRequestHeader(HttpHeaders.ORIGIN)
                 .dedupeResponseHeader("Access-Control-Allow-Origin Access-Control-Allow-Credentials", "RETAIN_FIRST")
                 .requestRateLimiter(c -> c.setRateLimiter(limiter).setKeyResolver(keyResolver))
                 .circuitBreaker(c -> c.setName(service).setFallbackUri("forward:/fallback/" + service));
@@ -135,6 +148,7 @@ public class RoutesConfig {
     private static Function<GatewayFilterSpec, UriSpec> streaming(RedisRateLimiter limiter,
                                                                   KeyResolver keyResolver) {
         return f -> f
+                .removeRequestHeader(HttpHeaders.ORIGIN)
                 .dedupeResponseHeader("Access-Control-Allow-Origin Access-Control-Allow-Credentials", "RETAIN_FIRST")
                 .requestRateLimiter(c -> c.setRateLimiter(limiter).setKeyResolver(keyResolver));
     }
