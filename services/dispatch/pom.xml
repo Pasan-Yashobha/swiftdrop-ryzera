@@ -22,6 +22,8 @@
         <jacoco.version>0.8.13</jacoco.version>
         <!-- Minimum bundle line coverage enforced by "mvn verify" (team rule: 70%). -->
         <jacoco.minimum>0.70</jacoco.minimum>
+        <!-- Boot 3.4 manages Testcontainers 1.20.x; 1.21.x is the version the other services (and the offline cache) use. -->
+        <testcontainers.version>1.21.4</testcontainers.version>
     </properties>
 
     <dependencies>
@@ -102,6 +104,23 @@
         <dependency>
             <groupId>com.h2database</groupId>
             <artifactId>h2</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- Integration tests against a real PostgreSQL and RabbitMQ (skipped when Docker is unavailable) -->
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>rabbitmq</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

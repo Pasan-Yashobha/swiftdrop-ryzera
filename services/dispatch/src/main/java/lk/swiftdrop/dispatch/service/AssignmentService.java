@@ -5,17 +5,23 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import lk.swiftdrop.dispatch.client.ParcelClient;
+import lk.swiftdrop.dispatch.common.ApiException;
+import lk.swiftdrop.dispatch.common.BadGatewayException;
 import lk.swiftdrop.dispatch.common.BadRequestException;
 import lk.swiftdrop.dispatch.common.ConflictException;
 import lk.swiftdrop.dispatch.common.CorrelationIdFilter;
 import lk.swiftdrop.dispatch.common.ErrorCode;
 import lk.swiftdrop.dispatch.common.NotFoundException;
+import lk.swiftdrop.dispatch.common.ServiceUnavailableException;
 import lk.swiftdrop.dispatch.common.UnprocessableEntityException;
 import lk.swiftdrop.dispatch.domain.Assignment;
 import lk.swiftdrop.dispatch.domain.AssignmentStatus;
@@ -33,6 +39,7 @@ import lk.swiftdrop.dispatch.strategy.AssignmentStrategy;
 import lk.swiftdrop.dispatch.strategy.AssignmentStrategyFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -42,6 +49,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class AssignmentService {
 
     private static final Logger log = LoggerFactory.getLogger(AssignmentService.class);
+
+    /** Length of the {@code assignment.reason} column. */
+    private static final int REASON_MAX_LENGTH = 255;
 
     private final AssignmentRepository assignmentRepository;
     private final CourierWorkloadRepository workloadRepository;
@@ -92,27 +102,29 @@ public class AssignmentService {
                     "Courier " + courierId + " has reached maximum active delivery capacity (" + workload.getMaxActive() + ")");
         }
 
-        // 4. Create active assignment
+        // 4. Create active assignment. It is flushed first, so that the unique index on active assignments rejects a
+        //    concurrent double assignment before the Parcel service is told about it.
         Instant now = Instant.now();
         Assignment assignment = new Assignment(UUID.randomUUID(), parcelId, courierId,
                 StrategyType.MANUAL, AssignmentStatus.ACTIVE, assignedBy, now, null);
-        assignmentRepository.save(assignment);
+        assignmentRepository.saveAndFlush(assignment);
 
-        // 5. Update courier workload
+        // 5. Write the assignment back to Parcel; a failure here rolls everything above back
+        parcelClient.assignCourier(parcelId, courierId);
+
+        // 6. Update courier workload
         workload.incrementActive(now);
         CourierWorkload savedWorkload = workloadRepository.save(workload);
 
-        // 6. Record outbox event for reliable publishing
-        String payload = createEventPayload("parcel.assigned", parcelId, Map.of(
+        // 7. Record outbox event for reliable publishing
+        recordEvent("parcel.assigned", parcelId, Map.of(
                 "parcelId", parcelId.toString(),
                 "courierId", courierId.toString(),
                 "strategy", "MANUAL",
                 "assignedBy", assignedBy.toString()
         ));
-        outboxRepository.save(OutboxEvent.create("parcel.assigned", parcelId, payload));
 
-        // 7. Update clients & broadcast
-        parcelClient.removeMockParcel(parcelId);
+        // 8. Broadcast to the open consoles
         sseEmitterService.broadcast("assignment.created", AssignmentResponse.from(assignment));
         sseEmitterService.broadcast("workload.changed", CourierWorkloadResponse.from(savedWorkload));
 
@@ -127,92 +139,120 @@ public class AssignmentService {
 
         AssignmentStrategy strategy = strategyFactory.getStrategy(strategyType);
 
-        // Fetch parcels to order oldest first
-        List<UnassignedParcel> parcels = parcelIds.stream()
-                .map(parcelClient::getParcel)
-                .filter(Optional::isPresent)
-                .map(Optional::get)
-                .sorted(Comparator.comparing(UnassignedParcel::createdAt))
-                .toList();
+        // The queue of Parcel carries everything the strategies need (zone, creation time); fetch it once
+        Map<UUID, UnassignedParcel> waiting = parcelClient.getAwaitingParcels().stream()
+                .filter(p -> p.parcelId() != null)
+                .collect(Collectors.toMap(UnassignedParcel::parcelId, Function.identity(), (first, second) -> first));
 
         List<AutoAssignResponse.AssignedItem> assigned = new ArrayList<>();
         List<AutoAssignResponse.SkippedItem> skipped = new ArrayList<>();
 
+        // Oldest parcels first
+        List<UnassignedParcel> parcels = new ArrayList<>();
+        for (UUID parcelId : new LinkedHashSet<>(parcelIds)) {
+            UnassignedParcel parcel = waiting.get(parcelId);
+            if (parcel == null) {
+                skipped.add(new AutoAssignResponse.SkippedItem(parcelId,
+                        "Parcel is not waiting for a courier (not found, or not in CREATED or RESCHEDULED status)"));
+            } else {
+                parcels.add(parcel);
+            }
+        }
+        parcels.sort(Comparator.comparing(UnassignedParcel::createdAt, Comparator.nullsLast(Comparator.naturalOrder())));
+
+        boolean parcelServiceFailing = false;
         for (UnassignedParcel parcel : parcels) {
-            // Process each parcel in its own transaction so one failure does not roll back others
-            Boolean success = transactionTemplate.execute(status -> {
-                try {
-                    // Check if already assigned
-                    if (assignmentRepository.existsByParcelIdAndStatus(parcel.parcelId(), AssignmentStatus.ACTIVE)) {
-                        skipped.add(new AutoAssignResponse.SkippedItem(parcel.parcelId(), "Parcel already assigned"));
-                        return false;
-                    }
-
-                    // Retrieve available couriers
-                    List<CourierWorkload> couriers = workloadRepository.findByAvailableTrue();
-                    Optional<CourierWorkload> chosen = strategy.selectCourier(parcel, couriers);
-
-                    if (chosen.isEmpty()) {
-                        skipped.add(new AutoAssignResponse.SkippedItem(parcel.parcelId(),
-                                "No eligible courier found under " + strategyType + " strategy"));
-                        return false;
-                    }
-
-                    // Lock chosen courier
-                    UUID chosenCourierId = chosen.get().getCourierId();
-                    CourierWorkload lockedWorkload = workloadRepository.findByIdForUpdate(chosenCourierId)
-                            .orElse(null);
-
-                    if (lockedWorkload == null || !lockedWorkload.isEligible()) {
-                        skipped.add(new AutoAssignResponse.SkippedItem(parcel.parcelId(),
-                                "Courier capacity changed concurrently, skipped"));
-                        return false;
-                    }
-
-                    // Save assignment and increment load
-                    Instant now = Instant.now();
-                    Assignment assignment = new Assignment(UUID.randomUUID(), parcel.parcelId(), chosenCourierId,
-                            strategyType, AssignmentStatus.ACTIVE, assignedBy, now, null);
-                    assignmentRepository.save(assignment);
-
-                    lockedWorkload.incrementActive(now);
-                    CourierWorkload savedWorkload = workloadRepository.save(lockedWorkload);
-
-                    // Outbox event
-                    String payload = createEventPayload("parcel.assigned", parcel.parcelId(), Map.of(
-                            "parcelId", parcel.parcelId().toString(),
-                            "courierId", chosenCourierId.toString(),
-                            "strategy", strategyType.name(),
-                            "assignedBy", assignedBy.toString()
-                    ));
-                    outboxRepository.save(OutboxEvent.create("parcel.assigned", parcel.parcelId(), payload));
-
-                    parcelClient.removeMockParcel(parcel.parcelId());
-                    sseEmitterService.broadcast("assignment.created", AssignmentResponse.from(assignment));
-                    sseEmitterService.broadcast("workload.changed", CourierWorkloadResponse.from(savedWorkload));
-
-                    assigned.add(new AutoAssignResponse.AssignedItem(parcel.parcelId(), chosenCourierId, strategyType.name()));
-                    return true;
-                } catch (Exception ex) {
-                    log.warn("Auto-assign failed for parcel {}: {}", parcel.parcelId(), ex.getMessage());
-                    skipped.add(new AutoAssignResponse.SkippedItem(parcel.parcelId(), "Error: " + ex.getMessage()));
-                    status.setRollbackOnly();
-                    return false;
-                }
-            });
+            if (parcelServiceFailing) {
+                skipped.add(new AutoAssignResponse.SkippedItem(parcel.parcelId(),
+                        "Skipped: the Parcel service is not answering"));
+                continue;
+            }
+            try {
+                // Each parcel gets its own transaction, so one failure does not roll back the others
+                Optional<AutoAssignResponse.AssignedItem> item = transactionTemplate.execute(
+                        status -> assignOne(parcel, strategy, strategyType, assignedBy, skipped));
+                item.ifPresent(assigned::add);
+            } catch (ServiceUnavailableException | BadGatewayException ex) {
+                log.warn("Auto-assign of parcel {} failed, the remaining parcels are skipped: {}",
+                        parcel.parcelId(), ex.getMessage());
+                skipped.add(new AutoAssignResponse.SkippedItem(parcel.parcelId(), ex.getMessage()));
+                parcelServiceFailing = true;
+            } catch (ApiException ex) {
+                log.warn("Auto-assign failed for parcel {}: {}", parcel.parcelId(), ex.getMessage());
+                skipped.add(new AutoAssignResponse.SkippedItem(parcel.parcelId(), ex.getMessage()));
+            } catch (DataIntegrityViolationException ex) {
+                log.warn("Auto-assign found parcel {} already assigned: {}", parcel.parcelId(), ex.getMessage());
+                skipped.add(new AutoAssignResponse.SkippedItem(parcel.parcelId(), "Parcel already assigned"));
+            } catch (RuntimeException ex) {
+                log.error("Auto-assign failed for parcel {}", parcel.parcelId(), ex);
+                skipped.add(new AutoAssignResponse.SkippedItem(parcel.parcelId(),
+                        "Unexpected error while assigning the parcel"));
+            }
         }
 
         return new AutoAssignResponse(assigned, skipped);
     }
 
+    /** Runs inside the transaction of one parcel; an exception rolls it back. */
+    private Optional<AutoAssignResponse.AssignedItem> assignOne(UnassignedParcel parcel, AssignmentStrategy strategy,
+                                                                 StrategyType strategyType, UUID assignedBy,
+                                                                 List<AutoAssignResponse.SkippedItem> skipped) {
+        UUID parcelId = parcel.parcelId();
+
+        // Check if already assigned
+        if (assignmentRepository.existsByParcelIdAndStatus(parcelId, AssignmentStatus.ACTIVE)) {
+            skipped.add(new AutoAssignResponse.SkippedItem(parcelId, "Parcel already assigned"));
+            return Optional.empty();
+        }
+
+        // Retrieve available couriers
+        List<CourierWorkload> couriers = workloadRepository.findByAvailableTrue();
+        Optional<CourierWorkload> chosen = strategy.selectCourier(parcel, couriers);
+        if (chosen.isEmpty()) {
+            skipped.add(new AutoAssignResponse.SkippedItem(parcelId,
+                    "No eligible courier found under " + strategyType + " strategy"));
+            return Optional.empty();
+        }
+
+        // Lock chosen courier
+        UUID chosenCourierId = chosen.get().getCourierId();
+        CourierWorkload lockedWorkload = workloadRepository.findByIdForUpdate(chosenCourierId).orElse(null);
+        if (lockedWorkload == null || !lockedWorkload.isEligible()) {
+            skipped.add(new AutoAssignResponse.SkippedItem(parcelId, "Courier capacity changed concurrently, skipped"));
+            return Optional.empty();
+        }
+
+        // Save assignment (flushed before Parcel is called), write it back to Parcel and increment load
+        Instant now = Instant.now();
+        Assignment assignment = new Assignment(UUID.randomUUID(), parcelId, chosenCourierId,
+                strategyType, AssignmentStatus.ACTIVE, assignedBy, now, null);
+        assignmentRepository.saveAndFlush(assignment);
+        parcelClient.assignCourier(parcelId, chosenCourierId);
+
+        lockedWorkload.incrementActive(now);
+        CourierWorkload savedWorkload = workloadRepository.save(lockedWorkload);
+
+        recordEvent("parcel.assigned", parcelId, Map.of(
+                "parcelId", parcelId.toString(),
+                "courierId", chosenCourierId.toString(),
+                "strategy", strategyType.name(),
+                "assignedBy", assignedBy.toString()
+        ));
+
+        sseEmitterService.broadcast("assignment.created", AssignmentResponse.from(assignment));
+        sseEmitterService.broadcast("workload.changed", CourierWorkloadResponse.from(savedWorkload));
+
+        return Optional.of(new AutoAssignResponse.AssignedItem(parcelId, chosenCourierId, strategyType.name()));
+    }
+
     @Transactional
     public AssignmentResponse reassign(UUID parcelId, UUID newCourierId, String reason, UUID assignedBy) {
         if (reason == null || reason.trim().isEmpty()) {
-            throw new lk.swiftdrop.dispatch.common.BadRequestException("Reason for reassignment is mandatory");
+            throw new BadRequestException("Reason for reassignment is mandatory");
         }
 
-        // 1. Locate current active assignment
-        Assignment active = assignmentRepository.findByParcelIdAndStatus(parcelId, AssignmentStatus.ACTIVE)
+        // 1. Locate (and lock) the current active assignment
+        Assignment active = assignmentRepository.findByParcelIdAndStatusForUpdate(parcelId, AssignmentStatus.ACTIVE)
                 .orElseThrow(() -> new NotFoundException("No active assignment found for parcel " + parcelId));
 
         UUID oldCourierId = active.getCourierId();
@@ -237,25 +277,27 @@ public class AssignmentService {
         if (oldCourierWorkload != null) {
             oldCourierWorkload.decrementActive();
             workloadRepository.save(oldCourierWorkload);
-            sseEmitterService.broadcast("workload.changed", CourierWorkloadResponse.from(oldCourierWorkload));
         }
 
-        // 4. Mark old assignment as REASSIGNED
+        // 4. Mark old assignment as REASSIGNED. Hibernate runs inserts before updates, so this has to be flushed before
+        //    the new ACTIVE row is inserted, or the unique index on active assignments rejects the insert.
         active.reassign(reason);
-        assignmentRepository.save(active);
+        assignmentRepository.saveAndFlush(active);
 
-        // 5. Create new ACTIVE assignment
+        // 5. Create new ACTIVE assignment and write it back to Parcel; a failure here rolls everything back
         Instant now = Instant.now();
         Assignment newAssignment = new Assignment(UUID.randomUUID(), parcelId, newCourierId,
-                StrategyType.MANUAL, AssignmentStatus.ACTIVE, assignedBy, now, "Reassigned from " + oldCourierId + ": " + reason);
-        assignmentRepository.save(newAssignment);
+                StrategyType.MANUAL, AssignmentStatus.ACTIVE, assignedBy, now,
+                limit("Reassigned from " + oldCourierId + ": " + reason));
+        assignmentRepository.saveAndFlush(newAssignment);
+        parcelClient.assignCourier(parcelId, newCourierId);
 
         // 6. Increment new courier load
         newCourierWorkload.incrementActive(now);
         CourierWorkload savedNewWorkload = workloadRepository.save(newCourierWorkload);
 
         // 7. Write outbox event
-        String payload = createEventPayload("parcel.reassigned", parcelId, Map.of(
+        recordEvent("parcel.reassigned", parcelId, Map.of(
                 "parcelId", parcelId.toString(),
                 "courierId", newCourierId.toString(),
                 "newCourierId", newCourierId.toString(),
@@ -264,15 +306,55 @@ public class AssignmentService {
                 "reason", reason,
                 "reassignedBy", assignedBy.toString()
         ));
-        outboxRepository.save(OutboxEvent.create("parcel.reassigned", parcelId, payload));
 
         // 8. Broadcast live update
+        if (oldCourierWorkload != null) {
+            sseEmitterService.broadcast("workload.changed", CourierWorkloadResponse.from(oldCourierWorkload));
+        }
         sseEmitterService.broadcast("assignment.reassigned", AssignmentResponse.from(newAssignment));
         sseEmitterService.broadcast("workload.changed", CourierWorkloadResponse.from(savedNewWorkload));
 
         log.info("Reassigned parcel {} from courier {} to {} by {}: {}",
                 parcelId, oldCourierId, newCourierId, assignedBy, reason);
         return AssignmentResponse.from(newAssignment);
+    }
+
+    /**
+     * Ends the ACTIVE assignment of a parcel that left the courier's hands (delivered, returned, failed, rescheduled or
+     * cancelled) and gives the courier's capacity back. Events are delivered at least once, so repeating this for a
+     * parcel without an ACTIVE assignment does nothing.
+     *
+     * @param outcome {@link AssignmentStatus#COMPLETED} or {@link AssignmentStatus#CANCELLED}
+     * @return true when an assignment was closed
+     */
+    @Transactional
+    public boolean closeActiveAssignment(UUID parcelId, AssignmentStatus outcome, String reason) {
+        if (outcome != AssignmentStatus.COMPLETED && outcome != AssignmentStatus.CANCELLED) {
+            throw new IllegalArgumentException("An assignment can only be closed as COMPLETED or CANCELLED, not " + outcome);
+        }
+        Optional<Assignment> found = assignmentRepository.findByParcelIdAndStatusForUpdate(parcelId, AssignmentStatus.ACTIVE);
+        if (found.isEmpty()) {
+            log.debug("Parcel {} has no active assignment to close ({})", parcelId, reason);
+            return false;
+        }
+
+        Assignment assignment = found.get();
+        workloadRepository.findByIdForUpdate(assignment.getCourierId()).ifPresent(workload -> {
+            workload.decrementActive();
+            sseEmitterService.broadcast("workload.changed",
+                    CourierWorkloadResponse.from(workloadRepository.save(workload)));
+        });
+
+        if (outcome == AssignmentStatus.COMPLETED) {
+            assignment.complete(limit(reason));
+        } else {
+            assignment.cancel(limit(reason));
+        }
+        assignmentRepository.save(assignment);
+
+        log.info("Closed assignment of parcel {} to courier {} as {}: {}",
+                parcelId, assignment.getCourierId(), outcome, reason);
+        return true;
     }
 
     public List<UnassignedParcel> getUnassignedParcels(String zone, String size, int page, int limit) {
@@ -284,12 +366,7 @@ public class AssignmentService {
     }
 
     public List<CourierWorkloadResponse> getCourierWorkloads() {
-        List<CourierWorkload> workloads = workloadRepository.findAll();
-        if (workloads.isEmpty()) {
-            seedDefaultCouriers();
-            workloads = workloadRepository.findAll();
-        }
-        return workloads.stream()
+        return workloadRepository.findAll().stream()
                 .map(CourierWorkloadResponse::from)
                 .toList();
     }
@@ -330,45 +407,29 @@ public class AssignmentService {
         return CourierWorkloadResponse.from(saved);
     }
 
-    private void seedDefaultCouriers() {
-        UUID zoneColombo = UUID.fromString("00000000-0000-0000-0000-000000000001");
-        UUID zoneKandy = UUID.fromString("00000000-0000-0000-0000-000000000002");
-        UUID zoneGalle = UUID.fromString("00000000-0000-0000-0000-000000000003");
-
-        workloadRepository.save(new CourierWorkload(
-                UUID.fromString("c0000001-0000-0000-0000-000000000001"),
-                zoneColombo, 2, 8, true, Instant.now().minusSeconds(1200)));
-        workloadRepository.save(new CourierWorkload(
-                UUID.fromString("c0000002-0000-0000-0000-000000000002"),
-                zoneColombo, 4, 8, true, Instant.now().minusSeconds(300)));
-        workloadRepository.save(new CourierWorkload(
-                UUID.fromString("c0000003-0000-0000-0000-000000000003"),
-                zoneKandy, 1, 8, true, Instant.now().minusSeconds(2400)));
-        workloadRepository.save(new CourierWorkload(
-                UUID.fromString("c0000004-0000-0000-0000-000000000004"),
-                zoneGalle, 7, 8, true, Instant.now().minusSeconds(100)));
-        workloadRepository.save(new CourierWorkload(
-                UUID.fromString("c0000005-0000-0000-0000-000000000005"),
-                zoneColombo, 0, 8, false, null)); // Offline courier
-    }
-
-    private String createEventPayload(String eventType, UUID aggregateId, Map<String, Object> data) {
+    /** Stores an event envelope in the outbox; the row id is the eventId of the envelope. */
+    private void recordEvent(String eventType, UUID aggregateId, Map<String, Object> data) {
+        UUID eventId = UUID.randomUUID();
+        Instant now = Instant.now();
+        Map<String, Object> envelope = new LinkedHashMap<>();
+        envelope.put("eventId", eventId.toString());
+        envelope.put("eventType", eventType);
+        envelope.put("version", 1);
+        envelope.put("occurredAt", now.toString());
+        envelope.put("producer", "dispatch-service");
+        envelope.put("correlationId", CorrelationIdFilter.currentOrNew());
+        envelope.put("aggregateId", aggregateId.toString());
+        envelope.put("data", data);
+        envelope.put("payload", data);
         try {
-            Map<String, Object> envelope = Map.of(
-                    "eventId", UUID.randomUUID().toString(),
-                    "eventType", eventType,
-                    "version", 1,
-                    "occurredAt", Instant.now().toString(),
-                    "producer", "dispatch-service",
-                    "correlationId", CorrelationIdFilter.currentOrNew(),
-                    "aggregateId", aggregateId.toString(),
-                    "data", data,
-                    "payload", data
-            );
-            return objectMapper.writeValueAsString(envelope);
+            outboxRepository.save(new OutboxEvent(eventId, eventType, aggregateId,
+                    objectMapper.writeValueAsString(envelope), now));
         } catch (JsonProcessingException e) {
-            return "{}";
+            throw new IllegalStateException("Failed to serialize the " + eventType + " event", e);
         }
     }
-}
 
+    private static String limit(String reason) {
+        return reason == null || reason.length() <= REASON_MAX_LENGTH ? reason : reason.substring(0, REASON_MAX_LENGTH);
+    }
+}

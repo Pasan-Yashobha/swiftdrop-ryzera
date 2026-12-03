@@ -16,7 +16,9 @@ management:
       show-details: always
 
 swiftdrop:
+  integration:
+    internal-token: ${INTERNAL_API_TOKEN:dev-internal-token}
   security:
-    # Dev fallback secret if JWKS is offline during local test
-    dev-hmac-secret: ${DEV_JWT_HMAC_SECRET:dev-only-hmac-secret-change-me-0123456789}
+    jwks-uri: ${IDENTITY_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+    # HS256 development tokens (gateway and merchant dev endpoints) are accepted only when DEV_JWT_HMAC_SECRET is set.
 

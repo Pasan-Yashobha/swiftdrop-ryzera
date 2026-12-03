@@ -71,6 +71,11 @@ public class Assignment {
         this.reason = reason;
     }
 
+    public void complete(String reason) {
+        this.status = AssignmentStatus.COMPLETED;
+        this.reason = reason;
+    }
+
     public UUID getId() {
         return id;
     }

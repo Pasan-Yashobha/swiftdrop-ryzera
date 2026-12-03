@@ -8,6 +8,8 @@ spring:
       ddl-auto: validate
   flyway:
     enabled: true
+    # H2 schema; it must not sit in db/migration, where it would shadow the PostgreSQL migrations of the real tests
+    locations: classpath:db/h2
   rabbitmq:
     listener:
       simple:

@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class ZoneBasedStrategyTest {
@@ -49,12 +50,13 @@ class ZoneBasedStrategyTest {
 
         assertThat(chosen).isPresent();
         assertThat(chosen.get().getCourierId()).isEqualTo(colomboCourier.getCourierId());
+        verifyNoInteractions(pricingZoneClient);
     }
 
     @Test
     @DisplayName("Falls back to neighbouring zone courier when exact zone has no free couriers")
     void fallsBackToNeighbouringZone() {
-        when(pricingZoneClient.getNeighbours(colomboZone)).thenReturn(Set.of(gampahaZone));
+        when(pricingZoneClient.getNeighbours(colomboZone)).thenReturn(Optional.of(Set.of(gampahaZone)));
 
         // Colombo courier is at max capacity (8/8)
         CourierWorkload colomboCourier = new CourierWorkload(UUID.randomUUID(), colomboZone, 8, 8, true, null);
@@ -69,9 +71,9 @@ class ZoneBasedStrategyTest {
     }
 
     @Test
-    @DisplayName("Returns empty when neither exact zone nor neighbouring zones have available couriers")
+    @DisplayName("Returns empty when neither exact zone nor known neighbouring zones have available couriers")
     void returnsEmptyWhenNoZoneMatch() {
-        when(pricingZoneClient.getNeighbours(colomboZone)).thenReturn(Set.of(gampahaZone));
+        when(pricingZoneClient.getNeighbours(colomboZone)).thenReturn(Optional.of(Set.of(gampahaZone)));
 
         // Only Kandy courier available (not a neighbour of Colombo)
         CourierWorkload kandyCourier = new CourierWorkload(UUID.randomUUID(), kandyZone, 1, 8, true, null);
@@ -82,8 +84,49 @@ class ZoneBasedStrategyTest {
         assertThat(chosen).isEmpty();
     }
 
+    @Test
+    @DisplayName("A zone that is known to have no neighbours leaves the parcel unassigned")
+    void knownEmptyNeighboursLeaveTheParcelUnassigned() {
+        when(pricingZoneClient.getNeighbours(colomboZone)).thenReturn(Optional.of(Set.of()));
+        CourierWorkload kandyCourier = new CourierWorkload(UUID.randomUUID(), kandyZone, 1, 8, true, null);
+
+        assertThat(strategy.selectCourier(createParcel(colomboZone), List.of(kandyCourier))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Neighbours unknown (Pricing does not provide them): degrades to the least-loaded courier")
+    void unknownNeighboursFallBackToLeastLoaded() {
+        when(pricingZoneClient.getNeighbours(colomboZone)).thenReturn(Optional.empty());
+        CourierWorkload busy = new CourierWorkload(UUID.randomUUID(), kandyZone, 5, 8, true, null);
+        CourierWorkload idle = new CourierWorkload(UUID.randomUUID(), gampahaZone, 1, 8, true, null);
+
+        Optional<CourierWorkload> chosen = strategy.selectCourier(createParcel(colomboZone), List.of(busy, idle));
+
+        assertThat(chosen).containsSame(idle);
+    }
+
+    @Test
+    @DisplayName("Parcel without a pickup zone (Parcel does not provide it yet): least-loaded courier, Pricing not asked")
+    void parcelWithoutZoneFallsBackToLeastLoaded() {
+        CourierWorkload busy = new CourierWorkload(UUID.randomUUID(), kandyZone, 5, 8, true, null);
+        CourierWorkload idle = new CourierWorkload(UUID.randomUUID(), gampahaZone, 1, 8, true, null);
+
+        Optional<CourierWorkload> chosen = strategy.selectCourier(createParcel(null), List.of(busy, idle));
+
+        assertThat(chosen).containsSame(idle);
+        verifyNoInteractions(pricingZoneClient);
+    }
+
+    @Test
+    @DisplayName("Offline or full couriers are never chosen, even when nothing is known about zones")
+    void fallbackStillRespectsEligibility() {
+        CourierWorkload offline = new CourierWorkload(UUID.randomUUID(), colomboZone, 0, 8, false, null);
+        CourierWorkload full = new CourierWorkload(UUID.randomUUID(), colomboZone, 8, 8, true, null);
+
+        assertThat(strategy.selectCourier(createParcel(null), List.of(offline, full))).isEmpty();
+    }
+
     private UnassignedParcel createParcel(UUID zone) {
         return new UnassignedParcel(UUID.randomUUID(), "SWD-ZONE-TEST", zone, "Area", "MEDIUM", 2.0, Instant.now());
     }
 }
-

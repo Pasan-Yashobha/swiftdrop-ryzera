@@ -7,6 +7,7 @@ import lk.swiftdrop.dispatch.security.RestAccessDeniedHandler;
 import lk.swiftdrop.dispatch.security.RestAuthenticationEntryPoint;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -52,7 +53,8 @@ public class SecurityConfig {
                 )
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/actuator/**").permitAll()
-                        .requestMatchers("/api/v1/dispatch/stream").permitAll() // SSE stream allows browser EventSource
+                        // EventSource cannot send a bearer token: the stream is authorised by a single-use ticket instead
+                        .requestMatchers(HttpMethod.GET, "/api/v1/dispatch/stream").permitAll()
                         .requestMatchers("/api/v1/dispatch/**").hasAnyRole("DISPATCHER", "ADMIN")
                         .anyRequest().authenticated()
                 )

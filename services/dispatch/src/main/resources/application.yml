@@ -20,8 +20,17 @@ spring:
     publisher-confirm-type: correlated
     listener:
       simple:
-        acknowledge-mode: manual
+        # The listener acknowledges when it returns. A failing message is retried in-process (3 attempts with backoff),
+        # then rejected without requeue so the broker moves it to the queue's .dlq: nothing loops or stays unacknowledged.
+        acknowledge-mode: auto
+        default-requeue-rejected: false
         prefetch: 10
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 500ms
+          multiplier: 2.0
+          max-interval: 5s
   jackson:
     time-zone: UTC
     serialization:
@@ -56,10 +65,16 @@ swiftdrop:
     max-active-per-courier: ${DISPATCH_MAX_ACTIVE_PER_COURIER:8}
     zone-cache-ttl-minutes: 10
     idempotency-ttl-hours: 24
+    stream-max-emitters: ${DISPATCH_STREAM_MAX_EMITTERS:100}
+    stream-ticket-ttl-seconds: 60
+    outbox-confirm-timeout-ms: 5000
   integration:
     parcel-service-url: ${PARCEL_SERVICE_URL:http://parcel:8080}
     pricing-service-url: ${PRICING_SERVICE_URL:http://pricing:8080}
+    internal-token: ${INTERNAL_API_TOKEN:}
   security:
-    jwks-uri: ${IDENTITY_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+    jwks-uri: ${IDENTITY_JWKS_URI:}
+    jwt-issuer: ${JWT_ISSUER:swiftdrop-identity}
+    dev-hmac-secret: ${DEV_JWT_HMAC_SECRET:}
     cors-allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:4200,http://localhost:4201}
 

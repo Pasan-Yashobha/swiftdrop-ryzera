@@ -24,6 +24,7 @@ import lk.swiftdrop.dispatch.security.RestAuthenticationEntryPoint;
 import lk.swiftdrop.dispatch.service.AssignmentService;
 import lk.swiftdrop.dispatch.service.IdempotencyService;
 import lk.swiftdrop.dispatch.service.SseEmitterService;
+import lk.swiftdrop.dispatch.service.StreamTicketService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,14 +35,20 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = DispatchController.class)
@@ -55,7 +62,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         ApiErrorFactory.class,
         ClockConfig.class,
         CorrelationIdFilter.class,
-        GlobalExceptionHandler.class
+        GlobalExceptionHandler.class,
+        StreamTicketService.class
 })
 class DispatchControllerTest {
 
@@ -186,6 +194,86 @@ class DispatchControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.courierId").value(newCourierId.toString()))
                 .andExpect(jsonPath("$.reason").value(request.reason()));
+    }
+
+    @Test
+    @WithMockUser(username = "11111111-1111-1111-1111-111111111111", roles = "DISPATCHER")
+    @DisplayName("A dispatcher gets a stream ticket: {ticket, expiresInSeconds: 60}")
+    void dispatcherGetsAStreamTicket() throws Exception {
+        mockMvc.perform(post("/api/v1/dispatch/stream-ticket"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ticket").isNotEmpty())
+                .andExpect(jsonPath("$.expiresInSeconds").value(60));
+    }
+
+    @Test
+    @WithMockUser(username = "22222222-2222-2222-2222-222222222222", roles = "ADMIN")
+    @DisplayName("An admin gets a stream ticket too")
+    void adminGetsAStreamTicket() throws Exception {
+        mockMvc.perform(post("/api/v1/dispatch/stream-ticket"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ticket").isNotEmpty());
+    }
+
+    @Test
+    @WithMockUser(roles = "COURIER")
+    @DisplayName("Other roles cannot get a stream ticket (403)")
+    void courierCannotGetAStreamTicket() throws Exception {
+        mockMvc.perform(post("/api/v1/dispatch/stream-ticket"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("A stream ticket needs the bearer token (401)")
+    void streamTicketNeedsAuthentication() throws Exception {
+        mockMvc.perform(post("/api/v1/dispatch/stream-ticket"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("The stream without a ticket is 401 with the standard error body")
+    void streamWithoutTicketIsUnauthorized() throws Exception {
+        mockMvc.perform(get("/api/v1/dispatch/stream").accept(MediaType.TEXT_EVENT_STREAM))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    @Test
+    @DisplayName("The stream with an unknown ticket is 401")
+    void streamWithUnknownTicketIsUnauthorized() throws Exception {
+        mockMvc.perform(get("/api/v1/dispatch/stream").param("ticket", "made-up").accept(MediaType.TEXT_EVENT_STREAM))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    @Test
+    @DisplayName("A ticket opens the stream without a bearer token, once; the second use is 401")
+    void ticketOpensTheStreamOnlyOnce() throws Exception {
+        when(sseEmitterService.subscribe()).thenReturn(new SseEmitter(60_000L));
+        MvcResult issued = mockMvc.perform(post("/api/v1/dispatch/stream-ticket")
+                        .with(user("11111111-1111-1111-1111-111111111111").roles("DISPATCHER")))
+                .andExpect(status().isOk())
+                .andReturn();
+        String ticket = objectMapper.readTree(issued.getResponse().getContentAsString()).get("ticket").asText();
+        assertThat(ticket).isNotBlank();
+
+        // EventSource cannot send an Authorization header: no user here
+        mockMvc.perform(get("/api/v1/dispatch/stream").param("ticket", ticket).accept(MediaType.TEXT_EVENT_STREAM))
+                .andExpect(status().isOk())
+                .andExpect(request().asyncStarted())
+                .andExpect(header().string("X-Accel-Buffering", "no"));
+
+        mockMvc.perform(get("/api/v1/dispatch/stream").param("ticket", ticket).accept(MediaType.TEXT_EVENT_STREAM))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    @Test
+    @DisplayName("The other dispatch endpoints still need the bearer token even when a ticket is sent along")
+    void ticketOpensNothingElse() throws Exception {
+        mockMvc.perform(get("/api/v1/dispatch/couriers/workload").param("ticket", "anything"))
+                .andExpect(status().isUnauthorized());
     }
 }
 

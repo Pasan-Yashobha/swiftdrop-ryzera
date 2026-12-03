@@ -12,7 +12,10 @@ public record AppProperties(
     public record Dispatch(
             int maxActivePerCourier,
             int zoneCacheTtlMinutes,
-            int idempotencyTtlHours) {
+            int idempotencyTtlHours,
+            int streamMaxEmitters,
+            int streamTicketTtlSeconds,
+            long outboxConfirmTimeoutMs) {
         public Dispatch {
             if (maxActivePerCourier <= 0) {
                 maxActivePerCourier = 8;
@@ -23,18 +26,28 @@ public record AppProperties(
             if (idempotencyTtlHours <= 0) {
                 idempotencyTtlHours = 24;
             }
+            if (streamMaxEmitters <= 0) {
+                streamMaxEmitters = 100;
+            }
+            if (streamTicketTtlSeconds <= 0) {
+                streamTicketTtlSeconds = 60;
+            }
+            if (outboxConfirmTimeoutMs <= 0) {
+                outboxConfirmTimeoutMs = 5000;
+            }
         }
     }
 
     public record Integration(
             String parcelServiceUrl,
-            String pricingServiceUrl) {
+            String pricingServiceUrl,
+            String internalToken) {
     }
 
     public record Security(
             String jwksUri,
             String devHmacSecret,
-            List<String> corsAllowedOrigins) {
+            List<String> corsAllowedOrigins,
+            String jwtIssuer) {
     }
 }
-

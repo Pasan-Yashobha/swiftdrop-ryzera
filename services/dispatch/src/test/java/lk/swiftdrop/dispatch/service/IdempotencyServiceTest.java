@@ -9,9 +9,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 class IdempotencyServiceTest {
 
     private final AppProperties properties = new AppProperties(
-            new AppProperties.Dispatch(8, 10, 24),
-            new AppProperties.Integration("http://parcel", "http://pricing"),
-            new AppProperties.Security(null, null, null)
+            new AppProperties.Dispatch(8, 10, 24, 100, 60, 5000),
+            new AppProperties.Integration("http://parcel", "http://pricing", "token"),
+            new AppProperties.Security(null, null, null, null)
     );
 
     private final IdempotencyService service = new IdempotencyService(properties);

@@ -1,5 +1,6 @@
 package lk.swiftdrop.dispatch.controller;
 
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.UUID;
@@ -9,12 +10,16 @@ import lk.swiftdrop.dispatch.dto.AutoAssignResponse;
 import lk.swiftdrop.dispatch.dto.CourierWorkloadResponse;
 import lk.swiftdrop.dispatch.dto.ManualAssignRequest;
 import lk.swiftdrop.dispatch.dto.ReassignRequest;
+import lk.swiftdrop.dispatch.dto.StreamTicketResponse;
 import lk.swiftdrop.dispatch.dto.UnassignedParcel;
 import lk.swiftdrop.dispatch.dto.UpdateCapacityRequest;
 import lk.swiftdrop.dispatch.security.CurrentUser;
 import lk.swiftdrop.dispatch.service.AssignmentService;
 import lk.swiftdrop.dispatch.service.IdempotencyService;
 import lk.swiftdrop.dispatch.service.SseEmitterService;
+import lk.swiftdrop.dispatch.service.StreamTicketService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -35,16 +40,21 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 @RequestMapping("/api/v1/dispatch")
 public class DispatchController {
 
+    private static final Logger log = LoggerFactory.getLogger(DispatchController.class);
+
     private final AssignmentService assignmentService;
     private final IdempotencyService idempotencyService;
     private final SseEmitterService sseEmitterService;
+    private final StreamTicketService streamTicketService;
 
     public DispatchController(AssignmentService assignmentService,
                               IdempotencyService idempotencyService,
-                              SseEmitterService sseEmitterService) {
+                              SseEmitterService sseEmitterService,
+                              StreamTicketService streamTicketService) {
         this.assignmentService = assignmentService;
         this.idempotencyService = idempotencyService;
         this.sseEmitterService = sseEmitterService;
+        this.streamTicketService = streamTicketService;
     }
 
     /**
@@ -163,11 +173,26 @@ public class DispatchController {
     }
 
     /**
-     * Server-Sent Events stream for live updates on the Dispatcher Console.
+     * Single-use ticket for {@code GET /stream}: the browser's EventSource cannot send the bearer token.
+     */
+    @PostMapping("/stream-ticket")
+    public StreamTicketResponse issueStreamTicket() {
+        return streamTicketService.issue(CurrentUser.current().userId());
+    }
+
+    /**
+     * Server-Sent Events stream for live updates on the Dispatcher Console. Open to everyone at the filter level;
+     * it is authorised by the ticket (401 when it is missing, unknown, expired or used).
      */
     @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter stream() {
-        return sseEmitterService.subscribe();
+    public SseEmitter stream(@RequestParam(name = "ticket", required = false) String ticket,
+                             HttpServletResponse response) {
+        UUID userId = streamTicketService.redeem(ticket);
+        SseEmitter emitter = sseEmitterService.subscribe();
+        // Proxies such as nginx must not buffer the events (the same header as the tracking stream)
+        response.setHeader("X-Accel-Buffering", "no");
+        log.info("Dispatch stream opened for user {}", userId);
+        return emitter;
     }
 }
 

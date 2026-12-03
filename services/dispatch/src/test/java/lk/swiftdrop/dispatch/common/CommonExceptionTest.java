@@ -36,6 +36,14 @@ class CommonExceptionTest {
         UnprocessableEntityException unprocessable = new UnprocessableEntityException("unprocessable");
         assertThat(unprocessable.status()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
         assertThat(unprocessable.code()).isEqualTo(ErrorCode.COURIER_CAPACITY_EXCEEDED);
+
+        ServiceUnavailableException unavailable = new ServiceUnavailableException("parcel is down");
+        assertThat(unavailable.status()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(unavailable.code()).isEqualTo(ErrorCode.SERVICE_UNAVAILABLE);
+
+        BadGatewayException badGateway = new BadGatewayException("parcel sent rubbish");
+        assertThat(badGateway.status()).isEqualTo(HttpStatus.BAD_GATEWAY);
+        assertThat(badGateway.code()).isEqualTo(ErrorCode.BAD_GATEWAY);
     }
 }
 
