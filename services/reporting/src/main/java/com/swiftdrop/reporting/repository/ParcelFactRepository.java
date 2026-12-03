@@ -11,6 +11,9 @@ import java.util.UUID;
 
 public interface ParcelFactRepository extends JpaRepository<ParcelFact, UUID> {
 
+    /** Parcels delivered in {@code [from, to)}, counted from the facts rather than from the daily counters. */
+    long countByDeliveredAtGreaterThanEqualAndDeliveredAtLessThan(OffsetDateTime from, OffsetDateTime to);
+
     /**
      * Updates {@code currentStatus} and {@code lastEventAt} only when the
      * incoming event is newer than the last recorded event (brief §3 §4).

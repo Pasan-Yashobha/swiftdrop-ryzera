@@ -23,6 +23,12 @@ reporting:
   exchanges:
     events: swiftdrop.events
     dlx: swiftdrop.dlx
+  # short waits: the broker tests let messages fail on purpose
+  retry:
+    max-attempts: 3
+    initial-interval-ms: 20
+    multiplier: 2.0
+    max-interval-ms: 100
 
 # Disable nightly scheduler firing automatically during test runs
 reporting.reconciliation.cron: "0 0 1 1 1 ?"

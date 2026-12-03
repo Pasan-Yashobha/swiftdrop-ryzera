@@ -2,7 +2,6 @@ package com.swiftdrop.reporting.event;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
-import com.rabbitmq.client.Channel;
 import com.swiftdrop.reporting.common.ParcelFactNotFoundException;
 import com.swiftdrop.reporting.dto.EventEnvelope;
 import com.swiftdrop.reporting.service.EventHandlerService;
@@ -10,33 +9,36 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.MDC;
+import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageProperties;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.time.Instant;
-import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
+/**
+ * The listener container acknowledges a message when {@code onMessage} returns, retries it when it throws and
+ * dead-letters it when it throws {@link AmqpRejectAndDontRequeueException} (see {@link PoisonMessageDlqTest} for the
+ * container's retry rules).
+ */
 @ExtendWith(MockitoExtension.class)
 class ReportingEventConsumerTest {
 
     @Mock
     private EventHandlerService eventHandlerService;
-    @Mock
-    private Channel channel;
 
     private ObjectMapper objectMapper;
     private ReportingEventConsumer consumer;
-
-    private static final long DELIVERY_TAG = 42L;
 
     @BeforeEach
     void setUp() {
@@ -46,70 +48,83 @@ class ReportingEventConsumerTest {
     }
 
     private Message createMessage(String json) {
-        MessageProperties props = new MessageProperties();
-        props.setDeliveryTag(DELIVERY_TAG);
-        return new Message(json.getBytes(StandardCharsets.UTF_8), props);
+        return new Message(json.getBytes(StandardCharsets.UTF_8), new MessageProperties());
     }
 
     @Test
-    @DisplayName("Valid message: processed and acknowledged")
-    void testValidMessageAcknowledged() throws IOException {
+    @DisplayName("Valid message: processed, and returns normally so the container acknowledges it")
+    void testValidMessageProcessed() {
         UUID eventId = UUID.randomUUID();
+        UUID parcelId = UUID.randomUUID();
         String json = """
                 {
                   "eventId": "%s",
                   "eventType": "parcel.created",
                   "occurredAt": "2026-11-05T09:00:00Z",
                   "correlationId": "test-corr",
-                  "payload": { "parcelId": "%s" }
+                  "data": { "parcelId": "%s" }
                 }
-                """.formatted(eventId, UUID.randomUUID());
-
-        Message message = createMessage(json);
+                """.formatted(eventId, parcelId);
         when(eventHandlerService.handle(any(EventEnvelope.class))).thenReturn(true);
 
-        consumer.onMessage(message, channel);
+        assertThatCode(() -> consumer.onMessage(createMessage(json))).doesNotThrowAnyException();
 
-        verify(eventHandlerService).handle(any(EventEnvelope.class));
-        verify(channel).basicAck(DELIVERY_TAG, false);
-        verify(channel, never()).basicReject(anyLong(), anyBoolean());
-        verify(channel, never()).basicNack(anyLong(), anyBoolean(), anyBoolean());
+        ArgumentCaptor<EventEnvelope> handled = ArgumentCaptor.forClass(EventEnvelope.class);
+        verify(eventHandlerService).handle(handled.capture());
+        assertThat(handled.getValue().eventId()).isEqualTo(eventId);
+        assertThat(handled.getValue().data()).containsEntry("parcelId", parcelId.toString());
+    }
+
+    @Test
+    @DisplayName("Envelope that still uses the old payload field is processed too")
+    void testLegacyPayloadFieldStillAccepted() {
+        UUID parcelId = UUID.randomUUID();
+        String json = """
+                {
+                  "eventId": "%s",
+                  "eventType": "parcel.created",
+                  "occurredAt": "2026-11-05T09:00:00Z",
+                  "payload": { "parcelId": "%s" }
+                }
+                """.formatted(UUID.randomUUID(), parcelId);
+        when(eventHandlerService.handle(any(EventEnvelope.class))).thenReturn(true);
+
+        consumer.onMessage(createMessage(json));
+
+        ArgumentCaptor<EventEnvelope> handled = ArgumentCaptor.forClass(EventEnvelope.class);
+        verify(eventHandlerService).handle(handled.capture());
+        assertThat(handled.getValue().data()).containsEntry("parcelId", parcelId.toString());
     }
 
     @Test
     @DisplayName("Corrupt JSON / Poison message: rejected without requeue (to DLQ)")
-    void testCorruptJsonRejectedWithoutRequeue() throws IOException {
-        Message message = createMessage("{ invalid-json-not-parsable }");
+    void testCorruptJsonRejectedWithoutRequeue() {
+        assertThatThrownBy(() -> consumer.onMessage(createMessage("{ invalid-json-not-parsable }")))
+                .isInstanceOf(AmqpRejectAndDontRequeueException.class);
 
-        consumer.onMessage(message, channel);
-
-        verify(channel).basicReject(DELIVERY_TAG, false);
         verify(eventHandlerService, never()).handle(any());
-        verify(channel, never()).basicAck(anyLong(), anyBoolean());
     }
 
     @Test
     @DisplayName("Invalid envelope (missing eventId): rejected without requeue (to DLQ)")
-    void testMissingEventIdRejectedWithoutRequeue() throws IOException {
+    void testMissingEventIdRejectedWithoutRequeue() {
         String json = """
                 {
                   "eventType": "parcel.created",
                   "occurredAt": "2026-11-05T09:00:00Z",
-                  "payload": {}
+                  "data": {}
                 }
                 """;
-        Message message = createMessage(json);
 
-        consumer.onMessage(message, channel);
+        assertThatThrownBy(() -> consumer.onMessage(createMessage(json)))
+                .isInstanceOf(AmqpRejectAndDontRequeueException.class);
 
-        verify(channel).basicReject(DELIVERY_TAG, false);
         verify(eventHandlerService, never()).handle(any());
     }
 
     @Test
-    @DisplayName("ParcelFactNotFoundException: retries up to 3 times before dead-lettering")
-    void testMissingParcelFactRetriesThenDeadLetters() throws IOException {
-        UUID eventId = UUID.randomUUID();
+    @DisplayName("A failure of the handler is not swallowed, so the container can retry and finally dead-letter it")
+    void testHandlerFailurePropagates() {
         UUID parcelId = UUID.randomUUID();
         String json = """
                 {
@@ -117,28 +132,36 @@ class ReportingEventConsumerTest {
                   "eventType": "parcel.status.delivered",
                   "occurredAt": "2026-11-05T09:00:00Z",
                   "correlationId": "corr-retry",
-                  "payload": { "parcelId": "%s" }
+                  "data": { "parcelId": "%s" }
                 }
-                """.formatted(eventId, parcelId);
+                """.formatted(UUID.randomUUID(), parcelId);
+        ParcelFactNotFoundException failure = new ParcelFactNotFoundException(parcelId);
+        doThrow(failure).when(eventHandlerService).handle(any(EventEnvelope.class));
 
-        Message message = createMessage(json);
-        doThrow(new ParcelFactNotFoundException(parcelId))
-                .when(eventHandlerService).handle(any(EventEnvelope.class));
+        assertThatThrownBy(() -> consumer.onMessage(createMessage(json))).isSameAs(failure);
+    }
 
-        // Attempt 1: requeue
-        consumer.onMessage(message, channel);
-        verify(channel, times(1)).basicNack(DELIVERY_TAG, false, true);
+    @Test
+    @DisplayName("The correlation id is in the MDC while the event is handled and removed afterwards")
+    void testCorrelationIdIsScopedToTheHandling() {
+        String json = """
+                {
+                  "eventId": "%s",
+                  "eventType": "parcel.created",
+                  "occurredAt": "2026-11-05T09:00:00Z",
+                  "correlationId": "corr-123",
+                  "data": { "parcelId": "%s" }
+                }
+                """.formatted(UUID.randomUUID(), UUID.randomUUID());
+        String[] seen = new String[1];
+        when(eventHandlerService.handle(any(EventEnvelope.class))).thenAnswer(invocation -> {
+            seen[0] = MDC.get("correlationId");
+            return true;
+        });
 
-        // Attempt 2: requeue
-        consumer.onMessage(message, channel);
-        verify(channel, times(2)).basicNack(DELIVERY_TAG, false, true);
+        consumer.onMessage(createMessage(json));
 
-        // Attempt 3: requeue
-        consumer.onMessage(message, channel);
-        verify(channel, times(3)).basicNack(DELIVERY_TAG, false, true);
-
-        // Attempt 4 (exceeded 3 retries): dead-letter
-        consumer.onMessage(message, channel);
-        verify(channel, times(1)).basicReject(DELIVERY_TAG, false);
+        assertThat(seen[0]).isEqualTo("corr-123");
+        assertThat(MDC.get("correlationId")).isNull();
     }
 }

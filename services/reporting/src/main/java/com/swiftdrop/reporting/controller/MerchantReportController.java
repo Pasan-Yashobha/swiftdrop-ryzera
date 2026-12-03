@@ -1,9 +1,11 @@
 package com.swiftdrop.reporting.controller;
 
+import com.swiftdrop.reporting.client.MerchantLookupClient;
 import com.swiftdrop.reporting.common.BadRequestException;
 import com.swiftdrop.reporting.common.CsvExportHelper;
 import com.swiftdrop.reporting.common.ErrorCode;
 import com.swiftdrop.reporting.common.ForbiddenException;
+import com.swiftdrop.reporting.common.ServiceUnavailableException;
 import com.swiftdrop.reporting.dto.MerchantOrdersResponse;
 import com.swiftdrop.reporting.service.ReportQueryService;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -22,7 +24,9 @@ import java.util.UUID;
 
 /**
  * Merchant report endpoints under /api/v1/merchant/reports (brief §5).
- * Only accesses data for the caller's own merchant ID extracted from the JWT token.
+ * Only accesses data of the caller's own merchant account: the {@code merchantId} claim of the token when it has one,
+ * otherwise the merchant account that the Merchant Service reports for the signed-in user. The id of the user is
+ * never used as a merchant id: they are different ids.
  */
 @RestController
 @RequestMapping("/api/v1/merchant/reports")
@@ -30,9 +34,11 @@ import java.util.UUID;
 public class MerchantReportController {
 
     private final ReportQueryService reportQueryService;
+    private final MerchantLookupClient merchantLookup;
 
-    public MerchantReportController(ReportQueryService reportQueryService) {
+    public MerchantReportController(ReportQueryService reportQueryService, MerchantLookupClient merchantLookup) {
         this.reportQueryService = reportQueryService;
+        this.merchantLookup = merchantLookup;
     }
 
     @GetMapping("/orders")
@@ -74,7 +80,7 @@ public class MerchantReportController {
             merchantIdStr = jwt.getClaimAsString("merchantId");
         }
         if (merchantIdStr == null || merchantIdStr.isBlank()) {
-            merchantIdStr = jwt.getSubject();
+            return lookUpMerchantOfUser(jwt);
         }
 
         try {
@@ -82,6 +88,16 @@ public class MerchantReportController {
         } catch (Exception e) {
             throw new BadRequestException(ErrorCode.VALIDATION_ERROR,
                     "Invalid merchant ID claim in token: " + merchantIdStr);
+        }
+    }
+
+    /** Identity tokens have no merchant claim: ask the Merchant Service whose merchant account this user owns. */
+    private UUID lookUpMerchantOfUser(Jwt jwt) {
+        try {
+            return merchantLookup.findMerchantId(jwt.getSubject(), jwt.getTokenValue())
+                    .orElseThrow(() -> new ForbiddenException("No merchant account is linked to this user"));
+        } catch (MerchantLookupClient.MerchantLookupUnavailableException e) {
+            throw new ServiceUnavailableException("The merchant account of the signed-in user cannot be determined right now");
         }
     }
 }

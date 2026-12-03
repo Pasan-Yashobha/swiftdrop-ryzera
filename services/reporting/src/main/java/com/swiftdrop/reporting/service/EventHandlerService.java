@@ -105,15 +105,15 @@ public class EventHandlerService {
     }
 
     public void handleParcelCreated(EventEnvelope envelope, LocalDate day, OffsetDateTime occurredAt) {
-        UUID parcelId = EventPayloadHelper.getUuid(envelope.payload(), "parcelId");
-        String trackingNo = EventPayloadHelper.getString(envelope.payload(), "trackingNo");
+        UUID parcelId = requireParcelId(envelope);
+        String trackingNo = EventPayloadHelper.getString(envelope.data(), "trackingNo");
         if (trackingNo == null) {
-            trackingNo = EventPayloadHelper.getString(envelope.payload(), "trackingNumber");
+            trackingNo = EventPayloadHelper.getString(envelope.data(), "trackingNumber");
         }
-        UUID merchantId = EventPayloadHelper.getUuid(envelope.payload(), "merchantId");
-        UUID pickupZoneId = EventPayloadHelper.getUuid(envelope.payload(), "pickupZoneId");
-        UUID dropoffZoneId = EventPayloadHelper.getUuid(envelope.payload(), "dropoffZoneId");
-        BigDecimal fee = EventPayloadHelper.getBigDecimal(envelope.payload(), "fee");
+        UUID merchantId = EventPayloadHelper.getUuid(envelope.data(), "merchantId");
+        UUID pickupZoneId = EventPayloadHelper.getUuid(envelope.data(), "pickupZoneId");
+        UUID dropoffZoneId = EventPayloadHelper.getUuid(envelope.data(), "dropoffZoneId");
+        BigDecimal fee = EventPayloadHelper.getBigDecimal(envelope.data(), "fee");
 
         // Insert parcel_fact
         ParcelFact fact = parcelFactRepository.findById(parcelId).orElse(new ParcelFact());
@@ -138,8 +138,8 @@ public class EventHandlerService {
     }
 
     public void handleParcelAssigned(EventEnvelope envelope, LocalDate day, OffsetDateTime occurredAt) {
-        UUID parcelId = EventPayloadHelper.getUuid(envelope.payload(), "parcelId");
-        UUID courierId = EventPayloadHelper.getUuid(envelope.payload(), "courierId");
+        UUID parcelId = requireParcelId(envelope);
+        UUID courierId = EventPayloadHelper.getUuid(envelope.data(), "courierId");
 
         ParcelFact fact = parcelFactRepository.findById(parcelId)
                 .orElseThrow(() -> new ParcelFactNotFoundException(parcelId));
@@ -159,9 +159,9 @@ public class EventHandlerService {
     }
 
     public void handleParcelReassigned(EventEnvelope envelope, LocalDate day, OffsetDateTime occurredAt) {
-        UUID parcelId = EventPayloadHelper.getUuid(envelope.payload(), "parcelId");
-        UUID courierId = EventPayloadHelper.getUuid(envelope.payload(), "courierId");
-        UUID previousCourierId = EventPayloadHelper.getUuid(envelope.payload(), "previousCourierId");
+        UUID parcelId = requireParcelId(envelope);
+        UUID courierId = EventPayloadHelper.getUuid(envelope.data(), "courierId");
+        UUID previousCourierId = EventPayloadHelper.getUuid(envelope.data(), "previousCourierId");
 
         ParcelFact fact = parcelFactRepository.findById(parcelId)
                 .orElseThrow(() -> new ParcelFactNotFoundException(parcelId));
@@ -187,11 +187,11 @@ public class EventHandlerService {
     }
 
     public void handleParcelStatusPickedUp(EventEnvelope envelope, LocalDate day, OffsetDateTime occurredAt) {
-        UUID parcelId = EventPayloadHelper.getUuid(envelope.payload(), "parcelId");
+        UUID parcelId = requireParcelId(envelope);
         ParcelFact fact = parcelFactRepository.findById(parcelId)
                 .orElseThrow(() -> new ParcelFactNotFoundException(parcelId));
 
-        UUID courierId = EventPayloadHelper.getUuid(envelope.payload(), "courierId");
+        UUID courierId = EventPayloadHelper.getUuid(envelope.data(), "courierId");
         if (courierId != null) {
             fact.setCourierId(courierId);
         }
@@ -203,11 +203,11 @@ public class EventHandlerService {
     }
 
     public void handleParcelStatusInTransit(EventEnvelope envelope, LocalDate day, OffsetDateTime occurredAt) {
-        UUID parcelId = EventPayloadHelper.getUuid(envelope.payload(), "parcelId");
+        UUID parcelId = requireParcelId(envelope);
         ParcelFact fact = parcelFactRepository.findById(parcelId)
                 .orElseThrow(() -> new ParcelFactNotFoundException(parcelId));
 
-        UUID courierId = EventPayloadHelper.getUuid(envelope.payload(), "courierId");
+        UUID courierId = EventPayloadHelper.getUuid(envelope.data(), "courierId");
         if (courierId != null) {
             fact.setCourierId(courierId);
         }
@@ -219,11 +219,11 @@ public class EventHandlerService {
     }
 
     public void handleParcelStatusOutOfDelivery(EventEnvelope envelope, LocalDate day, OffsetDateTime occurredAt) {
-        UUID parcelId = EventPayloadHelper.getUuid(envelope.payload(), "parcelId");
+        UUID parcelId = requireParcelId(envelope);
         ParcelFact fact = parcelFactRepository.findById(parcelId)
                 .orElseThrow(() -> new ParcelFactNotFoundException(parcelId));
 
-        UUID courierId = EventPayloadHelper.getUuid(envelope.payload(), "courierId");
+        UUID courierId = EventPayloadHelper.getUuid(envelope.data(), "courierId");
         if (courierId != null) {
             fact.setCourierId(courierId);
         }
@@ -252,11 +252,11 @@ public class EventHandlerService {
     }
 
     public void handleParcelStatusDelivered(EventEnvelope envelope, LocalDate day, OffsetDateTime occurredAt) {
-        UUID parcelId = EventPayloadHelper.getUuid(envelope.payload(), "parcelId");
+        UUID parcelId = requireParcelId(envelope);
         ParcelFact fact = parcelFactRepository.findById(parcelId)
                 .orElseThrow(() -> new ParcelFactNotFoundException(parcelId));
 
-        UUID courierId = EventPayloadHelper.getUuid(envelope.payload(), "courierId");
+        UUID courierId = EventPayloadHelper.getUuid(envelope.data(), "courierId");
         if (courierId != null) {
             fact.setCourierId(courierId);
         } else {
@@ -289,11 +289,11 @@ public class EventHandlerService {
     }
 
     public void handleParcelStatusFailed(EventEnvelope envelope, LocalDate day, OffsetDateTime occurredAt) {
-        UUID parcelId = EventPayloadHelper.getUuid(envelope.payload(), "parcelId");
+        UUID parcelId = requireParcelId(envelope);
         ParcelFact fact = parcelFactRepository.findById(parcelId)
                 .orElseThrow(() -> new ParcelFactNotFoundException(parcelId));
 
-        UUID courierId = EventPayloadHelper.getUuid(envelope.payload(), "courierId");
+        UUID courierId = EventPayloadHelper.getUuid(envelope.data(), "courierId");
         if (courierId != null) {
             fact.setCourierId(courierId);
         } else {
@@ -320,7 +320,7 @@ public class EventHandlerService {
     }
 
     public void handleParcelStatusRescheduled(EventEnvelope envelope, LocalDate day, OffsetDateTime occurredAt) {
-        UUID parcelId = EventPayloadHelper.getUuid(envelope.payload(), "parcelId");
+        UUID parcelId = requireParcelId(envelope);
         ParcelFact fact = parcelFactRepository.findById(parcelId)
                 .orElseThrow(() -> new ParcelFactNotFoundException(parcelId));
 
@@ -334,7 +334,7 @@ public class EventHandlerService {
     }
 
     public void handleParcelStatusReturned(EventEnvelope envelope, LocalDate day, OffsetDateTime occurredAt) {
-        UUID parcelId = EventPayloadHelper.getUuid(envelope.payload(), "parcelId");
+        UUID parcelId = requireParcelId(envelope);
         ParcelFact fact = parcelFactRepository.findById(parcelId)
                 .orElseThrow(() -> new ParcelFactNotFoundException(parcelId));
 
@@ -348,7 +348,7 @@ public class EventHandlerService {
     }
 
     public void handleParcelCancelled(EventEnvelope envelope, LocalDate day, OffsetDateTime occurredAt) {
-        UUID parcelId = EventPayloadHelper.getUuid(envelope.payload(), "parcelId");
+        UUID parcelId = requireParcelId(envelope);
         ParcelFact fact = parcelFactRepository.findById(parcelId)
                 .orElseThrow(() -> new ParcelFactNotFoundException(parcelId));
 
@@ -362,14 +362,14 @@ public class EventHandlerService {
     }
 
     public void handleCourierAvailabilityChanged(EventEnvelope envelope, LocalDate day, OffsetDateTime occurredAt) {
-        UUID courierId = EventPayloadHelper.getUuid(envelope.payload(), "courierId");
+        UUID courierId = EventPayloadHelper.getUuid(envelope.data(), "courierId");
         if (courierId == null) {
             log.warn("courier.availability.changed event missing courierId");
             return;
         }
 
-        boolean available = EventPayloadHelper.getBoolean(envelope.payload(), "available");
-        int activeDeliveries = EventPayloadHelper.getInt(envelope.payload(), "activeDeliveries");
+        boolean available = EventPayloadHelper.getBoolean(envelope.data(), "available");
+        int activeDeliveries = EventPayloadHelper.getInt(envelope.data(), "activeDeliveries");
 
         CourierState state = new CourierState();
         state.setCourierId(courierId);
@@ -377,5 +377,15 @@ public class EventHandlerService {
         state.setActiveDeliveries(activeDeliveries);
         state.setUpdatedAt(occurredAt);
         courierStateRepository.save(state);
+    }
+
+    /** A parcel event without a usable parcel id can never be applied; the consumer must not retry it. */
+    private static UUID requireParcelId(EventEnvelope envelope) {
+        UUID parcelId = EventPayloadHelper.getUuid(envelope.data(), "parcelId");
+        if (parcelId == null) {
+            throw new IllegalArgumentException("Event " + envelope.eventId() + " (" + envelope.eventType()
+                    + ") has no valid parcelId");
+        }
+        return parcelId;
     }
 }

@@ -245,6 +245,32 @@ class EventHandlerServiceTest {
     }
 
     @Test
+    @DisplayName("H-10: a parcel event without a usable parcelId is invalid (IllegalArgumentException, never looked up)")
+    void parcelEventWithoutUsableParcelIdIsInvalid() {
+        when(processedEventRepository.insertIfAbsent(any(), eq("reporting"))).thenReturn(1);
+        Instant occurredAt = Instant.parse("2026-11-05T09:00:00Z");
+        Map<String, Object> noId = Map.of("trackingNo", "SD260001ABC");
+        Map<String, Object> notAUuid = Map.of("parcelId", "PCL-000123");
+
+        for (String eventType : new String[] {"parcel.created", "parcel.assigned", "parcel.reassigned",
+                "parcel.status.picked_up", "parcel.status.in_transit", "parcel.status.out_for_delivery",
+                "parcel.status.delivered", "parcel.status.failed", "parcel.status.rescheduled",
+                "parcel.status.returned", "parcel.cancelled"}) {
+            for (Map<String, Object> data : java.util.Arrays.asList(noId, notAUuid, null)) {
+                EventEnvelope envelope = new EventEnvelope(UUID.randomUUID(), eventType, occurredAt, "corr-1", data);
+                assertThatThrownBy(() -> service.handle(envelope))
+                        .as(eventType + " with data " + data)
+                        .isInstanceOf(IllegalArgumentException.class)
+                        .hasMessageContaining(eventType);
+            }
+        }
+
+        verify(parcelFactRepository, never()).findById(any());
+        verify(parcelFactRepository, never()).save(any());
+        verify(dailyDeliveryStatsRepository, never()).incrementCreated(any());
+    }
+
+    @Test
     @DisplayName("courier.availability.changed updates courier_state table")
     void testCourierAvailabilityChanged() {
         UUID eventId = UUID.randomUUID();

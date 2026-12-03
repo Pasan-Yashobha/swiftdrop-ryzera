@@ -38,10 +38,10 @@ spring:
     virtual-host: ${RABBITMQ_VHOST:/}
     listener:
       simple:
-        acknowledge-mode: manual
+        # Acked when the listener returns; the retry/back-off and the dead-lettering of a message that keeps
+        # failing are configured in RabbitMqConfig (reporting.retry.* below), not with spring.rabbitmq.listener.simple.retry.
+        acknowledge-mode: auto
         prefetch: 10
-        retry:
-          enabled: false   # manual retry in code, not Spring retry
 
   # ── Security / OAuth2 Resource Server ────────────────────────────────────
   security:
@@ -59,6 +59,20 @@ reporting:
   exchanges:
     events: swiftdrop.events
     dlx: swiftdrop.dlx
+  # Merchant Service: finds the merchant account of a signed-in merchant user for /api/v1/merchant/reports/**
+  # (the access token holds the user id, the reports are kept per merchant id)
+  merchant:
+    base-url: ${MERCHANT_SERVICE_URL:http://merchant:8080}
+    timeout-ms: 3000
+    cache-ttl-ms: 300000
+  # A message whose processing fails is tried max-attempts times in total, with exponentially growing waits
+  # (0.5 s, 1 s, 2 s by default), and is then dead-lettered to reporting.dlq. The consumer thread waits, so keep
+  # the total short: it is the time one message that cannot be processed holds up the queue.
+  retry:
+    max-attempts: ${REPORTING_RETRY_MAX_ATTEMPTS:4}
+    initial-interval-ms: ${REPORTING_RETRY_INITIAL_INTERVAL_MS:500}
+    multiplier: 2.0
+    max-interval-ms: 5000
   bindings:
     - parcel.#
     - courier.availability.changed

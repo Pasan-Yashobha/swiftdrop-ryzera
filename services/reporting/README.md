@@ -45,6 +45,9 @@ docker compose up -d
 | `RABBITMQ_HOST` | RabbitMQ broker host | `localhost` |
 | `RABBITMQ_PORT` | RabbitMQ broker port | `5672` |
 | `REPORTING_TIMEZONE` | Timezone for daily counter aggregation | `Asia/Colombo` |
+| `REPORTING_RETRY_MAX_ATTEMPTS` | Attempts per event message (the first included) before it is dead-lettered to `reporting.dlq` | `4` |
+| `REPORTING_RETRY_INITIAL_INTERVAL_MS` | Wait before the second attempt; it doubles for each further attempt (at most 5 s) | `500` |
+| `MERCHANT_SERVICE_URL` | Merchant Service, asked (`GET /api/v1/merchants/me`, with the caller's own token) which merchant account a signed-in merchant user owns, when the token has no `merchantId` claim (Identity tokens have none) | `http://merchant:8080` |
 | `SERVER_PORT` | HTTP server port | `8084` |
 | `JWT_ISSUER_URI` | JWT issuer URI for token validation | `http://localhost:8081` |
 
@@ -61,7 +64,16 @@ All endpoints are read-only under `/api/v1` and protected by role-based authoriz
 | `GET` | `/api/v1/admin/reports/success-rate?from&to` | `ADMIN`, `DISPATCHER` | Attempt rate and final-outcome rate over date range |
 | `GET` | `/api/v1/admin/reports/courier-performance?from&to&sort` | `ADMIN`, `DISPATCHER` | Courier metrics, assigned/delivered counts, and average delivery minutes |
 | `GET` | `/api/v1/admin/reports/zones?from&to` | `ADMIN`, `DISPATCHER` | Aggregated delivery metrics and total fees by zone |
-| `GET` | `/api/v1/merchant/reports/orders?from&to` | `MERCHANT` | Caller's merchant metrics (extracted securely from JWT token claims) |
+| `GET` | `/api/v1/merchant/reports/orders?from&to` | `MERCHANT` | Caller's merchant metrics: the `merchantId` claim of the token, or else the merchant account the Merchant Service reports for the signed-in user (`403` when there is none, `503` when the Merchant Service cannot answer) |
+
+## Events
+
+Consumes `swiftdrop.events` through `reporting.q` (`parcel.#`, `courier.availability.changed`); the event body is the `data`
+field of the envelope (the old name `payload` is only a fallback). A message is acknowledged when it was processed. When
+processing fails it is tried again with exponential back-off (`REPORTING_RETRY_*`), and a message that keeps failing, one that
+is not a valid envelope and one without a usable `parcelId` go to `reporting.dlq` instead of looping on the queue (replay from
+the RabbitMQ UI). The nightly reconciliation compares the delivered counter of the day with the Parcel Service's count, or
+with Reporting's own parcel facts while the Parcel Service offers no count; the flag in the summary shows the latest result.
 
 > Append `&format=csv` to any report endpoint to receive downloadable CSV data protected against spreadsheet formula injection (`=`, `+`, `-`, `@` escaped).
 

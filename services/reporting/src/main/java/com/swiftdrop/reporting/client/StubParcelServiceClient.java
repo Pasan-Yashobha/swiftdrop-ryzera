@@ -3,11 +3,16 @@ package com.swiftdrop.reporting.client;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
+import java.util.Optional;
 
+/**
+ * The Parcel Service has no endpoint for daily counts yet, so there is nothing to ask: this client gives no
+ * answer unless counts were stubbed (tests). The reconciliation then checks the counters against Reporting's own
+ * parcel facts instead of against an invented "0 delivered, 0 failed".
+ */
 @Component
 public class StubParcelServiceClient implements ParcelServiceClient {
 
-    // Default stub returns -1 or null if not mocked/configured in tests
     private ParcelDailyCounts stubbedCounts;
 
     public void setStubbedCounts(ParcelDailyCounts stubbedCounts) {
@@ -15,10 +20,7 @@ public class StubParcelServiceClient implements ParcelServiceClient {
     }
 
     @Override
-    public ParcelDailyCounts getDailyCounts(LocalDate date) {
-        if (stubbedCounts != null) {
-            return stubbedCounts;
-        }
-        return new ParcelDailyCounts(0, 0);
+    public Optional<ParcelDailyCounts> getDailyCounts(LocalDate date) {
+        return Optional.ofNullable(stubbedCounts);
     }
 }
