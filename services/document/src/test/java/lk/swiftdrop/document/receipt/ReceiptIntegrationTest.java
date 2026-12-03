@@ -37,7 +37,10 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("dev")
-@TestPropertySource(properties = {"document.messaging.enabled=false", "management.prometheus.metrics.export.enabled=true"})
+// The Rabbit health indicator is off: this test is about which actuator endpoints are open, and without it the result
+// would depend on whether a RabbitMQ happens to listen on localhost (health answers 503 when none does).
+@TestPropertySource(properties = {"document.messaging.enabled=false", "management.prometheus.metrics.export.enabled=true",
+        "management.health.rabbit.enabled=false"})
 @Testcontainers
 class ReceiptIntegrationTest {
     @Container
