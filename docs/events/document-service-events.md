@@ -26,18 +26,20 @@ decimals, for example `"1250.00"`. New fields may be added; existing ones are ne
 
 ### `receipt.generated` (consumed by Notification)
 
-Published once per new receipt, by the transactional outbox. `aggregateId` is the parcel id.
+Published once per new receipt, by the transactional outbox. `aggregateId` is the receipt id (the same value as
+`data.receiptId`); the parcel id is in `data.parcelId`.
 
 ```json
-{ "parcelId": "uuid", "documentId": "receipt uuid", "receiptNo": "RCP-...",
+{ "receiptId": "receipt uuid", "parcelId": "uuid", "documentId": "receipt uuid", "receiptNo": "RCP-...",
   "downloadUrl": "/api/v1/receipts/{documentId}/download",
   "customerId": "Identity user id", "trackingNo": "SD-2641-7788",
   "totalAmount": "618.75", "currency": "LKR" }
 ```
 
-The first three fields are the catalogue's (`parcelId, documentId, downloadUrl`); the rest were agreed with
-Member 9 for the email. The PDF itself is not in the event. Notification attaches it by calling
-`GET /internal/receipts/{documentId}/pdf` with the header `X-Internal-Token` (the shared `INTERNAL_API_TOKEN`).
+`receiptId, parcelId, customerId, trackingNo, totalAmount, currency` are the catalogue's fields; `documentId` (equal
+to `receiptId`), `receiptNo` and `downloadUrl` are additions that stay for compatibility. The PDF itself is not in the
+event. Notification attaches it by calling `GET /internal/receipts/{receiptId}/pdf` with the header `X-Internal-Token`
+(the shared `INTERNAL_API_TOKEN`).
 
 ### `invoice.generated` (becomes a merchant webhook event)
 

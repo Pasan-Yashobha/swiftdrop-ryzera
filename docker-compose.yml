@@ -1,5 +1,10 @@
 name: swiftdrop
 
+# Every Spring Boot service gets the same JVM limits so that the 14 of them fit in a 7-8 GB Docker VM or an 8 GB server.
+# Without a cap each JVM sizes its heap from the machine's RAM (75%) and the stack needs more than 6 GB. Override with JVM_OPTS in .env.
+x-jvm: &jvm
+  JAVA_TOOL_OPTIONS: ${JVM_OPTS:--Xmx384m -XX:+UseSerialGC -Xss512k -XX:MaxMetaspaceSize=192m}
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -10,7 +15,8 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-swiftdrop}
       SERVICE_DB_PASSWORD: ${SERVICE_DB_PASSWORD:-dev_service_pw}
     ports:
-      - "5433:5432"
+      # POSTGRES_PORT: pick another host port when 5433 is taken on your machine.
+      - "${POSTGRES_PORT:-5433}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
@@ -88,17 +94,27 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
       mailpit:
         condition: service_started
     environment:
+      <<: *jvm
       SPRING_PROFILES_ACTIVE: ${IDENTITY_SPRING_PROFILES:-dev}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/identity_db
       SPRING_DATASOURCE_USERNAME: identity_svc
       SPRING_DATASOURCE_PASSWORD: ${SERVICE_DB_PASSWORD:-dev_service_pw}
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-swiftdrop}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-dev_rabbit_pw}
       SPRING_MAIL_HOST: ${SPRING_MAIL_HOST:-mailpit}
       SPRING_MAIL_PORT: ${SPRING_MAIL_PORT:-1025}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-dev-internal-token}
-      CORS_ALLOWED_ORIGINS: ${IDENTITY_CORS_ALLOWED_ORIGINS:-http://localhost:4201,http://localhost:4200}
+      # RS256 signing key of the access tokens. Empty = a temporary key pair per start, so every restart invalidates all
+      # issued tokens: put a key in .env (one line, newlines as \n; see services/identity/README.md).
+      JWT_PRIVATE_KEY_PEM: ${JWT_PRIVATE_KEY_PEM:-}
+      CORS_ALLOWED_ORIGINS: ${IDENTITY_CORS_ALLOWED_ORIGINS:-http://localhost:4200,http://localhost:4201,http://localhost:4202}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-http://localhost:8081/api/v1/auth/google/callback}
@@ -119,6 +135,7 @@ services:
       rabbitmq:
         condition: service_healthy
     environment:
+      <<: *jvm
       SPRING_PROFILES_ACTIVE: ${MERCHANT_SPRING_PROFILES:-dev}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/merchant_db
       SPRING_DATASOURCE_USERNAME: merchant_svc
@@ -127,7 +144,7 @@ services:
       SPRING_RABBITMQ_PORT: 5672
       SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-swiftdrop}
       SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-dev_rabbit_pw}
-      IDENTITY_JWKS_URI: ${IDENTITY_JWKS_URI:-http://host.docker.internal:8081/.well-known/jwks.json}
+      IDENTITY_JWKS_URI: ${IDENTITY_JWKS_URI:-http://identity:8080/.well-known/jwks.json}
       # The same development defaults as application-dev.yml, so the service behaves the same from the IDE.
       DEV_JWT_HMAC_SECRET: ${DEV_JWT_HMAC_SECRET:-dev-only-hmac-secret-change-me-0123456789}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-dev-internal-token}
@@ -154,6 +171,7 @@ services:
       rabbitmq:
         condition: service_healthy
     environment:
+      <<: *jvm
       SPRING_PROFILES_ACTIVE: ${DISPATCH_SPRING_PROFILES:-dev}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/dispatch_db
       SPRING_DATASOURCE_USERNAME: dispatch_svc
@@ -162,7 +180,7 @@ services:
       SPRING_RABBITMQ_PORT: 5672
       SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-swiftdrop}
       SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-dev_rabbit_pw}
-      IDENTITY_JWKS_URI: ${IDENTITY_JWKS_URI:-http://host.docker.internal:8081/.well-known/jwks.json}
+      IDENTITY_JWKS_URI: ${IDENTITY_JWKS_URI:-http://identity:8080/.well-known/jwks.json}
       DEV_JWT_HMAC_SECRET: ${DEV_JWT_HMAC_SECRET:-dev-only-hmac-secret-change-me-0123456789}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-dev-internal-token}
       CORS_ALLOWED_ORIGINS: ${DISPATCH_CORS_ALLOWED_ORIGINS:-http://localhost:4201,http://localhost:4200}
@@ -173,6 +191,68 @@ services:
       - "host.docker.internal:host-gateway"
     ports:
       - "8084:8080"
+    networks: [ swiftdrop ]
+
+  parcel:
+    build:
+      context: ./services/parcel
+    restart: unless-stopped
+    stop_grace_period: 40s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      <<: *jvm
+      SPRING_PROFILES_ACTIVE: ${PARCEL_SPRING_PROFILES:-dev}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/parcel_db
+      SPRING_DATASOURCE_USERNAME: parcel_svc
+      SPRING_DATASOURCE_PASSWORD: ${SERVICE_DB_PASSWORD:-dev_service_pw}
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-swiftdrop}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-dev_rabbit_pw}
+      SWIFTDROP_SECURITY_IDENTITYJWKSURI: ${IDENTITY_JWKS_URI:-http://identity:8080/.well-known/jwks.json}
+      SWIFTDROP_SECURITY_DEVHMACSECRET: ${DEV_JWT_HMAC_SECRET:-dev-only-hmac-secret-change-me-0123456789}
+      SWIFTDROP_SECURITY_INTERNALTOKEN: ${INTERNAL_API_TOKEN:-dev-internal-token}
+      SWIFTDROP_PRICING_BASEURL: ${PRICING_SERVICE_URL:-http://pricing:8080}
+    ports:
+      - "${PARCEL_PORT:-8094}:8080"
+    networks: [ swiftdrop ]
+
+  courier:
+    build:
+      context: ./services/courier
+    restart: unless-stopped
+    stop_grace_period: 40s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      <<: *jvm
+      SPRING_PROFILES_ACTIVE: ${COURIER_SPRING_PROFILES:-dev}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/courier_db
+      SPRING_DATASOURCE_USERNAME: courier_svc
+      SPRING_DATASOURCE_PASSWORD: ${SERVICE_DB_PASSWORD:-dev_service_pw}
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-swiftdrop}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-dev_rabbit_pw}
+      IDENTITY_JWKS_URI: ${IDENTITY_JWKS_URI:-http://identity:8080/.well-known/jwks.json}
+      DEV_JWT_HMAC_SECRET: ${DEV_JWT_HMAC_SECRET:-dev-only-hmac-secret-change-me-0123456789}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-dev-internal-token}
+      PARCEL_SERVICE_URL: ${PARCEL_SERVICE_URL:-http://parcel:8080}
+      IDENTITY_SERVICE_URL: http://identity:8080
+      CORS_ALLOWED_ORIGINS: ${COURIER_CORS_ALLOWED_ORIGINS:-http://localhost:4200,http://localhost:4201,http://localhost:4202}
+    volumes:
+      # Proof-of-delivery photos (STORAGE_LOCAL_DIR=/app/data/proofs in the image); without a volume they are lost whenever
+      # the container is recreated while the database still points at them.
+      - courierproofs:/app/data/proofs
+    ports:
+      - "${COURIER_PORT:-8095}:8080"
     networks: [ swiftdrop ]
 
   tracking:
@@ -187,6 +267,7 @@ services:
       rabbitmq:
         condition: service_healthy
     environment:
+      <<: *jvm
       SPRING_PROFILES_ACTIVE: ${TRACKING_SPRING_PROFILES:-dev}
       SERVER_PORT: 8080
       SPRING_DATA_REDIS_HOST: redis
@@ -215,6 +296,7 @@ services:
       mailpit:
         condition: service_started
     environment:
+      <<: *jvm
       SPRING_PROFILES_ACTIVE: ${NOTIFICATION_SPRING_PROFILES:-dev}
       SERVER_PORT: 8080
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/notification_db
@@ -226,7 +308,7 @@ services:
       SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-dev_rabbit_pw}
       SPRING_MAIL_HOST: ${SPRING_MAIL_HOST:-mailpit}
       SPRING_MAIL_PORT: ${SPRING_MAIL_PORT:-1025}
-      IDENTITY_JWKS_URI: ${IDENTITY_JWKS_URI:-http://host.docker.internal:8081/.well-known/jwks.json}
+      IDENTITY_JWKS_URI: ${IDENTITY_JWKS_URI:-http://identity:8080/.well-known/jwks.json}
       DEV_JWT_HMAC_SECRET: ${DEV_JWT_HMAC_SECRET:-dev-only-hmac-secret-change-me-0123456789}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-dev-internal-token}
       IDENTITY_SERVICE_URL: ${IDENTITY_SERVICE_URL:-http://identity:8080}
@@ -255,6 +337,7 @@ services:
       rabbitmq:
         condition: service_healthy
     environment:
+      <<: *jvm
       SPRING_PROFILES_ACTIVE: ${WEBHOOK_SPRING_PROFILES:-dev}
       SERVER_PORT: 8080
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/webhook_db
@@ -264,7 +347,7 @@ services:
       SPRING_RABBITMQ_PORT: 5672
       SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-swiftdrop}
       SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-dev_rabbit_pw}
-      IDENTITY_JWKS_URI: ${IDENTITY_JWKS_URI:-http://host.docker.internal:8081/.well-known/jwks.json}
+      IDENTITY_JWKS_URI: ${IDENTITY_JWKS_URI:-http://identity:8080/.well-known/jwks.json}
       DEV_JWT_HMAC_SECRET: ${DEV_JWT_HMAC_SECRET:-dev-only-hmac-secret-change-me-0123456789}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-dev-internal-token}
       MERCHANT_SERVICE_URL: ${MERCHANT_SERVICE_URL:-http://merchant:8080}
@@ -283,11 +366,15 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      SPRING_PROFILES_ACTIVE: ${PRICING_SPRING_PROFILES:-dev}
+      <<: *jvm
+      # "demo" adds sample zones and rate cards so that a fresh stack can price a parcel; drop it on a real deployment.
+      SPRING_PROFILES_ACTIVE: ${PRICING_SPRING_PROFILES:-dev,demo}
+      # Inside the compose network every service listens on 8080 (its own default is 8085).
+      SERVER_PORT: 8080
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/pricing_db
       SPRING_DATASOURCE_USERNAME: pricing_svc
       SPRING_DATASOURCE_PASSWORD: ${SERVICE_DB_PASSWORD:-dev_service_pw}
-      IDENTITY_JWKS_URI: ${IDENTITY_JWKS_URI:-http://host.docker.internal:8081/.well-known/jwks.json}
+      IDENTITY_JWKS_URI: ${IDENTITY_JWKS_URI:-http://identity:8080/.well-known/jwks.json}
       # Shared service secret: the Parcel service accepts quotes with it (POST /internal/quotes/{id}/accept).
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-dev-internal-token}
       DEV_JWT_HMAC_SECRET: ${DEV_JWT_HMAC_SECRET:-dev-only-hmac-secret-change-me-0123456789}
@@ -308,7 +395,10 @@ services:
       rabbitmq:
         condition: service_healthy
     environment:
+      <<: *jvm
       SPRING_PROFILES_ACTIVE: ${DOCUMENT_SPRING_PROFILES:-dev}
+      # Inside the compose network every service listens on 8080 (its own default is 8092).
+      SERVER_PORT: 8080
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/document_db
       SPRING_DATASOURCE_USERNAME: document_svc
       SPRING_DATASOURCE_PASSWORD: ${SERVICE_DB_PASSWORD:-dev_service_pw}
@@ -320,7 +410,7 @@ services:
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-dev-internal-token}
       # Blank = never ask Parcel; the delivered event must then carry customer, tracking number and price breakdown.
       DOCUMENT_PARCEL_URL: ${DOCUMENT_PARCEL_URL:-}
-      IDENTITY_JWKS_URI: ${IDENTITY_JWKS_URI:-http://host.docker.internal:8081/.well-known/jwks.json}
+      IDENTITY_JWKS_URI: ${IDENTITY_JWKS_URI:-http://identity:8080/.well-known/jwks.json}
       DEV_JWT_HMAC_SECRET: ${DEV_JWT_HMAC_SECRET:-dev-only-hmac-secret-change-me-0123456789}
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -333,8 +423,11 @@ services:
       context: ./services/assistant
     restart: unless-stopped
     environment:
+      <<: *jvm
       SPRING_PROFILES_ACTIVE: ${ASSISTANT_SPRING_PROFILES:-dev}
-      IDENTITY_JWKS_URI: ${IDENTITY_JWKS_URI:-http://host.docker.internal:8081/.well-known/jwks.json}
+      # Inside the compose network every service listens on 8080 (its own default is 8093).
+      SERVER_PORT: 8080
+      IDENTITY_JWKS_URI: ${IDENTITY_JWKS_URI:-http://identity:8080/.well-known/jwks.json}
       DEV_JWT_HMAC_SECRET: ${DEV_JWT_HMAC_SECRET:-dev-only-hmac-secret-change-me-0123456789}
       PRICING_SERVICE_URL: ${PRICING_SERVICE_URL:-http://pricing:8080}
       # track_parcel uses Member 8's Tracking service (public lookup, no token). Blank = labelled sample data.
@@ -374,12 +467,31 @@ services:
         NG_CONFIGURATION: ${MERCHANT_PORTAL_CONFIGURATION:-development}
     restart: unless-stopped
     depends_on:
-      - merchant
+      - gateway
+      - tracking
     environment:
-      API_UPSTREAM: ${MERCHANT_PORTAL_API_UPSTREAM:-http://merchant:8080}
+      # Everything under /api goes through the gateway (sign in, pricing, documents, dispatch, courier, assistant, ...);
+      # only the public tracking pages are proxied straight to the Tracking service.
+      API_UPSTREAM: ${MERCHANT_PORTAL_API_UPSTREAM:-http://gateway:8080}
       TRACKING_UPSTREAM: ${MERCHANT_PORTAL_TRACKING_UPSTREAM:-http://tracking:8080}
     ports:
       - "4201:8080"
+    networks: [ swiftdrop ]
+
+  customer-app:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.customer-app
+      args:
+        NG_CONFIGURATION: ${CUSTOMER_APP_CONFIGURATION:-production}
+    restart: unless-stopped
+    depends_on:
+      - gateway
+    environment:
+      # Same pattern as the other portals: every /api call goes through the gateway.
+      API_UPSTREAM: ${CUSTOMER_APP_API_UPSTREAM:-http://gateway:8080}
+    ports:
+      - "4200:8080"
     networks: [ swiftdrop ]
 
   prometheus:
@@ -418,6 +530,7 @@ services:
       redis:
         condition: service_healthy
     environment:
+      <<: *jvm
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-dev_redis_pw}
       # Services inside the compose network listen on 8080. Services that are not built yet
@@ -435,11 +548,12 @@ services:
       AUDIT_URI: http://audit:8080
       DOCUMENT_URI: http://document:8080
       ASSISTANT_URI: http://assistant:8080
-      CORS_ALLOWED_ORIGINS: ${GATEWAY_CORS_ALLOWED_ORIGINS:-http://localhost:4201,http://localhost:4200}
+      CORS_ALLOWED_ORIGINS: ${GATEWAY_CORS_ALLOWED_ORIGINS:-http://localhost:4200,http://localhost:4201,http://localhost:4202}
       DEV_JWT_HMAC_SECRET: ${DEV_JWT_HMAC_SECRET:-dev-only-hmac-secret-change-me-0123456789}
       GATEWAY_DEV_ROUTES: ${GATEWAY_DEV_ROUTES:-true}
     ports:
-      - "8080:8080"
+      # GATEWAY_PORT: pick another host port when 8080 is taken on your machine (containers always use gateway:8080).
+      - "${GATEWAY_PORT:-8080}:8080"
     networks: [ swiftdrop ]
 
   audit:
@@ -452,6 +566,7 @@ services:
       rabbitmq:
         condition: service_healthy
     environment:
+      <<: *jvm
       SERVER_PORT: 8080
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/audit_db
       SPRING_DATASOURCE_USERNAME: audit_svc
@@ -475,6 +590,7 @@ services:
       rabbitmq:
         condition: service_healthy
     environment:
+      <<: *jvm
       SERVER_PORT: 8080
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/reporting_db
       SPRING_DATASOURCE_USERNAME: reporting_svc
@@ -494,5 +610,6 @@ networks:
 volumes:
   pgdata:
   rabbitmqdata:
+  courierproofs:
   promdata:
   grafanadata:

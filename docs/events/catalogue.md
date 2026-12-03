@@ -9,8 +9,8 @@ catalogue as a diagram.
 - One topic exchange, `swiftdrop.events` (durable). The routing key is always the `eventType`.
 - Every message uses the [envelope](envelope.schema.json): `eventId, eventType, version, occurredAt, producer,
   correlationId, aggregateId, data`. All fields are mandatory.
-- `data` carries **ids only**. No email, phone number or address ever goes into an event; the Notification Service
-  looks contact details up in Identity.
+- `data` carries ids and non-personal facts only (city names, size, weight, fee). No email, phone number or street
+  address ever goes into an event; the Notification Service looks contact details up in Identity.
 - Each event has exactly one producer. Only the Parcel Service publishes `parcel.status.*`.
 - Fields can be added, never renamed or removed. A breaking change needs `version: 2`.
 - Producers publish through a transactional outbox, persistent delivery mode, content type `application/json` and
@@ -22,24 +22,35 @@ catalogue as a diagram.
 
 | eventType | Producer | aggregateId | data | Consumers (queue) |
 |---|---|---|---|---|
-| `parcel.created` | parcel-service | parcelId | `parcelId, trackingNo, merchantId?, customerId` | merchant (`merchant.orders.q`), notification, webhook, tracking |
+| `parcel.created` | parcel-service | parcelId | `parcelId, trackingNo, merchantId?, customerId, pickupCity, dropoffCity, size, weightKg, serviceType, pickupZoneId?, dropoffZoneId?, fee, currency` | merchant (`merchant.orders.q`), notification, webhook, tracking, reporting |
 | `parcel.assigned` | dispatch-service | parcelId | `parcelId, courierId, strategy, assignedBy` | courier (`courier.assignments.q`), merchant, webhook, tracking, audit |
 | `parcel.reassigned` | dispatch-service | parcelId | `parcelId, courierId (= newCourierId), newCourierId, oldCourierId, previousCourierId, reason, reassignedBy` | courier (`courier.assignments.q`), tracking |
-| `parcel.status.<status>` (`picked_up`, `in_transit`, `out_for_delivery`, `delivered`, `failed`, `rescheduled`, `returned`) | parcel-service | parcelId | `parcelId, trackingNo, fromStatus, toStatus, courierId, customerId, merchantId?, etaMinutes?, failureReason?` | merchant, notification, webhook, tracking, reporting; `delivered` also document (`document.receipts.q`) |
-| `parcel.cancelled` | parcel-service | parcelId | `parcelId, trackingNo, merchantId?, customerId, reason?` | merchant, notification, webhook, tracking |
-| `courier.availability.changed` | courier-service | courierId | `courierId, available, zoneId?` | dispatch (`dispatch.courier.q`) |
+| `parcel.status.<status>` (`picked_up`, `in_transit`, `out_for_delivery`, `delivered`, `failed`, `rescheduled`, `returned`) | parcel-service | parcelId | `parcelId, trackingNo, fromStatus, toStatus, courierId, customerId, merchantId?, etaMinutes?, failureReason?` | merchant, notification, webhook, tracking, reporting; `delivered` also document (`document.receipts.q`); `delivered`, `failed`, `rescheduled`, `returned` also dispatch (`dispatch.parcel.q`) |
+| `parcel.cancelled` | parcel-service | parcelId | `parcelId, trackingNo, merchantId?, customerId, reason?` | merchant, notification, webhook, tracking, dispatch (`dispatch.parcel.q`) |
+| `courier.availability.changed` | courier-service | courierId | `courierId, available, zoneId?` (sent when availability or zone changes and when a courier profile is created; `zoneId` is a Pricing zone id) | dispatch (`dispatch.courier.q`), reporting |
 | `courier.location.updated` | courier-service | courierId | `courierId, lat, lng, recordedAt, parcelId?, trackingNo?` | tracking (`tracking.q`, binding `courier.location.#`) |
 | `merchant.registered` | merchant-service | merchantId | `merchantId, businessName` | audit |
 | `merchant.approved` | merchant-service | merchantId | `merchantId, decidedBy` | notification (email to owner), audit |
 | `merchant.rejected` | merchant-service | merchantId | `merchantId, decidedBy, reason` | notification (email to owner), audit |
 | `merchant.apikey.rotated` | merchant-service | merchantId | `merchantId, keyPrefix` | audit |
-| `receipt.generated` | document-service | receiptId | `receiptId, parcelId, customerId, trackingNo, totalAmount, currency` | notification (email with the PDF attached) |
+| `receipt.generated` | document-service | receiptId | `receiptId, parcelId, customerId, trackingNo, totalAmount, currency` (+ `documentId, receiptNo, downloadUrl`) | notification (email with the PDF attached) |
 | `invoice.generated` | document-service | invoiceId | `invoiceId, merchantId, periodStart, periodEnd, totalAmount, currency` | webhook (merchant callback) |
 | `webhook.delivery.exhausted` | webhook-service | deliveryId | `deliveryId, merchantId, eventId, eventType, attempts, lastHttpStatus` | notification (email to merchant), audit |
 | `webhook.delivery.replayed` | webhook-service | deliveryId | `deliveryId, merchantId, eventId, replayedBy` | audit |
+| `user.registered` | identity-service | userId | `userId, role, method` (`PASSWORD` or `GOOGLE`) | audit |
+| `user.locked` | identity-service | userId | `userId, failedAttempts, lockedUntil` | audit |
+| `user.unlocked` | identity-service | userId | `userId, actorId, actorRole` | audit |
+| `user.role_changed` | identity-service | userId | `userId, actorId, actorRole, previousRole, newRole` | audit |
+| `user.deleted` | identity-service | userId | `userId, actorId, actorRole` | audit |
+| `user.password_changed` | identity-service | userId | `userId` | audit |
+| `user.password_reset` | identity-service | userId | `userId` | audit |
 
 `merchantId?` means the field is present only for parcels booked by a merchant. The Webhook Delivery Service skips
 events without it.
+
+`parcel.assigned` and `parcel.reassigned` are published only by dispatch-service. The Parcel Service records an
+assignment through its internal status API (`PATCH /internal/parcels/{id}/status`, `source=DISPATCH`) without
+publishing a second event, so Reporting does not count it twice.
 
 Dispatch also repeats `data` under a legacy `payload` key in its envelopes; consumers must ignore unknown fields.
 `courier.location.updated` is high frequency and replaced by the next ping, so the Courier Service may publish it
@@ -81,6 +92,8 @@ otherwise RabbitMQ refuses the declaration with `PRECONDITION_FAILED`. When you 
 | `webhook.delay.5s`, `.30s`, `.2min`, `.10min`, `.30min` | webhook (M9) | exchange `swiftdrop.webhook.delay` (direct), TTL then dead-lettered to `webhook.retry.q` |
 | `merchant.orders.q` / `merchant.orders.dlq` | merchant (M3) | `parcel.created`, `parcel.status.*`, `parcel.assigned`, `parcel.cancelled` |
 | `dispatch.courier.q` / `dispatch.courier.q.dlq` | dispatch (M6) | `courier.availability.changed` |
+| `reporting.q` / `reporting.dlq` | reporting (M10) | `parcel.#`, `courier.availability.changed` |
+| `dispatch.parcel.q` / `dispatch.parcel.q.dlq` | dispatch (M6) | `parcel.status.delivered`, `parcel.status.failed`, `parcel.status.rescheduled`, `parcel.status.returned`, `parcel.cancelled` (closes the assignment and releases the courier's capacity) |
 | `courier.assignments.q` / `courier.assignments.dlq` | courier (M7) | `parcel.assigned`, `parcel.reassigned` |
 | `audit.q` / `audit.dlq` | audit (M1) | `user.#`, `merchant.#`, `admin.#`, `parcel.assigned`, `webhook.delivery.#` |
 | `document.receipts.q` / `document.receipts.dlq` | document (M5) | `parcel.status.delivered` |

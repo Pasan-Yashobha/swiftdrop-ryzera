@@ -37,6 +37,14 @@
       "arguments": { "x-dead-letter-exchange": "swiftdrop.dlx", "x-dead-letter-routing-key": "dispatch.courier.q.dlq" } },
     { "name": "dispatch.courier.q.dlq", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {} },
 
+    { "name": "dispatch.parcel.q", "vhost": "/", "durable": true, "auto_delete": false,
+      "arguments": { "x-dead-letter-exchange": "swiftdrop.dlx", "x-dead-letter-routing-key": "dispatch.parcel.q.dlq" } },
+    { "name": "dispatch.parcel.q.dlq", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {} },
+
+    { "name": "reporting.q", "vhost": "/", "durable": true, "auto_delete": false,
+      "arguments": { "x-dead-letter-exchange": "swiftdrop.dlx", "x-dead-letter-routing-key": "reporting.dlq" } },
+    { "name": "reporting.dlq", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {} },
+
     { "name": "courier.assignments.q", "vhost": "/", "durable": true, "auto_delete": false,
       "arguments": { "x-dead-letter-exchange": "swiftdrop.dlx", "x-dead-letter-routing-key": "courier.assignments.dlq" } },
     { "name": "courier.assignments.dlq", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {} },
@@ -83,6 +91,15 @@
 
     { "source": "swiftdrop.events", "vhost": "/", "destination": "dispatch.courier.q", "destination_type": "queue", "routing_key": "courier.availability.changed", "arguments": {} },
     { "source": "swiftdrop.dlx", "vhost": "/", "destination": "dispatch.courier.q.dlq", "destination_type": "queue", "routing_key": "dispatch.courier.q.dlq", "arguments": {} },
+    { "source": "swiftdrop.events", "vhost": "/", "destination": "dispatch.parcel.q", "destination_type": "queue", "routing_key": "parcel.status.delivered", "arguments": {} },
+    { "source": "swiftdrop.events", "vhost": "/", "destination": "dispatch.parcel.q", "destination_type": "queue", "routing_key": "parcel.status.failed", "arguments": {} },
+    { "source": "swiftdrop.events", "vhost": "/", "destination": "dispatch.parcel.q", "destination_type": "queue", "routing_key": "parcel.status.rescheduled", "arguments": {} },
+    { "source": "swiftdrop.events", "vhost": "/", "destination": "dispatch.parcel.q", "destination_type": "queue", "routing_key": "parcel.status.returned", "arguments": {} },
+    { "source": "swiftdrop.events", "vhost": "/", "destination": "dispatch.parcel.q", "destination_type": "queue", "routing_key": "parcel.cancelled", "arguments": {} },
+    { "source": "swiftdrop.dlx", "vhost": "/", "destination": "dispatch.parcel.q.dlq", "destination_type": "queue", "routing_key": "dispatch.parcel.q.dlq", "arguments": {} },
+    { "source": "swiftdrop.events", "vhost": "/", "destination": "reporting.q", "destination_type": "queue", "routing_key": "parcel.#", "arguments": {} },
+    { "source": "swiftdrop.events", "vhost": "/", "destination": "reporting.q", "destination_type": "queue", "routing_key": "courier.availability.changed", "arguments": {} },
+    { "source": "swiftdrop.dlx", "vhost": "/", "destination": "reporting.dlq", "destination_type": "queue", "routing_key": "reporting.dlq", "arguments": {} },
 
     { "source": "swiftdrop.events", "vhost": "/", "destination": "courier.assignments.q", "destination_type": "queue", "routing_key": "parcel.assigned", "arguments": {} },
     { "source": "swiftdrop.events", "vhost": "/", "destination": "courier.assignments.q", "destination_type": "queue", "routing_key": "parcel.reassigned", "arguments": {} },

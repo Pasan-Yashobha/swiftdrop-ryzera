@@ -26,3 +26,4 @@ scrape_configs:
           - reporting:8080
           - audit:8080
           - document:8080
+          - assistant:8080

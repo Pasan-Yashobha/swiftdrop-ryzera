@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         service: [gateway, identity, merchant, parcel, pricing, dispatch, courier,
-                  tracking, notification, webhook, reporting, audit, document]
+                  tracking, notification, webhook, reporting, audit, document, assistant]
     steps:
       - uses: actions/checkout@v4
 
@@ -82,6 +82,14 @@ jobs:
       - name: Build the merchant portal image (no push)
         if: steps.exists.outputs.found == 'true' && hashFiles('frontend/Dockerfile.merchant-portal') != ''
         run: docker build -f frontend/Dockerfile.merchant-portal -t swiftdrop/merchant-portal:ci frontend
+
+      - name: Build the admin console image (no push)
+        if: steps.exists.outputs.found == 'true' && hashFiles('frontend/Dockerfile.admin-console') != ''
+        run: docker build -f frontend/Dockerfile.admin-console -t swiftdrop/admin-console:ci frontend
+
+      - name: Build the customer app image (no push)
+        if: steps.exists.outputs.found == 'true' && hashFiles('frontend/Dockerfile.customer-app') != ''
+        run: docker build -f frontend/Dockerfile.customer-app -t swiftdrop/customer-app:ci frontend
 
   compose-config:
     name: validate docker-compose
