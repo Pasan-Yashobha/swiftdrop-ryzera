@@ -5,9 +5,13 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import lk.swiftdrop.courier.client.ParcelClient;
 import lk.swiftdrop.courier.client.ParcelStatusUpdateRequest;
@@ -45,6 +49,11 @@ public class DeliveryService {
 
     public static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Colombo");
 
+    /** Statuses of an assignment from an earlier day that the courier still has to act on. */
+    private static final Set<AssignmentStatus> CARRIED_OVER = EnumSet.of(AssignmentStatus.ASSIGNED,
+            AssignmentStatus.PICKED_UP, AssignmentStatus.IN_TRANSIT, AssignmentStatus.OUT_FOR_DELIVERY,
+            AssignmentStatus.FAILED);
+
     private final CourierAssignmentRepository assignmentRepository;
     private final CourierProfileRepository profileRepository;
     private final DeliveryProofRepository deliveryProofRepository;
@@ -72,6 +81,11 @@ public class DeliveryService {
         this.eventCursorRepository = eventCursorRepository;
     }
 
+    /**
+     * What the courier has to work on today: the assignments of today (in any status), plus those of earlier days
+     * that are still open (ASSIGNED, PICKED_UP, IN_TRANSIT or OUT_FOR_DELIVERY) or FAILED and not yet retried.
+     * Without the latter a parcel left over from yesterday would vanish from the route board.
+     */
     @Transactional(readOnly = true)
     public List<AssignedDeliveryResponse> getTodaysDeliveries(UUID courierId) {
         Objects.requireNonNull(courierId, "courierId must not be null");
@@ -81,9 +95,12 @@ public class DeliveryService {
         Instant startOfDay = nowInColombo.toLocalDate().atStartOfDay(BUSINESS_ZONE).toInstant();
         Instant startOfNextDay = nowInColombo.toLocalDate().plusDays(1).atStartOfDay(BUSINESS_ZONE).toInstant();
 
-        List<CourierAssignment> assignments = assignmentRepository
+        List<CourierAssignment> assignments = new ArrayList<>(assignmentRepository
                 .findByCourierIdAndAssignedAtGreaterThanEqualAndAssignedAtLessThanOrderByAssignedAtDesc(
-                        courierId, startOfDay, startOfNextDay);
+                        courierId, startOfDay, startOfNextDay));
+        assignments.addAll(assignmentRepository.findByCourierIdAndAssignedAtLessThanAndStatusInOrderByAssignedAtDesc(
+                courierId, startOfDay, CARRIED_OVER));
+        assignments.sort(Comparator.comparing(CourierAssignment::getAssignedAt).reversed());
 
         return assignments.stream()
                 .map(AssignedDeliveryResponse::from)

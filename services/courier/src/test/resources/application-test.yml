@@ -31,3 +31,6 @@ swiftdrop:
   storage:
     type: local
     local-dir: target/test-proofs
+  outbox:
+    # no broker in the tests: the relay is created by hand where it is tested
+    relay-enabled: false

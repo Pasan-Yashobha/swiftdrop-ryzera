@@ -16,6 +16,12 @@ import lk.swiftdrop.courier.common.BadRequestException;
 /** Bounded raw-byte validation; no Base64, BLOB, or cloud-storage behavior. */
 public final class ProofImageValidator {
     public static final int MAX_BYTES = 5 * 1024 * 1024;
+    /**
+     * Largest picture accepted, in pixels (25 megapixels: a 6000 x 4000 phone photo fits). A few kilobytes of
+     * PNG can declare a picture of hundreds of megapixels; decoding it would take gigabytes of memory, so the
+     * size from the image header is checked before anything is decoded.
+     */
+    public static final long MAX_PIXELS = 25_000_000L;
     private ProofImageValidator() {}
 
     public static ValidatedImage validate(String contentType, InputStream input, long advertisedSize) throws IOException {
@@ -43,7 +49,10 @@ public final class ProofImageValidator {
                     String format = reader.getFormatName();
                     boolean matching = extension.equals(".png") ? format.equalsIgnoreCase("png")
                             : format.equalsIgnoreCase("JPEG");
-                    if (!matching || reader.read(0) == null) { throw invalid("Image content does not match its media type"); }
+                    if (!matching) { throw invalid("Image content does not match its media type"); }
+                    // The header gives the size without decoding; only a picture within the budget is decoded.
+                    requirePixelBudget(reader.getWidth(0), reader.getHeight(0));
+                    if (reader.read(0) == null) { throw invalid("Image content does not match its media type"); }
                 } finally { reader.dispose(); }
             } catch (IOException | IllegalArgumentException e) {
                 throw invalid("Invalid image content");
@@ -72,14 +81,30 @@ public final class ProofImageValidator {
                 int width = ((bytes[data + 6] & 255) | ((bytes[data + 7] & 255) << 8)) & 16383;
                 int height = ((bytes[data + 8] & 255) | ((bytes[data + 9] & 255) << 8)) & 16383;
                 if (width == 0 || height == 0) { throw invalid("Invalid WebP dimensions"); }
+                requirePixelBudget(width, height);
                 image = true;
             } else if (type.equals("VP8L")) {
                 if (size < 5 || (bytes[data] & 255) != 47) { throw invalid("Invalid WebP lossless frame"); }
+                // 14 bits width - 1 and 14 bits height - 1, least significant bit first
+                int b1 = bytes[data + 1] & 255, b2 = bytes[data + 2] & 255, b3 = bytes[data + 3] & 255, b4 = bytes[data + 4] & 255;
+                requirePixelBudget(1 + (b1 | ((b2 & 0x3F) << 8)), 1 + ((b2 >> 6) | (b3 << 2) | ((b4 & 0x0F) << 10)));
                 image = true;
+            } else if (type.equals("VP8X")) {
+                if (size < 10) { throw invalid("Invalid WebP header"); }
+                // canvas width - 1 and height - 1, 24 bits each, little endian
+                long width = 1L + ((bytes[data + 4] & 255) | ((bytes[data + 5] & 255) << 8) | ((bytes[data + 6] & 255) << 16));
+                long height = 1L + ((bytes[data + 7] & 255) | ((bytes[data + 8] & 255) << 8) | ((bytes[data + 9] & 255) << 16));
+                requirePixelBudget(width, height);
             }
             offset = (int) padded;
         }
         if (!image) { throw invalid("Unsupported or missing static WebP image frame"); }
+    }
+
+    private static void requirePixelBudget(long width, long height) {
+        if (width <= 0 || height <= 0 || width * height > MAX_PIXELS) {
+            throw invalid("Proof photo is too large: at most " + MAX_PIXELS / 1_000_000 + " megapixels are accepted");
+        }
     }
 
     private static String tag(byte[] bytes, int offset) {

@@ -79,11 +79,26 @@ class CourierLocationControllerTest {
     void reportsUsingAuthenticatedIdentityAndReturns204() throws Exception {
         mockMvc.perform(post("/api/v1/courier/location").contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isNoContent()).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().string(""));
-        verify(locationService).report(eq(COURIER_ID), any(lk.swiftdrop.courier.dto.LocationReportRequest.class));
+        verify(locationService).report(org.mockito.ArgumentMatchers.argThat((lk.swiftdrop.courier.security.CurrentUser user) -> user.userId().equals(COURIER_ID)), any(lk.swiftdrop.courier.dto.LocationReportRequest.class));
     }
     @Test void anonymousCannotReport() throws Exception {
         mockMvc.perform(post("/api/v1/courier/location").contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isUnauthorized());
         org.mockito.Mockito.verifyNoInteractions(locationService);
+    }
+    @Test
+    void passesTheNameFromTheTokenSoThatTheProfileCanBeCreatedOnFirstUse() throws Exception {
+        mockMvc.perform(post("/api/v1/courier/location")
+                        .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt()
+                                .jwt(token -> token.subject(COURIER_ID_STR).claim("fullName", "Kasun Perera"))
+                                .authorities(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_COURIER")))
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY))
+                .andExpect(status().isNoContent());
+        org.mockito.ArgumentCaptor<lk.swiftdrop.courier.security.CurrentUser> caller =
+                org.mockito.ArgumentCaptor.forClass(lk.swiftdrop.courier.security.CurrentUser.class);
+        verify(locationService).report(caller.capture(), any(lk.swiftdrop.courier.dto.LocationReportRequest.class));
+        org.assertj.core.api.Assertions.assertThat(caller.getValue().userId()).isEqualTo(COURIER_ID);
+        org.assertj.core.api.Assertions.assertThat(caller.getValue().fullName()).isEqualTo("Kasun Perera");
+        org.assertj.core.api.Assertions.assertThat(caller.getValue().isCourier()).isTrue();
     }
     @Test @WithMockUser(username = COURIER_ID_STR, roles = "MERCHANT")
     void otherRoleCannotReport() throws Exception {

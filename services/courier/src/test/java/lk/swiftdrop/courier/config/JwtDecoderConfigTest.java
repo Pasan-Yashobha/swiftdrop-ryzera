@@ -34,7 +34,14 @@ class JwtDecoderConfigTest {
     }
     @AfterAll static void stopJwksFixture() { if (server != null) server.stop(0); }
     static AppProperties properties(String url, String issuer) {
-        return new AppProperties(null, null, new AppProperties.Security(url, SECRET, List.of(), issuer), null, null);
+        return properties(url, issuer, SECRET);
+    }
+    static AppProperties properties(String url, String issuer, String secret) {
+        return new AppProperties(null, null, new AppProperties.Security(url, secret, List.of(), issuer), null, null);
+    }
+    static MockEnvironment profile(String name) {
+        MockEnvironment env = new MockEnvironment(); env.setActiveProfiles(name);
+        return env;
     }
     static String token(String issuer, boolean hmac, Instant expires) throws Exception {
         JWTClaimsSet claims = new JWTClaimsSet.Builder().subject("c0000001-0000-0000-0000-000000000001")
@@ -47,7 +54,7 @@ class JwtDecoderConfigTest {
     @Test void nonLocalMissingJwksNeverFallsBackToHmac() {
         for (String url : new String[]{null, "", " "}) {
             assertThatThrownBy(() -> new JwtDecoderConfig().jwtDecoder(properties(url, null), new MockEnvironment()))
-                    .isInstanceOf(IllegalStateException.class).hasMessageContaining("jwks-uri");
+                    .isInstanceOf(IllegalStateException.class).hasMessageContaining("IDENTITY_JWKS_URI");
         }
         assertThatThrownBy(() -> new JwtDecoderConfig().jwtDecoder(new AppProperties(null,null,null,null,null), new MockEnvironment()))
                 .isInstanceOf(IllegalStateException.class);
@@ -80,5 +87,42 @@ class JwtDecoderConfigTest {
     @Test void configuredIssuerIsUsed() throws Exception {
         JwtDecoder decoder = new JwtDecoderConfig().jwtDecoder(properties(jwks, "configured-issuer"), new MockEnvironment());
         assertThat(decoder.decode(token("configured-issuer", false, Instant.now().plusSeconds(120)))).isNotNull();
+    }
+    @Test void identityTokensAreAcceptedInTheDefaultDevProfile() throws Exception {
+        // Regression: the dev profile (docker compose default) used to verify HS256 only and rejected every Identity token.
+        JwtDecoder decoder = new JwtDecoderConfig().jwtDecoder(properties(jwks, null), profile("dev"));
+        assertThat(decoder.decode(token("swiftdrop-identity", false, Instant.now().plusSeconds(120))).getSubject())
+                .isEqualTo("c0000001-0000-0000-0000-000000000001");
+        assertThatThrownBy(() -> decoder.decode(token("another-issuer", false, Instant.now().plusSeconds(120))))
+                .isInstanceOf(JwtException.class);
+    }
+    @Test void developmentTokensWorkNextToIdentityTokensInDevWhenASecretIsSet() throws Exception {
+        JwtDecoder decoder = new JwtDecoderConfig().jwtDecoder(properties(jwks, null), profile("dev"));
+        assertThat(decoder.decode(token("swiftdrop-identity", true, Instant.now().plusSeconds(120)))).isNotNull();
+        assertThatThrownBy(() -> decoder.decode(token("swiftdrop-identity", true, Instant.now().minusSeconds(120))))
+                .isInstanceOf(JwtException.class);
+    }
+    @Test void withoutAnExplicitSecretThereAreNoDevelopmentTokensNotEvenInDev() throws Exception {
+        for (String secret : new String[]{null, "", " "}) {
+            JwtDecoder decoder = new JwtDecoderConfig().jwtDecoder(properties(jwks, null, secret), profile("dev"));
+            assertThat(decoder.decode(token("swiftdrop-identity", false, Instant.now().plusSeconds(120)))).isNotNull();
+            assertThatThrownBy(() -> decoder.decode(token("swiftdrop-identity", true, Instant.now().plusSeconds(120))))
+                    .isInstanceOf(JwtException.class);
+        }
+    }
+    @Test void developmentTokensAreRefusedOutsideDevAndTest() throws Exception {
+        JwtDecoder decoder = new JwtDecoderConfig().jwtDecoder(properties(jwks, null), profile("prod"));
+        assertThatThrownBy(() -> decoder.decode(token("swiftdrop-identity", true, Instant.now().plusSeconds(120))))
+                .isInstanceOf(JwtException.class);
+        assertThat(decoder.decode(token("swiftdrop-identity", false, Instant.now().plusSeconds(120)))).isNotNull();
+    }
+    @Test void aTooShortDevelopmentSecretStopsTheStartup() {
+        assertThatThrownBy(() -> new JwtDecoderConfig().jwtDecoder(properties(jwks, null, "too-short"), profile("dev")))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("at least 32 bytes");
+    }
+    @Test void startupFailsWhenNothingCanVerifyTokens() {
+        assertThatThrownBy(() -> new JwtDecoderConfig().jwtDecoder(properties(null, null, null), profile("dev")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("IDENTITY_JWKS_URI").hasMessageContaining("DEV_JWT_HMAC_SECRET");
     }
 }

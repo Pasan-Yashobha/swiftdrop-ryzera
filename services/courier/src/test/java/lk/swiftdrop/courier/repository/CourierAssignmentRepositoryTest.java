@@ -1,6 +1,7 @@
 package lk.swiftdrop.courier.repository;
 
 import java.time.Instant;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -70,5 +71,33 @@ class CourierAssignmentRepositoryTest {
         // Check existsByParcelIdAndStatus
         assertThat(repository.existsByParcelIdAndStatus(parcel1, AssignmentStatus.ASSIGNED)).isTrue();
         assertThat(repository.existsByParcelIdAndStatus(parcel1, AssignmentStatus.DELIVERED)).isFalse();
+    }
+
+    @Test
+    @DisplayName("M-08: earlier assignments are found by status, for this courier only, newest first")
+    void findsEarlierAssignmentsThatAreStillOpenOrFailed() {
+        UUID courierId = UUID.randomUUID();
+        Instant startOfToday = Instant.parse("2026-11-14T18:30:00Z");
+        Instant yesterday = startOfToday.minusSeconds(5 * 3600);
+        Instant lastWeek = startOfToday.minusSeconds(6 * 86400);
+
+        CourierAssignment openYesterday = assignment(courierId, "OPEN", AssignmentStatus.OUT_FOR_DELIVERY, yesterday);
+        CourierAssignment failedLastWeek = assignment(courierId, "FAILED", AssignmentStatus.FAILED, lastWeek);
+        assignment(courierId, "DELIVERED", AssignmentStatus.DELIVERED, yesterday);
+        assignment(courierId, "REASSIGNED", AssignmentStatus.REASSIGNED, yesterday);
+        assignment(UUID.randomUUID(), "OTHER-COURIER", AssignmentStatus.ASSIGNED, yesterday);
+        assignment(courierId, "TODAY", AssignmentStatus.ASSIGNED, startOfToday);
+
+        List<CourierAssignment> carriedOver = repository.findByCourierIdAndAssignedAtLessThanAndStatusInOrderByAssignedAtDesc(
+                courierId, startOfToday, EnumSet.of(AssignmentStatus.ASSIGNED, AssignmentStatus.PICKED_UP,
+                        AssignmentStatus.IN_TRANSIT, AssignmentStatus.OUT_FOR_DELIVERY, AssignmentStatus.FAILED));
+
+        assertThat(carriedOver).extracting(CourierAssignment::getId)
+                .containsExactly(openYesterday.getId(), failedLastWeek.getId());
+    }
+
+    private CourierAssignment assignment(UUID courierId, String trackingNo, AssignmentStatus status, Instant assignedAt) {
+        return repository.save(new CourierAssignment(UUID.randomUUID(), UUID.randomUUID(), courierId, trackingNo,
+                status, assignedAt, null, null));
     }
 }

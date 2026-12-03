@@ -29,8 +29,7 @@ public class CourierProfileController {
 
     @GetMapping
     public ResponseEntity<CourierProfileResponse> getProfile() {
-        UUID courierId = CurrentUser.current().userId();
-        CourierProfileResponse response = profileService.getProfile(courierId);
+        CourierProfileResponse response = profileService.getProfile(CurrentUser.current());
         return ResponseEntity.ok(response);
     }
 
@@ -45,8 +44,7 @@ public class CourierProfileController {
     @PatchMapping("/availability")
     public ResponseEntity<CourierProfileResponse> updateAvailability(
             @Valid @RequestBody UpdateAvailabilityRequest request) {
-        UUID courierId = CurrentUser.current().userId();
-        CourierProfileResponse response = profileService.updateAvailability(courierId, request.available());
+        CourierProfileResponse response = profileService.updateAvailability(CurrentUser.current(), request.available());
         return ResponseEntity.ok(response);
     }
 }

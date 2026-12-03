@@ -9,11 +9,11 @@ Importing that source does not establish a running cross-service deployment.
 
 | Endpoint | Behaviour |
 | --- | --- |
-| `GET /api/v1/courier/deliveries/today` | Authenticated courier's assignment projection, using the Asia/Colombo business day. Historical/reassigned records may be present; this is not an authoritative Parcel status read. |
+| `GET /api/v1/courier/deliveries/today` | Authenticated courier's assignment projection: today's assignments (Asia/Colombo business day, any status) plus assignments of earlier days that are still open (`ASSIGNED`, `PICKED_UP`, `IN_TRANSIT`, `OUT_FOR_DELIVERY`) or `FAILED` and not yet retried. Reassigned records may be present; this is not an authoritative Parcel status read. |
 | `PATCH /api/v1/courier/deliveries/{parcelId}/status` | JSON or multipart; successful Courier response is HTTP 200 with `DeliveryStatusResponse`. Identity comes from `CurrentUser`, never a frontend courier ID. |
-| `GET /api/v1/courier/profile` | Current authenticated profile. |
+| `GET /api/v1/courier/profile` | Current authenticated profile. A courier who has none yet gets one created from the access token (subject and `fullName` claim) on first use; the same applies to the availability PATCH and the GPS report. Admins are never turned into couriers (404). |
 | `PUT /api/v1/courier/profile` | Existing profile create/update API. |
-| `PATCH /api/v1/courier/profile/availability` | `{ "available": true/false }`; updates the local Courier profile only. |
+| `PATCH /api/v1/courier/profile/availability` | `{ "available": true/false }`; updates the profile and writes `courier.availability.changed` to the outbox (data `courierId, available, zoneId?`), which the relay publishes for Dispatch. |
 | `POST /api/v1/courier/location` | One explicit GPS report; see [GPS_REPORTING.md](GPS_REPORTING.md). |
 
 Courier JSON status fields are `status`, `recipientName`, `photoObjectKey`, `otp`,
@@ -139,11 +139,18 @@ M7 now restores its local active-assignment count once and clears the current cl
 time. The assignment ID/history and latest failure context are preserved; M4 retains
 the authoritative attempt/status history. Duplicate updates do not repeatedly increment
 the count, and rejection/timeout leaves the failed projection unchanged. This does not
-reconcile missed events or define Dispatch count ownership. Availability events remain disconnected: M6 defaults missing
-`activeDeliveries` to zero and can overwrite a newer Dispatch count with a delayed M7
-snapshot. Its guard compares event time only with last assignment time; it does not
-establish general availability ordering or event-ID deduplication. Agree that contract
-before publishing `courier.availability.changed`; the M9 catalogue requires an outbox.
+reconcile missed events or define Dispatch count ownership.
+
+## Availability events
+
+`courier.availability.changed` (data `courierId, available, zoneId?`, aggregateId = courier id) is written to the
+`outbox_events` table in the transaction of every availability change, of the creation of a profile and of a
+change of the assigned zone. `OutboxRelay` publishes the events oldest first to `swiftdrop.events`, persistent,
+`application/json`, and marks one as sent only after the broker's publisher confirm (an unroutable or unconfirmed
+event is tried again in the next round, the events behind it wait). Delivery is at least once: consumers ignore an
+event id they have seen. Settings: `COURIER_OUTBOX_RELAY_ENABLED`, `COURIER_OUTBOX_POLL_INTERVAL_MS`,
+`COURIER_OUTBOX_CONFIRM_TIMEOUT_MS`. The event carries no `activeDeliveries`: Dispatch owns that count and must keep
+its own value when the field is absent instead of resetting it to zero.
 
 ## Deployment configuration
 

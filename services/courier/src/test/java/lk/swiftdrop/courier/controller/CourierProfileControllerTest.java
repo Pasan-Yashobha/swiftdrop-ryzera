@@ -15,13 +15,16 @@ import lk.swiftdrop.courier.domain.VehicleType;
 import lk.swiftdrop.courier.dto.CourierProfileResponse;
 import lk.swiftdrop.courier.dto.UpdateAvailabilityRequest;
 import lk.swiftdrop.courier.dto.UpdateProfileRequest;
+import lk.swiftdrop.courier.security.CurrentUser;
 import lk.swiftdrop.courier.security.JwtRoleConverter;
 import lk.swiftdrop.courier.security.RestAccessDeniedHandler;
 import lk.swiftdrop.courier.security.RestAuthenticationEntryPoint;
 import lk.swiftdrop.courier.service.CourierProfileService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
@@ -30,10 +33,13 @@ import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -81,7 +87,7 @@ class CourierProfileControllerTest {
                 "WP BCD-1234", true, 1, 8, ZONE_ID,
                 Instant.parse("2026-11-14T10:00:00Z"), Instant.parse("2026-11-14T10:00:00Z")
         );
-        when(profileService.getProfile(COURIER_ID)).thenReturn(profile);
+        when(profileService.getProfile(any(CurrentUser.class))).thenReturn(profile);
 
         mockMvc.perform(get("/api/v1/courier/profile")
                         .accept(MediaType.APPLICATION_JSON))
@@ -96,14 +102,34 @@ class CourierProfileControllerTest {
                 .andExpect(jsonPath("$.maxActiveDeliveries").value(8))
                 .andExpect(jsonPath("$.assignedZoneId").value(ZONE_ID.toString()));
 
-        verify(profileService).getProfile(COURIER_ID);
+        verify(profileService).getProfile(argThat((CurrentUser user) -> user.userId().equals(COURIER_ID)));
     }
 
     @Test
-    @DisplayName("GET /api/v1/courier/profile - returns 404 when profile not found")
+    @DisplayName("GET /api/v1/courier/profile - hands the id and the fullName claim of the token to the service (profile is created on first use)")
+    void shouldPassTheTokenClaimsToTheService() throws Exception {
+        when(profileService.getProfile(any(CurrentUser.class))).thenReturn(new CourierProfileResponse(
+                COURIER_ID, "Kasun Perera", null, VehicleType.BIKE, null, true, 0, 8, null,
+                Instant.parse("2026-11-14T10:00:00Z"), Instant.parse("2026-11-14T10:00:00Z")));
+
+        mockMvc.perform(get("/api/v1/courier/profile")
+                        .with(jwt().jwt(token -> token.subject(COURIER_ID_STR).claim("fullName", "Kasun Perera"))
+                                .authorities(new SimpleGrantedAuthority("ROLE_COURIER"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fullName").value("Kasun Perera"));
+
+        ArgumentCaptor<CurrentUser> caller = ArgumentCaptor.forClass(CurrentUser.class);
+        verify(profileService).getProfile(caller.capture());
+        assertThat(caller.getValue().userId()).isEqualTo(COURIER_ID);
+        assertThat(caller.getValue().fullName()).isEqualTo("Kasun Perera");
+        assertThat(caller.getValue().isCourier()).isTrue();
+    }
+
+    @Test
+    @DisplayName("GET /api/v1/courier/profile - returns 404 when the service has no profile for the caller")
     @WithMockUser(username = COURIER_ID_STR, roles = "COURIER")
     void shouldReturn404WhenProfileNotFound() throws Exception {
-        when(profileService.getProfile(COURIER_ID))
+        when(profileService.getProfile(any(CurrentUser.class)))
                 .thenThrow(new NotFoundException("Courier profile not found for ID: " + COURIER_ID));
 
         mockMvc.perform(get("/api/v1/courier/profile"))
@@ -178,15 +204,20 @@ class CourierProfileControllerTest {
                 "WP BCD-1234", false, 0, 8, ZONE_ID,
                 Instant.parse("2026-11-14T10:00:00Z"), Instant.parse("2026-11-15T00:00:00Z")
         );
-        when(profileService.updateAvailability(COURIER_ID, false)).thenReturn(updated);
+        when(profileService.updateAvailability(any(CurrentUser.class), eq(false))).thenReturn(updated);
 
         mockMvc.perform(patch("/api/v1/courier/profile/availability")
+                        .with(jwt().jwt(token -> token.subject(COURIER_ID_STR).claim("fullName", "Kasun Perera"))
+                                .authorities(new SimpleGrantedAuthority("ROLE_COURIER")))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.isAvailable").value(false));
 
-        verify(profileService).updateAvailability(COURIER_ID, false);
+        ArgumentCaptor<CurrentUser> caller = ArgumentCaptor.forClass(CurrentUser.class);
+        verify(profileService).updateAvailability(caller.capture(), eq(false));
+        assertThat(caller.getValue().userId()).isEqualTo(COURIER_ID);
+        assertThat(caller.getValue().fullName()).isEqualTo("Kasun Perera");
     }
 
     @Test

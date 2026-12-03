@@ -17,7 +17,7 @@ public class CourierLocationController {
 
     @PostMapping
     public ResponseEntity<Void> report(@Valid @RequestBody LocationReportRequest request) {
-        service.report(CurrentUser.current().userId(), request);
+        service.report(CurrentUser.current(), request);
         return ResponseEntity.noContent().build();
     }
 }

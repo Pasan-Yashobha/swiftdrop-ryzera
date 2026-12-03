@@ -1,6 +1,7 @@
 package lk.swiftdrop.courier.repository;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -12,6 +13,10 @@ public interface CourierAssignmentRepository extends JpaRepository<CourierAssign
 
     List<CourierAssignment> findByCourierIdAndAssignedAtGreaterThanEqualAndAssignedAtLessThanOrderByAssignedAtDesc(
             UUID courierId, Instant startOfDay, Instant startOfNextDay);
+
+    /** Assignments from before {@code before} that are still in one of the given statuses, newest first. */
+    List<CourierAssignment> findByCourierIdAndAssignedAtLessThanAndStatusInOrderByAssignedAtDesc(
+            UUID courierId, Instant before, Collection<AssignmentStatus> statuses);
 
     List<CourierAssignment> findByCourierIdAndAssignedAtGreaterThanEqualOrderByAssignedAtDesc(UUID courierId, Instant startOfDay);
 

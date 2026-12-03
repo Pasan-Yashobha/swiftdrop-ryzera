@@ -100,8 +100,9 @@ Spring override SWIFTDROP_INTEGRATION_ALLOW_MOCK_FALLBACK=false.
   It is a JSON object, persistent, mandatory and publisher-confirmed. tracking.q already
   binds courier.location.#. See GPS_REPORTING.md for throttling and uncertain-confirm limits.
 * Courier migrations V1-V3 create profiles, assignments, proof key records, processed events,
-  an unused outbox table, assignment cursors and a location-report timestamp. The outbox
-  table's existence does not establish an availability publisher; none is enabled.
+  the outbox table, assignment cursors and a location-report timestamp. The outbox table holds
+  courier.availability.changed until the relay has it confirmed by the broker (see README,
+  "Availability events"); the relay needs no extra configuration.
 * Camera capture/geolocation need a secure context (HTTPS or localhost) and user permission.
   File selection is the camera fallback. GPS is one user-triggered position, not continuous tracking.
 

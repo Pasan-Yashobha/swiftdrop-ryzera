@@ -242,6 +242,44 @@ class DeliveryServiceTest {
                 courierId, colomboStartOfDay, colomboStartOfNextDay);
     }
 
+    @Test
+    @DisplayName("M-08: open and FAILED assignments of earlier days are listed with today's, newest first")
+    void getTodaysDeliveries_includesOpenAndFailedAssignmentsOfEarlierDays() {
+        CourierAssignment today = new CourierAssignment(UUID.randomUUID(), UUID.randomUUID(), courierId, "SWD-TODAY",
+                AssignmentStatus.ASSIGNED, fixedNow, null, null);
+        CourierAssignment yesterdayOpen = new CourierAssignment(UUID.randomUUID(), UUID.randomUUID(), courierId,
+                "SWD-OPEN", AssignmentStatus.OUT_FOR_DELIVERY, colomboStartOfDay.minusSeconds(3600), null, null);
+        CourierAssignment lastWeekFailed = new CourierAssignment(UUID.randomUUID(), UUID.randomUUID(), courierId,
+                "SWD-FAILED", AssignmentStatus.FAILED, colomboStartOfDay.minus(java.time.Duration.ofDays(6)),
+                colomboStartOfDay.minus(java.time.Duration.ofDays(6)).plusSeconds(600), "NOT_HOME");
+
+        when(assignmentRepository.findByCourierIdAndAssignedAtGreaterThanEqualAndAssignedAtLessThanOrderByAssignedAtDesc(
+                courierId, colomboStartOfDay, colomboStartOfNextDay))
+                .thenReturn(List.of(today));
+        when(assignmentRepository.findByCourierIdAndAssignedAtLessThanAndStatusInOrderByAssignedAtDesc(
+                eq(courierId), eq(colomboStartOfDay), any()))
+                .thenReturn(List.of(yesterdayOpen, lastWeekFailed));
+
+        List<AssignedDeliveryResponse> result = deliveryService.getTodaysDeliveries(courierId);
+
+        assertThat(result).extracting(AssignedDeliveryResponse::trackingNo)
+                .containsExactly("SWD-TODAY", "SWD-OPEN", "SWD-FAILED");
+    }
+
+    @Test
+    @DisplayName("M-08: from earlier days only assignments that still need the courier are asked for")
+    void getTodaysDeliveries_asksForOpenAndFailedStatusesOnly() {
+        deliveryService.getTodaysDeliveries(courierId);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<java.util.Collection<AssignmentStatus>> statuses = ArgumentCaptor.forClass(java.util.Collection.class);
+        verify(assignmentRepository).findByCourierIdAndAssignedAtLessThanAndStatusInOrderByAssignedAtDesc(
+                eq(courierId), eq(colomboStartOfDay), statuses.capture());
+        assertThat(statuses.getValue()).containsExactlyInAnyOrder(AssignmentStatus.ASSIGNED,
+                AssignmentStatus.PICKED_UP, AssignmentStatus.IN_TRANSIT, AssignmentStatus.OUT_FOR_DELIVERY,
+                AssignmentStatus.FAILED);
+    }
+
     // ─────────────────────────────────────────────────────────────
     // Status Transition & Delivery Proof Tests
     // ─────────────────────────────────────────────────────────────
