@@ -109,10 +109,13 @@ class OutboxPublishingTest {
         assertThat(event.get("producer").asText()).isEqualTo("document-service");
         assertThat(event.get("occurredAt").asText()).endsWith("Z");
         assertThat(event.get("correlationId").asText()).isNotBlank();
-        assertThat(event.get("aggregateId").asText()).isEqualTo(parcel.toString());
+        // the catalogue: aggregateId and data.receiptId are the receipt id, which is what Notification asks the PDF for
+        assertThat(event.get("aggregateId").asText()).isEqualTo(receipt.id().toString());
         JsonNode data = event.get("data");
+        assertThat(data.get("receiptId").asText()).isEqualTo(receipt.id().toString());
         assertThat(data.get("parcelId").asText()).isEqualTo(parcel.toString());
         assertThat(data.get("documentId").asText()).isEqualTo(receipt.id().toString());
+        assertThat(data.get("receiptNo").asText()).isEqualTo(receipt.receiptNo());
         assertThat(data.get("downloadUrl").asText()).isEqualTo("/api/v1/receipts/" + receipt.id() + "/download");
         assertThat(data.get("customerId").asText()).isEqualTo("customer-a");
         assertThat(data.get("trackingNo").asText()).isEqualTo("SD-2641-7788");

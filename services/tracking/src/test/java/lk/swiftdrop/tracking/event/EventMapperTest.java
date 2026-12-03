@@ -50,6 +50,38 @@ class EventMapperTest {
     }
 
     @Test
+    void createdAsTheParcelServicePublishesItGivesRouteAndParcelDetails() {
+        // The data of parcel.created from the Parcel service: cities, parcel details and the fields only other
+        // consumers read (zone ids and fee for Reporting). No coordinates: the places have a city and no point.
+        Events.Builder created = Events.event("parcel.created").at(AT)
+                .aggregateId("c0ffee00-1111-4222-8333-444455556666")
+                .data("parcelId", "c0ffee00-1111-4222-8333-444455556666")
+                .data("trackingNo", "SD260481923")
+                .data("customerId", "5422c836-a463-4164-a417-c15159a7d597")
+                .data("pickupCity", "Colombo")
+                .data("dropoffCity", "Kandy")
+                .data("size", "MEDIUM")
+                .data("weightKg", new BigDecimal("2.50"))
+                .data("serviceType", "EXPRESS")
+                .data("pickupZoneId", "a1a1a1a1-0000-4000-8000-000000000001")
+                .data("dropoffZoneId", "a1a1a1a1-0000-4000-8000-000000000002")
+                .data("fee", "450.00")
+                .data("currency", "LKR");
+
+        TrackingEvent event = map(created).orElseThrow();
+
+        assertThat(event.kind()).isEqualTo(Kind.PARCEL_CREATED);
+        assertThat(event.trackingNo()).isEqualTo("SD260481923");
+        assertThat(event.parcelId()).isEqualTo("c0ffee00-1111-4222-8333-444455556666");
+        assertThat(event.origin().city()).isEqualTo("Colombo");
+        assertThat(event.destination().city()).isEqualTo("Kandy");
+        assertThat(event.parcel().size()).isEqualTo("MEDIUM");
+        assertThat(event.parcel().weightKg()).isEqualByComparingTo(new BigDecimal("2.50"));
+        assertThat(event.parcel().serviceType()).isEqualTo("EXPRESS");
+        assertThat(event.parcel().express()).isTrue();
+    }
+
+    @Test
     void nestedPlaceFieldsAndAlternativeNamesAreUnderstood() {
         Events.Builder created = Events.event("parcel.created").at(AT)
                 .data("trackingNumber", "SD-1000-0001")

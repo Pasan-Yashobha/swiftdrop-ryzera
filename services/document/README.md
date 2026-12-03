@@ -29,7 +29,8 @@ The root local `.env` file should contain `POSTGRES_PORT=5433` so Docker publish
 that port. Database `document_db` and role `document_svc` are created by the team's initialization
 script for fresh Docker volumes. Flyway creates the receipt table on startup.
 
-The service runs on port 8092. Health is available at `http://localhost:8092/actuator/health`.
+The service runs on port 8092. Health is available at `http://localhost:8092/actuator/health` and Prometheus scrapes
+`http://localhost:8092/actuator/prometheus` (both open, meant for the internal network).
 
 For deployment supply `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, and
 `SPRING_DATASOURCE_PASSWORD`, along with `IDENTITY_JWKS_URI` and optionally `JWT_ISSUER`.
@@ -135,7 +136,10 @@ The full contract, with JSON examples, is in [docs/events/document-service-event
   3 times, then goes to the DLQ. The receipt, the "processed" mark and the outgoing event are one transaction.
 - **Publishes** `receipt.generated` and `invoice.generated` through a transactional outbox: the event is written in
   the same transaction as the receipt or invoice, and a relay publishes it with the broker's confirm, retrying with a
-  growing pause during a broker outage, so nothing is lost. Amounts travel as decimal strings.
+  growing pause during a broker outage, so nothing is lost. Amounts travel as decimal strings. For
+  `receipt.generated` the `aggregateId` and `data.receiptId` are the receipt id (the Notification service fetches the PDF
+  with it); `data` also has `parcelId`, `customerId`, `trackingNo`, `totalAmount`, `currency` and, besides, `documentId`
+  (the same id), `receiptNo` and `downloadUrl`.
 - **Internal API** `GET /internal/receipts/{id}/pdf` with the header `X-Internal-Token`: the Notification service
   fetches the PDF to attach it to the receipt email. A user's JWT does not open it.
 

@@ -37,7 +37,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("dev")
-@TestPropertySource(properties = "document.messaging.enabled=false")
+@TestPropertySource(properties = {"document.messaging.enabled=false", "management.prometheus.metrics.export.enabled=true"})
 @Testcontainers
 class ReceiptIntegrationTest {
     @Container
@@ -68,6 +68,16 @@ class ReceiptIntegrationTest {
 
     private RequestPostProcessor user(String id, String role) {
         return jwt().jwt(token -> token.subject(id)).authorities(new SimpleGrantedAuthority("ROLE_" + role));
+    }
+
+    @Test
+    void healthAndPrometheusMetricsAreOpenAndNothingElseOfTheActuatorIs() throws Exception {
+        mvc.perform(get("/actuator/health")).andExpect(status().isOk());
+        mvc.perform(get("/actuator/prometheus"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("jvm_memory_used_bytes")));
+        mvc.perform(get("/actuator/env")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/actuator/metrics")).andExpect(status().isUnauthorized());
     }
 
     @Test

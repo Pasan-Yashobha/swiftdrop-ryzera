@@ -59,7 +59,7 @@ public class ReceiptService {
                     "A receipt already exists for this parcel with different delivery data");
         }
         if (stored.created()) {
-            outbox.enqueue(DocumentEvents.RECEIPT_GENERATED, snapshot.parcelId().toString(), correlationId,
+            outbox.enqueue(DocumentEvents.RECEIPT_GENERATED, stored.metadata().id().toString(), correlationId,
                     DocumentEvents.receiptGenerated(stored.metadata(), snapshot.customerId()));
         }
         return stored.metadata();

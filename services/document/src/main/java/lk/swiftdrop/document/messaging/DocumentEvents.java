@@ -15,9 +15,14 @@ public final class DocumentEvents {
 
     private DocumentEvents() { }
 
-    /** Catalogue fields (parcelId, documentId, downloadUrl) plus what the notification needs. */
+    /**
+     * The catalogue's fields ({@code receiptId, parcelId, customerId, trackingNo, totalAmount, currency}; the event's
+     * {@code aggregateId} is the receipt id too) plus {@code documentId} (the same id as {@code receiptId}),
+     * {@code receiptNo} and {@code downloadUrl}. The Notification service fetches the PDF with {@code receiptId}.
+     */
     public static Map<String, Object> receiptGenerated(ReceiptMetadata receipt, String customerId) {
         Map<String, Object> data = new LinkedHashMap<>();
+        data.put("receiptId", receipt.id().toString());
         data.put("parcelId", receipt.parcelId().toString());
         data.put("documentId", receipt.id().toString());
         data.put("receiptNo", receipt.receiptNo());

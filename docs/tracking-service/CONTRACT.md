@@ -130,6 +130,10 @@ Status after merging `dev` (gateway, event catalogue and RabbitMQ definitions ar
   (city level only, never a street address) and `size, weightKg, serviceType`. Add a per-parcel `sequence` (1, 2, 3...)
   to every parcel event. Send `failureReason` as one of the codes above. Optional: `hub` in `parcel.status.*`. Without
   the towns there is no route or map on the page; without the rest the details card stays empty.
+  *Done by M4 (Parcel):* `parcel.created` now carries `pickupCity`, `dropoffCity`, `size`, `weightKg` and `serviceType`
+  (plus ids, zone ids and the fee that other consumers read; they are ignored here), so the route text and the details
+  card are filled. *Still open:* Parcel stores no coordinates, so `pickupLat/Lng` and `dropoffLat/Lng` are not sent, and
+  it sends no `sequence`; a map or a distance based ETA needs this service to resolve the city names itself.
 * **M7 (courier)**: publish `courier.location.updated` with `courierId, lat, lng, recordedAt` about every 30 s while a
   courier is on a delivery. Without it there is no courier on the map and the ETA uses the schedule.
 * **M9 (events)**: add the fields above and `courier.location.updated` to `docs/events/catalogue.md` (city-level data,

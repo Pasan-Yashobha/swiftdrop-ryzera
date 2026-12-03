@@ -53,7 +53,7 @@ public class SecurityConfig {
                     if (environment.acceptsProfiles(Profiles.of("dev"))) {
                         auth.requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/dev/receipts").hasRole("ADMIN");
                     }
-                    auth.requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                    auth.requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/prometheus").permitAll()
                             .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/receipts/**")
                             .hasAnyRole("CUSTOMER", "ADMIN")
                             .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/invoices/generate")

@@ -188,12 +188,13 @@ class ReceiptEventsBrokerTest {
         assertThat(out.get("version").asInt()).isEqualTo(1);
         assertThat(out.get("producer").asText()).isEqualTo("document-service");
         assertThat(out.get("correlationId").asText()).isEqualTo("corr-123");
-        assertThat(out.get("aggregateId").asText()).isEqualTo(parcel.toString());
+        String receiptId = jdbc.sql("SELECT id FROM receipt").query(UUID.class).single().toString();
+        assertThat(out.get("aggregateId").asText()).isEqualTo(receiptId);
+        assertThat(out.at("/data/receiptId").asText()).isEqualTo(receiptId);
         assertThat(out.at("/data/parcelId").asText()).isEqualTo(parcel.toString());
         assertThat(out.at("/data/customerId").asText()).isEqualTo("customer-a");
         assertThat(out.at("/data/totalAmount").asText()).isEqualTo("618.75");
-        assertThat(out.at("/data/documentId").asText()).isEqualTo(
-                jdbc.sql("SELECT id FROM receipt").query(UUID.class).single().toString());
+        assertThat(out.at("/data/documentId").asText()).isEqualTo(receiptId);
         await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
                 assertThat(count("SELECT count(*) FROM outbox_event WHERE published_at IS NOT NULL")).isEqualTo(1));
         assertThat(count("SELECT count(*) FROM processed_event")).isEqualTo(1);
