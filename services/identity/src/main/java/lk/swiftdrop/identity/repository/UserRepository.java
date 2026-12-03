@@ -28,8 +28,10 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 
     long countByRoleAndDeletedAtIsNull(Role role);
 
+    // The CAST gives a null :query a text type. Without it PostgreSQL binds the null as bytea and fails with
+    // "function lower(bytea) does not exist" whenever no search text is given.
     @Query("SELECT u FROM User u WHERE u.deletedAt IS NULL AND " +
            "(:role IS NULL OR u.role = :role) AND " +
-           "(:query IS NULL OR LOWER(u.fullName) LIKE LOWER(CONCAT('%', :query, '%')) OR LOWER(u.email) LIKE LOWER(CONCAT('%', :query, '%')))")
+           "(CAST(:query AS string) IS NULL OR LOWER(u.fullName) LIKE LOWER(CONCAT('%', CAST(:query AS string), '%')) OR LOWER(u.email) LIKE LOWER(CONCAT('%', CAST(:query AS string), '%')))")
     Page<User> searchUsers(@Param("role") Role role, @Param("query") String query, Pageable pageable);
 }

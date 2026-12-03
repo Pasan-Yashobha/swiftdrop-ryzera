@@ -12,6 +12,11 @@ spring:
     locations: classpath:db/migration
 
 swiftdrop:
+  scheduling:
+    enabled: false
+  outbox:
+    # no broker in the tests: events stay in the outbox table, where the tests read them
+    enabled: false
   security:
     internal-token: test-internal-token
     bcrypt-cost: 4

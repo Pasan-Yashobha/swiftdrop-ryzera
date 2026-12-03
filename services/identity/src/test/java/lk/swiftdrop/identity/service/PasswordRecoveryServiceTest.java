@@ -14,6 +14,7 @@ import lk.swiftdrop.identity.domain.User;
 import lk.swiftdrop.identity.dto.ForgotPasswordRequest;
 import lk.swiftdrop.identity.dto.MessageResponse;
 import lk.swiftdrop.identity.dto.ResetPasswordRequest;
+import lk.swiftdrop.identity.event.IdentityEvents;
 import lk.swiftdrop.identity.repository.PasswordResetTokenRepository;
 import lk.swiftdrop.identity.repository.RefreshTokenRepository;
 import lk.swiftdrop.identity.repository.UserRepository;
@@ -54,6 +55,9 @@ class PasswordRecoveryServiceTest {
     @Mock
     private EmailService emailService;
 
+    @Mock
+    private IdentityEvents events;
+
     private final Instant now = Instant.parse("2026-11-09T12:00:00Z");
     private final Clock clock = Clock.fixed(now, ZoneOffset.UTC);
 
@@ -78,6 +82,7 @@ class PasswordRecoveryServiceTest {
                 passwordService,
                 emailService,
                 properties,
+                events,
                 clock
         );
     }
@@ -146,6 +151,7 @@ class PasswordRecoveryServiceTest {
         verify(tokenRepository).save(token);
         verify(userRepository).save(user);
         verify(refreshTokenRepository).revokeAllForUser(userId, now);
+        verify(events).passwordReset(userId);
     }
 
     @Test
@@ -167,6 +173,7 @@ class PasswordRecoveryServiceTest {
 
         verify(userRepository, never()).save(any());
         verify(refreshTokenRepository, never()).revokeAllForUser(any(), any());
+        verify(events, never()).passwordReset(any());
     }
 
     @Test

@@ -12,6 +12,11 @@ public enum Role {
         return AUTHORITY_PREFIX + name();
     }
 
+    /** Roles a person may pick for themselves when they sign up (password or Google). The others are given by an admin. */
+    public boolean isSelfRegisterable() {
+        return this == CUSTOMER || this == MERCHANT || this == COURIER;
+    }
+
     public static Optional<Role> parse(String value) {
         if (value == null) {
             return Optional.empty();

@@ -65,7 +65,7 @@ public class OAuthController {
         response.addHeader(HttpHeaders.SET_COOKIE, stateCookie.toString());
 
         if (role != null && !role.isBlank()) {
-            Role.parse(role).filter(this::isSelfRegisterable).ifPresent(validRole -> {
+            Role.parse(role).filter(Role::isSelfRegisterable).ifPresent(validRole -> {
                 ResponseCookie roleCookie = ResponseCookie.from(OAUTH_ROLE_COOKIE, validRole.name())
                         .httpOnly(true)
                         .secure(false)
@@ -104,7 +104,7 @@ public class OAuthController {
         clearCookie(response, OAUTH_STATE_COOKIE);
         String cookieRole = getCookieValue(request, OAUTH_ROLE_COOKIE);
         clearCookie(response, OAUTH_ROLE_COOKIE);
-        Role requestedRole = cookieRole != null ? Role.parse(cookieRole).filter(this::isSelfRegisterable).orElse(null) : null;
+        Role requestedRole = cookieRole != null ? Role.parse(cookieRole).filter(Role::isSelfRegisterable).orElse(null) : null;
 
         // 1. User denied consent
         if (error != null && !error.isBlank()) {
@@ -164,10 +164,6 @@ public class OAuthController {
             return "/welcome";
         }
         return "/dashboard";
-    }
-
-    private boolean isSelfRegisterable(Role role) {
-        return role == Role.CUSTOMER || role == Role.MERCHANT || role == Role.COURIER;
     }
 
     private ResponseEntity<Void> redirectTo(String url) {

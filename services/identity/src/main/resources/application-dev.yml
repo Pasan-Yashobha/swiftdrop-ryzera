@@ -4,6 +4,16 @@ spring:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5433/identity_db}
     username: ${SPRING_DATASOURCE_USERNAME:identity_svc}
     password: ${SPRING_DATASOURCE_PASSWORD:dev_service_pw}
+  flyway:
+    # Also creates the demo accounts (admin@swiftdrop.com, merchant@, courier@, customer@, password in the README).
+    # Never use these outside development. out-of-order lets a database first started without this profile get them too.
+    locations: classpath:db/migration,classpath:db/dev-seed
+    out-of-order: true
+  rabbitmq:
+    host: ${SPRING_RABBITMQ_HOST:localhost}
+    port: ${SPRING_RABBITMQ_PORT:5672}
+    username: ${SPRING_RABBITMQ_USERNAME:swiftdrop}
+    password: ${SPRING_RABBITMQ_PASSWORD:dev_rabbit_pw}
 
 management:
   endpoint:

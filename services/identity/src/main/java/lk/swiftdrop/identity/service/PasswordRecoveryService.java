@@ -12,6 +12,7 @@ import lk.swiftdrop.identity.domain.User;
 import lk.swiftdrop.identity.dto.ForgotPasswordRequest;
 import lk.swiftdrop.identity.dto.MessageResponse;
 import lk.swiftdrop.identity.dto.ResetPasswordRequest;
+import lk.swiftdrop.identity.event.IdentityEvents;
 import lk.swiftdrop.identity.repository.PasswordResetTokenRepository;
 import lk.swiftdrop.identity.repository.RefreshTokenRepository;
 import lk.swiftdrop.identity.repository.UserRepository;
@@ -36,6 +37,7 @@ public class PasswordRecoveryService {
     private final PasswordService passwordService;
     private final EmailService emailService;
     private final AppProperties properties;
+    private final IdentityEvents events;
     private final Clock clock;
 
     public PasswordRecoveryService(UserRepository userRepository,
@@ -44,6 +46,7 @@ public class PasswordRecoveryService {
                                    PasswordService passwordService,
                                    EmailService emailService,
                                    AppProperties properties,
+                                   IdentityEvents events,
                                    Clock clock) {
         this.userRepository = userRepository;
         this.tokenRepository = tokenRepository;
@@ -51,6 +54,7 @@ public class PasswordRecoveryService {
         this.passwordService = passwordService;
         this.emailService = emailService;
         this.properties = properties;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -116,6 +120,7 @@ public class PasswordRecoveryService {
 
         // Security requirement: Revoke all active sessions upon password reset
         refreshTokenRepository.revokeAllForUser(user.getId(), now);
+        events.passwordReset(user.getId());
         log.info("Successfully reset password and revoked all active sessions for user id: {}", user.getId());
 
         return new MessageResponse("Your password has been successfully reset. Please log in with your new credentials.");

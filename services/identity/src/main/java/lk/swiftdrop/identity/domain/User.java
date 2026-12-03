@@ -16,6 +16,11 @@ import java.util.UUID;
 @Table(name = "users")
 public class User {
 
+    /** The email of a deleted user is {@code deleted-<id>@deleted.invalid} (same form as migration V5). */
+    private static final String DELETED_EMAIL_PREFIX = "deleted-";
+    private static final String DELETED_EMAIL_SUFFIX = "@deleted.invalid";
+    private static final String DELETED_FULL_NAME = "Deleted user";
+
     @Id
     private UUID id;
 
@@ -178,9 +183,20 @@ public class User {
         this.updatedAt = now;
     }
 
+    /**
+     * Marks the account as deleted. The email address and Google id are unique across all rows, so they are released
+     * (the email becomes a placeholder that can never be a real address) and the rest of the personal data is dropped:
+     * the person can then register, reset a password or sign in with Google again.
+     */
     public void softDelete(Instant now) {
         this.deletedAt = now;
         this.updatedAt = now;
+        this.email = DELETED_EMAIL_PREFIX + id + DELETED_EMAIL_SUFFIX;
+        this.googleId = null;
+        this.passwordHash = null;
+        this.phone = null;
+        this.avatarUrl = null;
+        this.fullName = DELETED_FULL_NAME;
     }
 
     public boolean isDeleted() {

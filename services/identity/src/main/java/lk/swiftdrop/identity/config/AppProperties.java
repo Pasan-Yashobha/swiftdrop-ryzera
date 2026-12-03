@@ -25,7 +25,7 @@ public record AppProperties(
             @DefaultValue("7") @Min(1) @Max(90) int refreshTokenTtlDays,
             @DefaultValue("30") @Min(1) @Max(365) int refreshTokenFamilyMaxDays,
             @NotBlank(message = "INTERNAL_API_TOKEN (swiftdrop.security.internal-token) must be set") String internalToken,
-            @DefaultValue("http://localhost:4200,http://localhost:4201") List<String> corsAllowedOrigins,
+            @DefaultValue("http://localhost:4200,http://localhost:4201,http://localhost:4202") List<String> corsAllowedOrigins,
             @DefaultValue("5") @Min(1) int maxFailedAttempts,
             @DefaultValue("15") @Min(1) int lockoutDurationMinutes,
             @DefaultValue("12") @Min(4) @Max(31) int bcryptCost) {

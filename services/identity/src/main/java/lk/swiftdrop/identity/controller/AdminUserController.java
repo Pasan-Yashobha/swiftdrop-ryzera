@@ -58,7 +58,8 @@ public class AdminUserController {
 
     @PutMapping("/{id}/unlock")
     public ResponseEntity<Void> unlock(@PathVariable UUID id) {
-        adminService.unlockUser(id);
+        UUID currentAdminId = currentUser.getUserId();
+        adminService.unlockUser(id, currentAdminId);
         return ResponseEntity.ok().build();
     }
 

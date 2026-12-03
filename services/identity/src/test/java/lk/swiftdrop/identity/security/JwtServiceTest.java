@@ -47,6 +47,15 @@ class JwtServiceTest {
     }
 
     @Test
+    void tokenHeaderCarriesTheKeyIdOfThePublishedKey() throws Exception {
+        User user = User.register("Kasun Silva", "kasun@example.com", null, "hash", Role.CUSTOMER, Instant.now());
+
+        String token = jwtService.generateAccessToken(user, UUID.randomUUID());
+
+        assertThat(SignedJWT.parse(token).getHeader().getKeyID()).isEqualTo(keyProvider.getKeyId());
+    }
+
+    @Test
     void rejectsTamperedToken() {
         User user = User.register("Nimal Perera", "nimal@example.com", null, "hash", Role.CUSTOMER, Instant.now());
         String token = jwtService.generateAccessToken(user, UUID.randomUUID());

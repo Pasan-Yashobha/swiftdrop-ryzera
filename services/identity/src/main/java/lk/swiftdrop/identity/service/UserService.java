@@ -11,6 +11,7 @@ import lk.swiftdrop.identity.domain.User;
 import lk.swiftdrop.identity.dto.ChangePasswordRequest;
 import lk.swiftdrop.identity.dto.UpdateProfileRequest;
 import lk.swiftdrop.identity.dto.UserResponse;
+import lk.swiftdrop.identity.event.IdentityEvents;
 import lk.swiftdrop.identity.repository.RefreshTokenRepository;
 import lk.swiftdrop.identity.repository.UserRepository;
 import lk.swiftdrop.identity.security.PasswordService;
@@ -24,15 +25,18 @@ public class UserService {
     private final UserRepository userRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final PasswordService passwordService;
+    private final IdentityEvents events;
     private final Clock clock;
 
     public UserService(UserRepository userRepository,
                        RefreshTokenRepository refreshTokenRepository,
                        PasswordService passwordService,
+                       IdentityEvents events,
                        Clock clock) {
         this.userRepository = userRepository;
         this.refreshTokenRepository = refreshTokenRepository;
         this.passwordService = passwordService;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -73,6 +77,7 @@ public class UserService {
         } else {
             refreshTokenRepository.revokeAllForUser(userId, now);
         }
+        events.passwordChanged(userId);
     }
 
     private User findActiveUser(UUID userId) {

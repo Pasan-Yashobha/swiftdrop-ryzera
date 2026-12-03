@@ -3,8 +3,10 @@ package lk.swiftdrop.identity.service;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import lk.swiftdrop.identity.common.ApiError;
 import lk.swiftdrop.identity.common.BadRequestException;
 import lk.swiftdrop.identity.common.ConflictException;
 import lk.swiftdrop.identity.common.ErrorCode;
@@ -21,6 +23,7 @@ import lk.swiftdrop.identity.dto.GoogleUserInfo;
 import lk.swiftdrop.identity.dto.LoginRequest;
 import lk.swiftdrop.identity.dto.SignupRequest;
 import lk.swiftdrop.identity.dto.UserResponse;
+import lk.swiftdrop.identity.event.IdentityEvents;
 import lk.swiftdrop.identity.repository.LoginAttemptRepository;
 import lk.swiftdrop.identity.repository.RefreshTokenRepository;
 import lk.swiftdrop.identity.repository.UserRepository;
@@ -45,6 +48,7 @@ public class AuthService {
     private final PasswordService passwordService;
     private final JwtService jwtService;
     private final AppProperties properties;
+    private final IdentityEvents events;
     private final Clock clock;
 
     public AuthService(UserRepository userRepository,
@@ -53,6 +57,7 @@ public class AuthService {
                        PasswordService passwordService,
                        JwtService jwtService,
                        AppProperties properties,
+                       IdentityEvents events,
                        Clock clock) {
         this.userRepository = userRepository;
         this.refreshTokenRepository = refreshTokenRepository;
@@ -60,27 +65,22 @@ public class AuthService {
         this.passwordService = passwordService;
         this.jwtService = jwtService;
         this.properties = properties;
+        this.events = events;
         this.clock = clock;
     }
 
     public AuthSessionResponse signup(SignupRequest request) {
+        Role role = requestedSignupRole(request.role());
         String email = request.email().trim().toLowerCase();
         if (userRepository.existsByEmailAndDeletedAtIsNull(email)) {
             throw new ConflictException(ErrorCode.EMAIL_TAKEN, "An account with this email already exists");
         }
 
         Instant now = clock.instant();
-        Role role = Role.CUSTOMER;
-        if (request.role() != null) {
-            Optional<Role> parsed = Role.parse(request.role());
-            if (parsed.isPresent()) {
-                role = parsed.get();
-            }
-        }
-
         String passwordHash = passwordService.hash(request.password());
         User user = User.register(request.fullName(), email, request.phone(), passwordHash, role, now);
         user = userRepository.save(user);
+        events.userRegistered(user, IdentityEvents.METHOD_PASSWORD);
         log.info("Registered new user {} with role {}", user.getId(), user.getRole());
 
         return createSession(user, now);
@@ -119,6 +119,7 @@ public class AuthService {
             recordLoginAttempt(email, clientIp, false, now);
 
             if (justLocked) {
+                events.userLocked(user);
                 long remainingSeconds = user.remainingLockout(now).toSeconds();
                 throw new TooManyRequestsException("Account has been locked for 15 minutes due to multiple failed login attempts", remainingSeconds);
             }
@@ -174,11 +175,12 @@ public class AuthService {
                 String name = (googleUser.name() != null && !googleUser.name().isBlank())
                         ? googleUser.name()
                         : email.split("@")[0];
-                Role assignedRole = (requestedRole != null && isSelfRegisterable(requestedRole))
+                Role assignedRole = (requestedRole != null && requestedRole.isSelfRegisterable())
                         ? requestedRole
                         : Role.CUSTOMER;
                 user = User.registerGoogle(name, email, googleUser.googleId(), googleUser.picture(), assignedRole, now);
                 user = userRepository.saveAndFlush(user);
+                events.userRegistered(user, IdentityEvents.METHOD_GOOGLE);
                 log.info("Registered new user {} via Google OAuth with role {}", user.getId(), user.getRole());
             }
         }
@@ -189,8 +191,15 @@ public class AuthService {
         return createSession(user, now);
     }
 
-    private boolean isSelfRegisterable(Role role) {
-        return role == Role.CUSTOMER || role == Role.MERCHANT || role == Role.COURIER;
+    /** CUSTOMER unless the request names a role people may pick for themselves; any other value is rejected. */
+    private static Role requestedSignupRole(String requested) {
+        if (requested == null || requested.isBlank()) {
+            return Role.CUSTOMER;
+        }
+        return Role.parse(requested)
+                .filter(Role::isSelfRegisterable)
+                .orElseThrow(() -> new BadRequestException("Validation failed", List.of(new ApiError.Detail("role",
+                        "This role cannot be chosen at sign-up. Use CUSTOMER, MERCHANT or COURIER"))));
     }
 
     public AuthSessionResponse refresh(String rawRefreshToken) {

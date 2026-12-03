@@ -11,6 +11,7 @@ import lk.swiftdrop.identity.domain.Role;
 import lk.swiftdrop.identity.domain.User;
 import lk.swiftdrop.identity.dto.PageResponse;
 import lk.swiftdrop.identity.dto.UserResponse;
+import lk.swiftdrop.identity.event.IdentityEvents;
 import lk.swiftdrop.identity.repository.RefreshTokenRepository;
 import lk.swiftdrop.identity.repository.UserRepository;
 import org.springframework.data.domain.Page;
@@ -24,13 +25,16 @@ public class AdminService {
 
     private final UserRepository userRepository;
     private final RefreshTokenRepository refreshTokenRepository;
+    private final IdentityEvents events;
     private final Clock clock;
 
     public AdminService(UserRepository userRepository,
                         RefreshTokenRepository refreshTokenRepository,
+                        IdentityEvents events,
                         Clock clock) {
         this.userRepository = userRepository;
         this.refreshTokenRepository = refreshTokenRepository;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -66,20 +70,25 @@ public class AdminService {
             }
         }
 
+        Role previousRole = user.getRole();
         user.changeRole(newRole, now);
         user = userRepository.saveAndFlush(user);
 
         // Role change revokes user's active sessions so new tokens reflect the new role
         refreshTokenRepository.revokeAllForUser(targetUserId, now);
+        if (previousRole != newRole) {
+            events.userRoleChanged(targetUserId, previousRole, newRole, currentAdminId);
+        }
         return UserResponse.from(user);
     }
 
-    public void unlockUser(UUID targetUserId) {
+    public void unlockUser(UUID targetUserId, UUID currentAdminId) {
         User user = userRepository.findById(targetUserId)
                 .filter(u -> !u.isDeleted())
                 .orElseThrow(() -> new NotFoundException(ErrorCode.NOT_FOUND, "User not found"));
         user.unlock(clock.instant());
         userRepository.save(user);
+        events.userUnlocked(targetUserId, currentAdminId);
     }
 
     public void deleteUser(UUID targetUserId, UUID currentAdminId) {
@@ -102,5 +111,6 @@ public class AdminService {
         user.softDelete(now);
         userRepository.save(user);
         refreshTokenRepository.revokeAllForUser(targetUserId, now);
+        events.userDeleted(targetUserId, currentAdminId);
     }
 }

@@ -107,6 +107,47 @@ class UserEntityTest {
     }
 
     @Test
+    void deletingAUserFreesTheEmailAndGoogleIdAndDropsThePersonalData() {
+        Instant now = Instant.now();
+        User user = User.registerGoogle("Google User", "google@example.com", "google-sub-1",
+                "https://img.com/a.png", Role.CUSTOMER, now);
+        user.updateProfile(null, "+94771234567", null, now);
+        user.updatePassword("hash", now);
+
+        user.softDelete(now);
+
+        assertThat(user.isDeleted()).isTrue();
+        assertThat(user.getDeletedAt()).isEqualTo(now);
+        assertThat(user.getEmail()).isEqualTo("deleted-" + user.getId() + "@deleted.invalid");
+        assertThat(user.getGoogleId()).isNull();
+        assertThat(user.getPasswordHash()).isNull();
+        assertThat(user.getPhone()).isNull();
+        assertThat(user.getAvatarUrl()).isNull();
+        assertThat(user.getFullName()).isEqualTo("Deleted user");
+    }
+
+    @Test
+    void placeholderEmailsOfTwoDeletedUsersNeverCollide() {
+        Instant now = Instant.now();
+        User first = User.register("Same Person", "same@example.com", null, "hash", Role.CUSTOMER, now);
+        User second = User.register("Same Person", "same@example.com", null, "hash", Role.CUSTOMER, now);
+
+        first.softDelete(now);
+        second.softDelete(now);
+
+        assertThat(first.getEmail()).isNotEqualTo(second.getEmail());
+    }
+
+    @Test
+    void onlyCustomerMerchantAndCourierMayBeChosenAtSignUp() {
+        assertThat(Role.CUSTOMER.isSelfRegisterable()).isTrue();
+        assertThat(Role.MERCHANT.isSelfRegisterable()).isTrue();
+        assertThat(Role.COURIER.isSelfRegisterable()).isTrue();
+        assertThat(Role.ADMIN.isSelfRegisterable()).isFalse();
+        assertThat(Role.DISPATCHER.isSelfRegisterable()).isFalse();
+    }
+
+    @Test
     void testLoginAttemptAndRefreshTokenEntities() {
         Instant now = Instant.now();
         UUID userId = UUID.randomUUID();
