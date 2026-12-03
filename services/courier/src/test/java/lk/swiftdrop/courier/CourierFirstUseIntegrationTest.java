@@ -226,6 +226,35 @@ class CourierFirstUseIntegrationTest {
     }
 
     @Test
+    void manyFirstRequestsAtOnceStillCreateOneProfileAndOneEventPerCourier() throws Exception {
+        // The two-request test above depends on timing and passed by luck for a while; this one gives the race many chances.
+        ExecutorService pool = Executors.newFixedThreadPool(8);
+        try {
+            for (int round = 0; round < 12; round++) {
+                UUID courierId = UUID.randomUUID();
+                CountDownLatch start = new CountDownLatch(1);
+                List<Future<Integer>> responses = new java.util.ArrayList<>();
+                for (int i = 0; i < 8; i++) {
+                    responses.add(pool.submit(() -> {
+                        start.await();
+                        return mockMvc.perform(get("/api/v1/courier/profile").with(token(courierId, "COURIER", "Racer")))
+                                .andReturn().getResponse().getStatus();
+                    }));
+                }
+                start.countDown();
+                for (Future<Integer> response : responses) {
+                    assertThat(response.get(60, TimeUnit.SECONDS)).as("round %d", round).isEqualTo(200);
+                }
+                assertThat(profiles.findAll().stream().filter(p -> p.getCourierId().equals(courierId)))
+                        .as("profiles in round %d", round).hasSize(1);
+                assertThat(availabilityEvents(courierId)).as("events in round %d", round).hasSize(1);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
     void eventsCanOnlyBeWrittenInsideATransaction() {
         CourierProfile profile = CourierProfile.createNew(UUID.randomUUID(), "x", null, null, null, 8, null,
                 java.time.Instant.now());

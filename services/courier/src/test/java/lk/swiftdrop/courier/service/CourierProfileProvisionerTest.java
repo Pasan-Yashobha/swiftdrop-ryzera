@@ -62,6 +62,8 @@ class CourierProfileProvisionerTest {
         assertThat(profile.getMaxActiveDeliveries()).isEqualTo(6);
         assertThat(profile.getVehicleType()).isEqualTo(VehicleType.BIKE);
         assertThat(profile.getCreatedAt()).isEqualTo(now);
+        // an INSERT, never a merge: a profile that a concurrent request committed first must make the save fail
+        assertThat(profile.isNew()).isTrue();
         verify(outbox).availabilityChanged(profile);
     }
 

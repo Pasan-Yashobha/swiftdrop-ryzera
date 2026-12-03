@@ -12,6 +12,7 @@ import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.test.context.ActiveProfiles;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @DataJpaTest
 @ActiveProfiles("test")
@@ -61,6 +62,40 @@ class CourierProfileRepositoryTest {
         locked.recordLocationReport(now);
         entityManager.flush(); entityManager.clear();
         assertThat(repository.findForLocationUpdate(id).orElseThrow().getLastLocationReportAt()).isEqualTo(now);
+    }
+
+    @Test
+    @DisplayName("a profile saved as new fails when the row exists, while a plain save silently updates it")
+    void savingAsNewDoesNotOverwriteAProfileThatAConcurrentRequestCreatedFirst() {
+        UUID id = UUID.randomUUID();
+        Instant now = Instant.parse("2026-11-18T00:00:00Z");
+        repository.saveAndFlush(CourierProfile.createNew(id, "First", null, null, null, 8, null, now));
+        entityManager.clear(); // the row is stored; this persistence context knows nothing about it, like a second request
+
+        // the merge of a plain save finds the row and updates it: both requests would think they created the profile
+        repository.saveAndFlush(CourierProfile.createNew(id, "Merged", null, null, null, 8, null, now));
+        entityManager.clear();
+        assertThat(repository.findByCourierId(id).orElseThrow().getFullName()).isEqualTo("Merged");
+
+        // saved as new it is an INSERT, so the loser of the race gets an exception and writes no event
+        assertThatThrownBy(() -> repository.saveAndFlush(
+                CourierProfile.createNew(id, "Loser", null, null, null, 8, null, now).asNewProfile()))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @DisplayName("a stored or loaded profile is no longer saved as new")
+    void aStoredProfileIsNotNewAnyMore() {
+        UUID id = UUID.randomUUID();
+        Instant now = Instant.parse("2026-11-18T00:00:00Z");
+        CourierProfile profile = CourierProfile.createNew(id, "Test", null, null, null, 8, null, now).asNewProfile();
+        assertThat(profile.isNew()).isTrue();
+
+        repository.saveAndFlush(profile);
+        assertThat(profile.isNew()).isFalse();
+        entityManager.clear();
+        assertThat(repository.findByCourierId(id).orElseThrow().isNew()).isFalse();
+        assertThat(repository.findByCourierId(id).orElseThrow().getId()).isEqualTo(id);
     }
 
 }

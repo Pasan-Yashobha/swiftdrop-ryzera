@@ -81,7 +81,7 @@ public class CourierProfileProvisioner {
         }
         int defaultMaxActive = properties.courier() != null ? properties.courier().defaultMaxActive() : 8;
         CourierProfile profile = profiles.saveAndFlush(CourierProfile.createNew(
-                courierId, name(fullName), null, null, null, defaultMaxActive, null, clock.instant()));
+                courierId, name(fullName), null, null, null, defaultMaxActive, null, clock.instant()).asNewProfile());
         outbox.availabilityChanged(profile);
         log.info("Created the courier profile of {} on first use", courierId);
         return true;

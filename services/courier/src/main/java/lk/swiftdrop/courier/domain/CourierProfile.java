@@ -5,14 +5,26 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
+import jakarta.persistence.PostLoad;
+import jakarta.persistence.PostPersist;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
+import org.springframework.data.domain.Persistable;
 
 @Entity
 @Table(name = "courier_profiles")
-public class CourierProfile {
+public class CourierProfile implements Persistable<UUID> {
+
+    /**
+     * Set by {@link #asNewProfile()}: the next {@code save} must INSERT. The id is assigned (the courier's user id), so
+     * Spring Data would otherwise MERGE, and a merge that finds a row committed by a concurrent request only updates it
+     * instead of failing, which lets two requests both believe they created the profile.
+     */
+    @Transient
+    private boolean insertOnly;
 
     @Column(name = "last_location_report_at")
     private Instant lastLocationReportAt;
@@ -56,6 +68,28 @@ public class CourierProfile {
     private Instant updatedAt;
 
     protected CourierProfile() {
+    }
+
+    @Override
+    public UUID getId() {
+        return courierId;
+    }
+
+    @Override
+    public boolean isNew() {
+        return insertOnly;
+    }
+
+    /** The next save of this profile is an INSERT: a row that exists already makes it fail instead of being updated. */
+    public CourierProfile asNewProfile() {
+        this.insertOnly = true;
+        return this;
+    }
+
+    @PostPersist
+    @PostLoad
+    void stored() {
+        this.insertOnly = false;
     }
 
     public CourierProfile(UUID courierId, String fullName, String phone, VehicleType vehicleType,
