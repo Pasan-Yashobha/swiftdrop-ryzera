@@ -19,6 +19,19 @@ export class AuthApiService {
   }
 
   /**
+   * Ends the session on the server: Identity revokes the refresh token family and clears the HttpOnly
+   * refreshToken cookie. The token is sent in the body when the client holds one; otherwise Identity reads
+   * the cookie.
+   */
+  logout(refreshToken: string | null): Observable<void> {
+    return this.http.post<void>(
+      `${this.base}/auth/logout`,
+      refreshToken ? { refreshToken } : {},
+      { withCredentials: true },
+    );
+  }
+
+  /**
    * Development-only sign-in through the dev token endpoint, so the console can be used before Identity
    * issues ADMIN accounts. The session it returns cannot be refreshed.
    */

@@ -24,9 +24,12 @@
     </div>
 
     <div class="navbar-right">
-      <div class="stream-indicator">
+      <div class="stream-indicator" role="status"
+        [attr.title]="streamStatus() === 'live' ? null : 'Live updates are not connected. The board still refreshes every 15 seconds.'"
+        [class.stream-indicator--pending]="streamStatus() === 'connecting' || streamStatus() === 'reconnecting'"
+        [class.stream-indicator--offline]="streamStatus() === 'offline'">
         <span class="live-dot"></span>
-        <span class="live-text">Live Sync</span>
+        <span class="live-text">{{ streamLabel() }}</span>
       </div>
       <button type="button" class="btn-refresh" (click)="refreshAll()" title="Refresh data">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
@@ -52,6 +55,15 @@
       <span>{{ errorMessage() }}</span>
     </div>
     <button type="button" class="alert-close" (click)="clearAlerts()">&times;</button>
+  </div>
+  }
+
+  @if (loadError(); as loadFailure) {
+  <div class="alert alert-error" role="alert">
+    <div class="alert-content">
+      <span class="alert-icon">✕</span>
+      <span>{{ loadFailure }}</span>
+    </div>
   </div>
   }
 
@@ -124,7 +136,7 @@
 
             <div class="route-card__middle">
               <span class="route-destination">
-                {{ parcel.pickupArea || 'Colombo 03' }} &rarr; Destination
+                {{ parcel.pickupArea || 'Unknown pickup area' }} &rarr; Destination
               </span>
               <span class="parcel-specs">
                 &bull; {{ parcel.size }} {{ parcel.weight }} kg
@@ -374,6 +386,10 @@
           </div>
         </div>
         }
+
+        @if (errorMessage()) {
+        <p class="modal-error" role="alert">{{ errorMessage() }}</p>
+        }
       </div>
       <div class="route-modal__footer">
         <button type="button" class="btn-cancel" (click)="closeModal()">Close</button>
@@ -413,6 +429,10 @@
           <input id="reassignReason" type="text" [(ngModel)]="reassignReason"
             placeholder="e.g. Courier vehicle breakdown on Galle Road" class="route-input full-width" />
         </div>
+
+        @if (errorMessage()) {
+        <p class="modal-error" role="alert">{{ errorMessage() }}</p>
+        }
       </div>
       <div class="route-modal__footer">
         <button type="button" class="btn-cancel" (click)="closeModal()">Cancel</button>

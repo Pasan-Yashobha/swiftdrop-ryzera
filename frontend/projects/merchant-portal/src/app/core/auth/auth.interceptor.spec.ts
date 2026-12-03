@@ -46,11 +46,13 @@ describe('authInterceptor', () => {
     );
   });
 
-  it('does not add the token to login, signup, refresh or dev token calls', () => {
+  it('does not add the token to login, signup, refresh, logout or dev token calls', () => {
     client.post('/api/v1/auth/login', {}).subscribe({ error: () => undefined });
+    client.post('/api/v1/auth/logout', {}).subscribe({ error: () => undefined });
     client.post('/api/v1/dev/tokens', {}).subscribe({ error: () => undefined });
 
     expect(http.expectOne('/api/v1/auth/login').request.headers.has('Authorization')).toBeFalse();
+    expect(http.expectOne('/api/v1/auth/logout').request.headers.has('Authorization')).toBeFalse();
     expect(http.expectOne('/api/v1/dev/tokens').request.headers.has('Authorization')).toBeFalse();
   });
 
@@ -86,6 +88,7 @@ describe('authInterceptor', () => {
     http
       .expectOne('/api/v1/auth/refresh')
       .flush({ code: 'INVALID_TOKEN', message: 'no' }, { status: 401, statusText: 'Unauthorized' });
+    http.expectOne('/api/v1/auth/logout').flush(null);
 
     expect(failure).toBeInstanceOf(AppError);
     expect(auth.isAuthenticated()).toBeFalse();
@@ -102,6 +105,7 @@ describe('authInterceptor', () => {
     http.expectOne('/api/v1/merchants/me').flush(null, { status: 401, statusText: 'Unauthorized' });
     http.expectOne('/api/v1/auth/refresh').flush(aSession({ accessToken: 'access-2' }));
     http.expectOne('/api/v1/merchants/me').flush(null, { status: 401, statusText: 'Unauthorized' });
+    http.expectOne('/api/v1/auth/logout').flush(null);
 
     expect(failure).toBeInstanceOf(AppError);
     expect(auth.isAuthenticated()).toBeFalse();
@@ -110,12 +114,14 @@ describe('authInterceptor', () => {
   it('signs out straight away when there is no refresh token', () => {
     sessionStorage.clear();
     auth.logout();
+    http.expectOne('/api/v1/auth/logout').flush(null);
     auth.devLogin('user-1').subscribe();
     http.expectOne('/api/v1/dev/tokens').flush({ accessToken: 'dev', expiresIn: 3600 });
     let failure: unknown;
 
     client.get('/api/v1/merchants/me').subscribe({ error: (error) => (failure = error) });
     http.expectOne('/api/v1/merchants/me').flush(null, { status: 401, statusText: 'Unauthorized' });
+    http.expectOne('/api/v1/auth/logout').flush(null);
 
     expect(failure).toBeInstanceOf(AppError);
     expect(auth.isAuthenticated()).toBeFalse();

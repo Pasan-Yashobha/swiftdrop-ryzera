@@ -49,12 +49,13 @@ describe('AdminShell', () => {
     expect(links.map((link) => link.getAttribute('href'))).toEqual(['/admin/reports']);
   });
 
-  it('signs out', () => {
+  it('signs out through Identity', () => {
     signIn(http);
     const fixture = TestBed.createComponent(AdminShell);
     fixture.detectChanges();
 
     buttonByText(fixture, 'Sign out').click();
+    http.expectOne('/api/v1/auth/logout').flush(null);
 
     expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith(['/login'], undefined);
   });

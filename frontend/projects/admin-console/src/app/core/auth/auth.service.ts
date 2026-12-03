@@ -73,14 +73,27 @@ export class AuthService {
     return this.refreshInFlight;
   }
 
+  /**
+   * Ends the session on the server first (revokes the refresh token family and clears the refresh cookie, so a
+   * reload cannot sign the admin straight back in), then clears the client state. The local sign-out happens even
+   * when the call fails, so the admin is never stuck signed in.
+   */
   logout(options: LogoutOptions = {}): void {
     const returnUrl = this.router.url;
-    this.session.set(null);
-    clearStoredSession();
-    void this.router.navigate(
-      ['/login'],
-      options.expired ? { queryParams: { reason: 'expired', returnUrl } } : undefined,
-    );
+    this.api
+      .logout(this.session()?.refreshToken ?? null)
+      .pipe(
+        catchError(() => of(undefined)),
+        finalize(() => {
+          this.session.set(null);
+          clearStoredSession();
+          void this.router.navigate(
+            ['/login'],
+            options.expired ? { queryParams: { reason: 'expired', returnUrl } } : undefined,
+          );
+        }),
+      )
+      .subscribe();
   }
 
   private startSession(session: AuthSession): AuthUser {

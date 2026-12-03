@@ -60,6 +60,39 @@ describe('LoginPage', () => {
     expect(router.navigateByUrl).toHaveBeenCalledWith('/not-authorised');
   });
 
+  function signInAsDispatcher(fixture: ComponentFixture<LoginPage>): void {
+    type(query<HTMLInputElement>(fixture, '#login-email'), 'dispatch@swiftdrop.example');
+    type(query<HTMLInputElement>(fixture, '#login-password'), 'Secret123');
+    buttonByText(fixture, 'Sign in').click();
+    http.expectOne('/api/v1/auth/login').flush(aSession({}, 'DISPATCHER'));
+  }
+
+  it('sends a dispatcher to the reports dashboard instead of the not-authorised page', () => {
+    const fixture = create(false);
+
+    signInAsDispatcher(fixture);
+
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/admin/reports');
+  });
+
+  it('takes a dispatcher back to the reports page they came from', () => {
+    const fixture = create(false);
+    fixture.componentRef.setInput('returnUrl', '/admin/reports?from=2026-11-01');
+
+    signInAsDispatcher(fixture);
+
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/admin/reports?from=2026-11-01');
+  });
+
+  it('ignores a return URL the dispatcher is not allowed to open', () => {
+    const fixture = create(false);
+    fixture.componentRef.setInput('returnUrl', '/admin/webhooks');
+
+    signInAsDispatcher(fixture);
+
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/admin/reports');
+  });
+
   it('shows a clear message for wrong credentials', () => {
     const fixture = create(false);
 

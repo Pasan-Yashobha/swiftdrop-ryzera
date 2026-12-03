@@ -221,6 +221,68 @@ describe('ReportsPage', () => {
     expect(component.preset()).toBe('today');
   });
 
+  describe('changing a filter while a load is still in flight', () => {
+    const reportRequests = () => http.match((r) => r.url.includes('/admin/reports/'));
+
+    it('cancels the stale request and reloads for the new date range', () => {
+      fixture.detectChanges();
+      const stale = reportRequests();
+      expect(stale.length).toBe(4);
+      const staleFrom = stale[0].request.params.get('from');
+
+      component.applyPreset('today');
+
+      expect(stale.every((request) => request.cancelled)).toBeTrue();
+      expect(component.loading()).toBeTrue();
+      const summary = http.expectOne((r) => r.url.endsWith('/admin/reports/summary'));
+      expect(summary.request.params.get('from')).toBe(component.from());
+      expect(summary.request.params.get('from')).toBe(summary.request.params.get('to'));
+      expect(summary.request.params.get('from')).not.toBe(staleFrom);
+      summary.flush({ ...mockSummary, created: 3 });
+      http.expectOne((r) => r.url.endsWith('/admin/reports/deliveries-per-day')).flush(mockDaily);
+      http.expectOne((r) => r.url.endsWith('/admin/reports/courier-performance')).flush([]);
+      http.expectOne((r) => r.url.endsWith('/admin/reports/zones')).flush([]);
+
+      expect(component.summary()?.created).toBe(3);
+      expect(component.loading()).toBeFalse();
+    });
+
+    it('sends the new zone filter instead of ignoring it', () => {
+      fixture.detectChanges();
+      const stale = reportRequests();
+
+      component.onZoneChange('z2');
+
+      expect(stale.every((request) => request.cancelled)).toBeTrue();
+      const daily = http.expectOne((r) => r.url.endsWith('/admin/reports/deliveries-per-day'));
+      expect(daily.request.params.get('zoneId')).toBe('z2');
+      daily.flush(mockDaily);
+      http.expectOne((r) => r.url.endsWith('/admin/reports/summary')).flush(mockSummary);
+      http.expectOne((r) => r.url.endsWith('/admin/reports/courier-performance')).flush([]);
+      http.expectOne((r) => r.url.endsWith('/admin/reports/zones')).flush([]);
+      expect(component.loading()).toBeFalse();
+    });
+
+    it('applies a custom range picked while the previous load is running', () => {
+      fixture.detectChanges();
+      const stale = reportRequests();
+
+      component.from.set('2026-10-01');
+      component.to.set('2026-10-31');
+      component.onCustomDateChange();
+
+      expect(stale.every((request) => request.cancelled)).toBeTrue();
+      const summary = http.expectOne((r) => r.url.endsWith('/admin/reports/summary'));
+      expect(summary.request.params.get('from')).toBe('2026-10-01');
+      expect(summary.request.params.get('to')).toBe('2026-10-31');
+      summary.flush(mockSummary);
+      http.expectOne((r) => r.url.endsWith('/admin/reports/deliveries-per-day')).flush(mockDaily);
+      http.expectOne((r) => r.url.endsWith('/admin/reports/courier-performance')).flush([]);
+      http.expectOne((r) => r.url.endsWith('/admin/reports/zones')).flush([]);
+      expect(component.preset()).toBe('custom');
+    });
+  });
+
   it('sorts couriers by column when clicking header', () => {
     fixture.detectChanges();
     flushRequests();

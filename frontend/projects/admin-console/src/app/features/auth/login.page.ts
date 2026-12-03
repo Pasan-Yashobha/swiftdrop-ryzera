@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angu
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { Observable } from 'rxjs';
-import { safeReturnUrl } from '../../core/auth/return-url';
+import { postLoginUrl } from '../../core/auth/return-url';
 import { AuthService } from '../../core/auth/auth.service';
 import { APP_CONFIG } from '../../core/config/app-config';
 import { AppError, toAppError } from '../../core/http/app-error';
@@ -69,8 +69,7 @@ export class LoginPage {
     request.subscribe({
       next: (user) => {
         this.busy.set(false);
-        const target = user.role === 'ADMIN' ? safeReturnUrl(this.returnUrl()) : '/not-authorised';
-        void this.router.navigateByUrl(target);
+        void this.router.navigateByUrl(postLoginUrl(user.role, this.returnUrl()));
       },
       error: (error: unknown) => {
         this.busy.set(false);

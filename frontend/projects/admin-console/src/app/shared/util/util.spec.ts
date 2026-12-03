@@ -1,5 +1,5 @@
 import { FormControl, FormGroup } from '@angular/forms';
-import { safeReturnUrl } from '../../core/auth/return-url';
+import { postLoginUrl, safeReturnUrl } from '../../core/auth/return-url';
 import { toHttpParams } from '../../core/api/query-params';
 import { dateRangeValidator, endOfDayUtc, startOfDayUtc } from './date-range';
 import { prettyJson } from './pretty-json';
@@ -62,5 +62,30 @@ describe('safeReturnUrl', () => {
     expect(safeReturnUrl('//evil.example')).toBe('/admin/notifications');
     expect(safeReturnUrl('/login')).toBe('/admin/notifications');
     expect(safeReturnUrl(undefined)).toBe('/admin/notifications');
+  });
+});
+
+describe('postLoginUrl', () => {
+  it('lets an admin go to any safe return URL', () => {
+    expect(postLoginUrl('ADMIN', '/admin/webhooks')).toBe('/admin/webhooks');
+    expect(postLoginUrl('ADMIN', undefined)).toBe('/admin/notifications');
+    expect(postLoginUrl('ADMIN', 'https://evil.example')).toBe('/admin/notifications');
+  });
+
+  it('keeps a dispatcher on the reports pages', () => {
+    expect(postLoginUrl('DISPATCHER', undefined)).toBe('/admin/reports');
+    expect(postLoginUrl('DISPATCHER', '/admin/reports')).toBe('/admin/reports');
+    expect(postLoginUrl('DISPATCHER', '/admin/reports?from=2026-11-01')).toBe(
+      '/admin/reports?from=2026-11-01',
+    );
+    expect(postLoginUrl('DISPATCHER', '/admin/webhooks')).toBe('/admin/reports');
+    expect(postLoginUrl('DISPATCHER', '/admin/reportsx')).toBe('/admin/reports');
+    expect(postLoginUrl('DISPATCHER', '//evil.example')).toBe('/admin/reports');
+  });
+
+  it('sends every other role to the not-authorised page', () => {
+    for (const role of ['MERCHANT', 'CUSTOMER', 'COURIER'] as const) {
+      expect(postLoginUrl(role, '/admin/reports')).toBe('/not-authorised');
+    }
   });
 });

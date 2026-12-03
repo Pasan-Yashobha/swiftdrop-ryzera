@@ -8,7 +8,7 @@
     "start:merchant": "ng serve merchant-portal --proxy-config proxy.conf.json",
     "start:admin": "ng serve admin-console",
     "start:customer": "ng serve customer-app",
-    "build": "ng build merchant-portal && ng build admin-console",
+    "build": "ng build merchant-portal && ng build admin-console && ng build customer-app",
     "build:merchant": "ng build merchant-portal",
     "build:admin": "ng build admin-console",
     "build:customer": "ng build customer-app",

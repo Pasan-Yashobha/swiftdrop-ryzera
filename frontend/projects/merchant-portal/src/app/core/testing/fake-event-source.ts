@@ -50,7 +50,12 @@ export class FakeEventSource {
   }
 
   sendRaw(data: string): void {
-    this.dispatch('tracking', new MessageEvent('tracking', { data }));
+    this.emit('tracking', data);
+  }
+
+  /** Delivers a named server-sent event (`event: <type>`), such as the dispatch stream's `assignment.created`. */
+  emit(type: string, data = ''): void {
+    this.dispatch(type, new MessageEvent(type, { data }));
   }
 
   /** `closed` = the browser gave up (HTTP error); otherwise it is retrying by itself. */

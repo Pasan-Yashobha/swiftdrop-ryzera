@@ -42,6 +42,19 @@ export class AuthApiService {
   }
 
   /**
+   * Ends the session on the server: Identity revokes the refresh token family and clears the HttpOnly
+   * refreshToken cookie. The token is sent in the body when the client holds one; otherwise Identity reads
+   * the cookie.
+   */
+  logout(refreshToken: string | null): Observable<void> {
+    return this.http.post<void>(
+      `${this.base}/auth/logout`,
+      refreshToken ? { refreshToken } : {},
+      { withCredentials: true },
+    );
+  }
+
+  /**
    * Development-only sign-in against merchant-service's dev token endpoint, for working on the portal
    * before Identity exists. The session it returns cannot be refreshed.
    */

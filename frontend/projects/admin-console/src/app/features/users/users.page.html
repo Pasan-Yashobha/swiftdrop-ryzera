@@ -1,0 +1,117 @@
+<div class="page">
+  <header class="page__header">
+    <div>
+      <p class="rb-eyebrow">Administration</p>
+      <h1>User Management</h1>
+      <p class="page__lead">
+        Every account on the platform. Change a role to give someone dispatcher or admin access, or unlock an
+        account that was locked after too many wrong passwords.
+      </p>
+    </div>
+    <button type="button" class="btn btn-ghost btn-sm" [disabled]="loading()" (click)="load()">
+      {{ loading() ? 'Refreshing…' : 'Refresh' }}
+    </button>
+  </header>
+
+  <form
+    class="toolbar card"
+    [formGroup]="filters"
+    (ngSubmit)="applyFilters()"
+    aria-label="Filter users"
+    novalidate
+  >
+    <div class="filter">
+      <label for="user-role-filter">Role</label>
+      <select id="user-role-filter" formControlName="role">
+        <option value="">Any role</option>
+        @for (role of roles; track role) {
+          <option [value]="role">{{ role }}</option>
+        }
+      </select>
+    </div>
+    <div class="filter">
+      <label for="user-search">Search</label>
+      <input
+        id="user-search"
+        type="search"
+        formControlName="search"
+        placeholder="Name or email"
+        autocomplete="off"
+        spellcheck="false"
+      />
+    </div>
+    <div class="toolbar__actions cluster">
+      <button type="submit" class="btn btn-primary">Apply filters</button>
+      <button type="button" class="btn btn-ghost" (click)="resetFilters()">Reset</button>
+    </div>
+  </form>
+
+  <app-error-alert [error]="error()" [retryable]="true" (retry)="load()" />
+
+  @if (result(); as page) {
+    @if (page.content.length === 0) {
+      <app-empty-state
+        heading="No users found"
+        message="Nothing matches these filters."
+      />
+    } @else {
+      <div class="table-wrap" [attr.aria-busy]="loading()">
+        <table class="table table--stacked">
+          <caption class="visually-hidden">
+            User accounts, newest first
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Name</th>
+              <th scope="col">Email</th>
+              <th scope="col">Phone</th>
+              <th scope="col">Role</th>
+              <th scope="col"><span class="visually-hidden">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (user of page.content; track user.id) {
+              <tr [attr.data-id]="user.id">
+                <td data-label="Name">{{ user.fullName }}</td>
+                <td data-label="Email" class="mono">{{ user.email }}</td>
+                <td data-label="Phone">{{ user.phone ?? '—' }}</td>
+                <td data-label="Role">
+                  <label class="visually-hidden" [for]="'user-role-' + user.id">
+                    Role of {{ user.fullName }}
+                  </label>
+                  <select
+                    [id]="'user-role-' + user.id"
+                    [disabled]="busy().has(user.id) || user.id === currentUserId()"
+                    [attr.title]="user.id === currentUserId() ? 'You cannot change your own role.' : null"
+                    (change)="changeRole(user, $event)"
+                  >
+                    @for (role of roles; track role) {
+                      <option [value]="role" [selected]="role === user.role">{{ role }}</option>
+                    }
+                  </select>
+                </td>
+                <td data-label="Actions">
+                  <div class="table__actions">
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      [disabled]="busy().has(user.id)"
+                      (click)="unlock(user)"
+                    >
+                      Unlock <span class="visually-hidden">{{ user.fullName }}</span>
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <app-pagination [info]="page" (pageChange)="goToPage($event)" />
+    }
+  } @else if (loading()) {
+    <app-spinner label="Loading users" />
+  }
+</div>
+
+<app-confirm-dialog />

@@ -10,7 +10,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { finalize, forkJoin, interval } from 'rxjs';
+import { finalize, forkJoin, interval, Subscription } from 'rxjs';
 import { ReportsApiService } from '../../core/api/reports-api.service';
 import { AppError, toAppError } from '../../core/http/app-error';
 import {
@@ -35,6 +35,7 @@ import { downloadBlob } from '../../shared/util/download-file';
 export class ReportsPage implements OnInit {
   private readonly reportsApi = inject(ReportsApiService);
   private readonly destroyRef = inject(DestroyRef);
+  private inFlight: Subscription | null = null;
 
   // Filter signals
   readonly preset = signal<ReportPreset>('7d');
@@ -271,8 +272,12 @@ export class ReportsPage implements OnInit {
     }
   }
 
+  /**
+   * Loads the report for the current filters. A request still in flight is cancelled and replaced, so the
+   * figures always belong to the latest filters. A silent load (auto refresh) does not show the loading state.
+   */
   loadData(silent = false): void {
-    if (this.loading()) return;
+    this.inFlight?.unsubscribe();
     if (!silent) {
       this.loading.set(true);
     }
@@ -282,7 +287,7 @@ export class ReportsPage implements OnInit {
     const toVal = this.to() || undefined;
     const zoneVal = this.selectedZone() || undefined;
 
-    forkJoin({
+    this.inFlight = forkJoin({
       summary: this.reportsApi.getSummary(fromVal, toVal),
       daily: this.reportsApi.getDeliveriesPerDay(fromVal, toVal, zoneVal),
       couriers: this.reportsApi.getCourierPerformance(fromVal, toVal),

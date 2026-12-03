@@ -179,6 +179,7 @@ describe('App shell', () => {
     signInWith('APPROVED');
 
     buttonByText(fixture, 'Sign out').click();
+    http.expectOne('/api/v1/auth/logout').flush(null);
     fixture.detectChanges();
 
     expect(TestBed.inject(AuthService).isAuthenticated()).toBeFalse();

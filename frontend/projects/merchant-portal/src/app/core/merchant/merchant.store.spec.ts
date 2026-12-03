@@ -129,6 +129,7 @@ describe('MerchantStore', () => {
     http.expectOne('/api/v1/merchants/me').flush(aMerchant());
 
     auth.logout();
+    http.expectOne('/api/v1/auth/logout').flush(null);
     TestBed.tick();
 
     expect(store.merchant()).toBeNull();

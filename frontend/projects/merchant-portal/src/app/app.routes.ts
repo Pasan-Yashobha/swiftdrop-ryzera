@@ -51,6 +51,7 @@ export const routes: Routes = [
   {
     path: 'admin/dispatch',
     title: 'Dispatcher Console',
+    canActivate: [roleGuard('ADMIN', 'DISPATCHER')],
     loadComponent: () =>
       import('./features/dispatch/dispatch-console.page').then((m) => m.DispatchConsolePage),
   },

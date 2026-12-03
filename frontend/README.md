@@ -18,7 +18,9 @@ frontend/
   proxy.conf.json              dev-server proxy to the backend (see "How the portal talks to the backend")
   eslint.config.js             shared lint rules (Angular + template accessibility rules)
   Dockerfile.merchant-portal   production image of the merchant portal
-  nginx/                       nginx config template of that image
+  Dockerfile.admin-console     production image of the admin console
+  Dockerfile.customer-app      production image of the customer app
+  nginx/                       nginx config templates of those images
   projects/
     merchant-portal/
       src/
@@ -62,8 +64,12 @@ On Windows PowerShell set Chrome for the tests with
 
 ```bash
 docker build -f Dockerfile.merchant-portal -t swiftdrop/merchant-portal .
-docker run -p 4201:8080 -e API_UPSTREAM=http://merchant:8080 swiftdrop/merchant-portal
+docker run -p 4201:8080 -e API_UPSTREAM=http://gateway:8080 swiftdrop/merchant-portal
 ```
+
+The admin console (`Dockerfile.admin-console`, host port 4202) and the customer app (`Dockerfile.customer-app`,
+host port 4200) are built and run the same way; both take `API_UPSTREAM` (default `http://gateway:8080`) and
+`DNS_RESOLVER`.
 
 - The build context is this folder. `NG_CONFIGURATION` selects the Angular configuration and defaults to
   `production`: `docker build --build-arg NG_CONFIGURATION=development ...`. The root `docker-compose.yml` passes
@@ -72,7 +78,9 @@ docker run -p 4201:8080 -e API_UPSTREAM=http://merchant:8080 swiftdrop/merchant-
 - The runtime image is `nginxinc/nginx-unprivileged`: it runs as a non-root user and **listens on 8080**, so map a
   host port to 8080 (compose uses 4201).
 - Run-time settings are environment variables, substituted into the nginx template at start-up:
-  `API_UPSTREAM` (default `http://merchant:8080`, no path and no trailing slash) and `DNS_RESOLVER` (default
+  `API_UPSTREAM` (default `http://gateway:8080`: the portal calls the auth, merchant, pricing, document, dispatch,
+  courier and assistant APIs, which only the gateway routes; no path and no trailing slash), `TRACKING_UPSTREAM`
+  (default `http://tracking:8080`, the public tracking pages) and `DNS_RESOLVER` (default
   `127.0.0.11`, Docker's embedded DNS; use the cluster DNS service in Kubernetes). No secret is baked into the image.
 - `GET /healthz` answers `200 ok` for health checks.
 

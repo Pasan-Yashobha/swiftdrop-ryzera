@@ -159,6 +159,37 @@
   font-weight: 600;
 }
 
+/* Not connected yet, or trying again: amber. */
+.stream-indicator--pending {
+  background: rgba(255, 199, 44, 0.15);
+  border-color: rgba(255, 199, 44, 0.45);
+}
+
+.stream-indicator--pending .live-dot {
+  background-color: var(--color-hivis);
+  box-shadow: 0 0 8px var(--color-hivis);
+}
+
+.stream-indicator--pending .live-text {
+  color: var(--color-hivis);
+}
+
+/* The stream has been down for several attempts: red, and the dot stops pulsing. */
+.stream-indicator--offline {
+  background: rgba(200, 55, 45, 0.18);
+  border-color: rgba(200, 55, 45, 0.5);
+}
+
+.stream-indicator--offline .live-dot {
+  background-color: #f87171;
+  box-shadow: none;
+  animation: none;
+}
+
+.stream-indicator--offline .live-text {
+  color: #fca5a5;
+}
+
 .btn-refresh {
   background: transparent;
   border: 1px solid #4a5568;
@@ -799,6 +830,17 @@
 .mono-text {
   font-family: var(--font-mono);
   font-weight: 700;
+}
+
+.modal-error {
+  margin: 1rem 0 0;
+  padding: 0.6rem 0.9rem;
+  border: 1.5px solid var(--color-chilli);
+  border-radius: 8px;
+  background-color: #fee2e2;
+  color: var(--color-chilli);
+  font-size: 0.88rem;
+  font-weight: 600;
 }
 
 .waybill-stub {

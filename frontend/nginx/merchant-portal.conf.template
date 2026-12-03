@@ -1,11 +1,13 @@
-# Merchant portal: serves the Angular build and proxies /api/ to the merchant service (or the gateway).
+# Merchant portal: serves the Angular build and proxies /api/ to the API gateway.
 #
 # The official nginx image runs envsubst over /etc/nginx/templates/*.template at start-up and writes the
-# result to /etc/nginx/conf.d/. NGINX_ENVSUBST_FILTER (set in the Dockerfile) limits substitution to the two
+# result to /etc/nginx/conf.d/. NGINX_ENVSUBST_FILTER (set in the Dockerfile) limits substitution to the
 # variables below, so nginx's own $variables are left alone.
-#   API_UPSTREAM  base URL of the API, without a path or trailing slash, e.g. http://merchant:8080. Only then does
-#                 proxy_pass (which uses a variable) forward the request URI unchanged: /api/v1/merchants/me
-#                 reaches the API as /api/v1/merchants/me.
+#   API_UPSTREAM  base URL of the API gateway, without a path or trailing slash, e.g. http://gateway:8080. The portal
+#                 calls more than the Merchant service (sign in, pricing, documents, dispatch, courier, assistant, ...)
+#                 and only the gateway routes each /api/v1/ prefix to its service. Without a path, proxy_pass (which
+#                 uses a variable) forwards the request URI unchanged: /api/v1/merchants/me reaches the gateway as
+#                 /api/v1/merchants/me.
 #   TRACKING_UPSTREAM  base URL of the Tracking Service (Member 8), e.g. http://tracking:8080, for /api/v1/public/tracking/
 #   DNS_RESOLVER  DNS server nginx uses to look the upstream up at request time (Docker's is 127.0.0.11)
 
@@ -17,8 +19,9 @@ server {
     root /usr/share/nginx/html;
     index index.html;
 
-    # Uploads are CSV files of at most 1 MiB; leave room for the multipart envelope.
-    client_max_body_size 2m;
+    # Uploads are CSV files of at most 1 MiB and the courier's proof photo of at most 5 MB (courier PWA);
+    # leave room for the multipart envelope.
+    client_max_body_size 7m;
 
     gzip on;
     gzip_comp_level 5;
@@ -31,9 +34,11 @@ server {
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "DENY" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
-    add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
-    # img-src also allows the OpenStreetMap tiles drawn under the public tracking map (core/tracking/map-tiles.ts).
-    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+    # geolocation=(self): the courier PWA's "Report my location" needs it. Everything else stays off.
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=(self), payment=()" always;
+    # img-src also allows blob: (the courier's local proof photo preview) and the OpenStreetMap tiles drawn under
+    # the public tracking map (core/tracking/map-tiles.ts).
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
 
     location = /healthz {
         access_log off;
@@ -42,7 +47,7 @@ server {
     }
 
     # Public parcel tracking (Member 8). The /stream endpoints are server-sent events: no buffering, long reads.
-    # The longer prefix wins over /api/ below, so these requests go to the Tracking Service, not the merchant API.
+    # The longer prefix wins over /api/ below, so these requests go straight to the Tracking Service, not the gateway.
     location ^~ /api/v1/public/tracking/ {
         resolver ${DNS_RESOLVER} valid=10s ipv6=off;
         set $tracking_upstream "${TRACKING_UPSTREAM}";
@@ -58,6 +63,27 @@ server {
         proxy_cache off;
         proxy_connect_timeout 5s;
         # Streams end after 30 minutes on the server side; the browser reconnects by itself.
+        proxy_read_timeout 1h;
+    }
+
+    # The dispatcher console's live stream (server-sent events). Without buffering and a long read timeout nginx would
+    # hold the events back and cut the idle connection after 2 minutes. The exact match wins over /api/ below; the
+    # one-time ticket in the query string is ignored by the match and forwarded unchanged.
+    location = /api/v1/dispatch/stream {
+        resolver ${DNS_RESOLVER} valid=10s ipv6=off;
+        set $api_upstream "${API_UPSTREAM}";
+        proxy_pass $api_upstream;
+
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_connect_timeout 5s;
+        # The server ends a stream after an hour; the console then asks for a new ticket and reconnects.
         proxy_read_timeout 1h;
     }
 

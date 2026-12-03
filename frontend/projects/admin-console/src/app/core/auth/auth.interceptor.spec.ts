@@ -50,14 +50,16 @@ describe('authInterceptor', () => {
     expect(http.expectOne(LOGS_URL).request.headers.get('Authorization')).toBe('Bearer access-1');
   });
 
-  it('does not add the token to login or dev token calls, or to other origins', () => {
+  it('does not add the token to login, logout or dev token calls, or to other origins', () => {
     signIn();
 
     client.post('/api/v1/auth/login', {}).subscribe({ error: () => undefined });
+    client.post('/api/v1/auth/logout', {}).subscribe({ error: () => undefined });
     client.post('/api/v1/dev/tokens', {}).subscribe({ error: () => undefined });
     client.get('https://cdn.example/lib.js').subscribe();
 
     expect(http.expectOne('/api/v1/auth/login').request.headers.has('Authorization')).toBeFalse();
+    expect(http.expectOne('/api/v1/auth/logout').request.headers.has('Authorization')).toBeFalse();
     expect(http.expectOne('/api/v1/dev/tokens').request.headers.has('Authorization')).toBeFalse();
     expect(
       http.expectOne('https://cdn.example/lib.js').request.headers.has('Authorization'),
@@ -71,6 +73,7 @@ describe('authInterceptor', () => {
 
     client.get(LOGS_URL).subscribe({ error: (error) => (failure = error) });
     http.expectOne(LOGS_URL).flush(null, { status: 401, statusText: 'Unauthorized' });
+    http.expectOne('/api/v1/auth/logout').flush(null);
 
     expect(failure).toBeInstanceOf(AppError);
     expect(auth.isAuthenticated()).toBeFalse();

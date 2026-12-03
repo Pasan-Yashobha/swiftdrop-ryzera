@@ -93,16 +93,78 @@ describe('AuthService', () => {
     expect(auth.isAdmin()).toBeTrue();
   });
 
-  it('logout clears the session and goes to the login page', () => {
-    const auth = setUp();
-    auth.login({ email: 'a@b.lk', password: 'x' }).subscribe();
-    http.expectOne('/api/v1/auth/login').flush(aSession());
+  describe('logout', () => {
+    function signedIn(session = aSession()): AuthService {
+      const auth = setUp();
+      auth.login({ email: 'a@b.lk', password: 'x' }).subscribe();
+      http.expectOne('/api/v1/auth/login').flush(session);
+      return auth;
+    }
 
-    auth.logout();
+    it('revokes the session on the server before it clears the client state', () => {
+      const auth = signedIn();
 
-    expect(auth.isAuthenticated()).toBeFalse();
-    expect(sessionStorage.getItem(SESSION_STORAGE_KEY)).toBeNull();
-    expect(router.navigate).toHaveBeenCalledWith(['/login'], undefined);
+      auth.logout();
+
+      const request = http.expectOne('/api/v1/auth/logout');
+      expect(request.request.method).toBe('POST');
+      expect(request.request.body).toEqual({ refreshToken: 'refresh-1' });
+      expect(request.request.withCredentials).toBeTrue();
+      expect(auth.isAuthenticated()).toBeTrue();
+      expect(router.navigate).not.toHaveBeenCalled();
+
+      request.flush(null);
+
+      expect(auth.isAuthenticated()).toBeFalse();
+      expect(sessionStorage.getItem(SESSION_STORAGE_KEY)).toBeNull();
+      expect(router.navigate).toHaveBeenCalledWith(['/login'], undefined);
+    });
+
+    it('relies on the refresh cookie when the client holds no refresh token', () => {
+      const auth = signedIn(aSession({ refreshToken: null }));
+
+      auth.logout();
+
+      const request = http.expectOne('/api/v1/auth/logout');
+      expect(request.request.body).toEqual({});
+      expect(request.request.withCredentials).toBeTrue();
+      request.flush(null);
+      expect(auth.isAuthenticated()).toBeFalse();
+    });
+
+    it('still signs out locally when Identity cannot be reached', () => {
+      const auth = signedIn();
+
+      auth.logout();
+      http.expectOne('/api/v1/auth/logout').error(new ProgressEvent('error'));
+
+      expect(auth.isAuthenticated()).toBeFalse();
+      expect(sessionStorage.getItem(SESSION_STORAGE_KEY)).toBeNull();
+      expect(router.navigate).toHaveBeenCalledWith(['/login'], undefined);
+    });
+
+    it('still signs out locally when Identity rejects the call', () => {
+      const auth = signedIn();
+
+      auth.logout();
+      http
+        .expectOne('/api/v1/auth/logout')
+        .flush({ code: 'INTERNAL', message: 'boom' }, { status: 500, statusText: 'Server Error' });
+
+      expect(auth.isAuthenticated()).toBeFalse();
+      expect(router.navigate).toHaveBeenCalledWith(['/login'], undefined);
+    });
+
+    it('after expiry tells the login page why and where to return', () => {
+      const auth = setUp();
+
+      auth.logout({ expired: true });
+      http.expectOne('/api/v1/auth/logout').flush(null);
+
+      expect(router.navigate).toHaveBeenCalledWith(['/login'], {
+        queryParams: { reason: 'expired', returnUrl: router.url },
+      });
+    });
   });
 
   it('refresh swaps in new tokens', () => {

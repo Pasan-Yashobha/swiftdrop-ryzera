@@ -1,86 +1,47 @@
 import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  inject,
+  OnInit,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { Subscription } from 'rxjs';
 import { DispatchApi } from '../../core/api/dispatch.api';
 import { AuthService } from '../../core/auth/auth.service';
+import { toAppError } from '../../core/http/app-error';
 import {
   Assignment,
   AutoAssignResponse,
   CourierWorkload,
   UnassignedParcel,
 } from '../../core/models/dispatch.model';
+import { generateId } from '../../shared/util/id';
 
-const DEMO_PARCELS: UnassignedParcel[] = [
-  {
-    parcelId: 'b1111111-1111-1111-1111-111111111111',
-    trackingNumber: 'SWD-COL-0091',
-    pickupArea: 'Colombo Central (Zone 1)',
-    size: 'MEDIUM',
-    weight: 2.4,
-    createdAt: new Date(Date.now() - 45 * 60 * 1000).toISOString(),
-  },
-  {
-    parcelId: 'b2222222-2222-2222-2222-222222222222',
-    trackingNumber: 'SWD-GAM-0045',
-    pickupArea: 'Gampaha City (Zone 2)',
-    size: 'SMALL',
-    weight: 0.8,
-    createdAt: new Date(Date.now() - 30 * 60 * 1000).toISOString(),
-  },
-  {
-    parcelId: 'b3333333-3333-3333-3333-333333333333',
-    trackingNumber: 'SWD-KND-0108',
-    pickupArea: 'Kandy Urban (Zone 3)',
-    size: 'LARGE',
-    weight: 6.5,
-    createdAt: new Date(Date.now() - 15 * 60 * 1000).toISOString(),
-  },
-  {
-    parcelId: 'b4444444-4444-4444-4444-444444444444',
-    trackingNumber: 'SWD-GAL-0023',
-    pickupArea: 'Galle Fort (Zone 4)',
-    size: 'SMALL',
-    weight: 0.3,
-    createdAt: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
-  },
-];
+/**
+ * State of the live stream shown in the header. Only `live` means events really arrive; every other
+ * state means the board is kept up to date by the 15 second polling alone.
+ */
+export type StreamStatus = 'connecting' | 'live' | 'reconnecting' | 'offline';
 
-const DEMO_COURIERS: CourierWorkload[] = [
-  {
-    courierId: 'c1010101-1111-1111-1111-111111111111',
-    zoneId: 'z1-colombo',
-    activeDeliveries: 2,
-    maxActive: 8,
-    available: true,
-    lastAssignedAt: new Date(Date.now() - 25 * 60 * 1000).toISOString(),
-  },
-  {
-    courierId: 'c2020202-2222-2222-2222-222222222222',
-    zoneId: 'z2-gampaha',
-    activeDeliveries: 5,
-    maxActive: 8,
-    available: true,
-    lastAssignedAt: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
-  },
-  {
-    courierId: 'c3030303-3333-3333-3333-333333333333',
-    zoneId: 'z3-kandy',
-    activeDeliveries: 8,
-    maxActive: 8,
-    available: true,
-    lastAssignedAt: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
-  },
-  {
-    courierId: 'c4040404-4444-4444-4444-444444444444',
-    zoneId: 'z4-galle',
-    activeDeliveries: 0,
-    maxActive: 8,
-    available: false,
-    lastAssignedAt: undefined,
-  },
-];
+const STREAM_LABELS: Readonly<Record<StreamStatus, string>> = {
+  connecting: 'Connecting',
+  live: 'Live Sync',
+  reconnecting: 'Reconnecting',
+  offline: 'Offline',
+};
+
+/** Pause before the next attempt to open the stream after it failed or dropped; the last value repeats. */
+const RECONNECT_DELAYS_MS: readonly number[] = [2_000, 5_000, 10_000, 30_000];
+/** From this many failed attempts in a row the header says Offline instead of Reconnecting. */
+const OFFLINE_AFTER_FAILURES = 3;
+
+type LoadSource = 'parcels' | 'couriers' | 'history';
 
 @Component({
   selector: 'app-dispatch-console',
@@ -118,6 +79,13 @@ export class DispatchConsolePage implements OnInit {
   readonly errorMessage = signal<string | null>(null);
   readonly successMessage = signal<string | null>(null);
 
+  /** Why a list could not be loaded (the API's message). Each entry clears itself when that list loads again. */
+  private readonly loadFailures = signal<Partial<Record<LoadSource, string>>>({});
+  readonly loadError = computed(() => Object.values(this.loadFailures())[0] ?? null);
+
+  readonly streamStatus = signal<StreamStatus>('connecting');
+  readonly streamLabel = computed(() => STREAM_LABELS[this.streamStatus()]);
+
   readonly isAssignConfirmOpen = signal<boolean>(false);
   readonly isAutoAssignOpen = signal<boolean>(false);
   readonly selectedAutoStrategy = signal<'LEAST_LOADED' | 'ZONE_BASED'>('LEAST_LOADED');
@@ -129,6 +97,9 @@ export class DispatchConsolePage implements OnInit {
   readonly reassignReason = signal<string>('');
 
   private eventSource: EventSource | null = null;
+  private ticketRequest: Subscription | null = null;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private failedStreamAttempts = 0;
   private pollIntervalId: ReturnType<typeof setInterval> | null = null;
 
   getOnTheRoadCount(): number {
@@ -167,27 +138,15 @@ export class DispatchConsolePage implements OnInit {
   }
 
   getCourierName(courierId: string): string {
-    const map: Record<string, string> = {
-      'c1010101-1111-1111-1111-111111111111': 'Nuwan P.',
-      'c2020202-2222-2222-2222-222222222222': 'Kasun R.',
-      'c3030303-3333-3333-3333-333333333333': 'Ishara F.',
-      'c4040404-4444-4444-4444-444444444444': 'Amal D.',
-    };
-    return map[courierId] || `Courier #${courierId.substring(0, 6)}`;
+    return `Courier #${courierId.substring(0, 6)}`;
   }
 
   getCourierZone(zoneId?: string): string {
-    const map: Record<string, string> = {
-      'z1-colombo': 'Colombo zone',
-      'z2-gampaha': 'Gampaha zone',
-      'z3-kandy': 'Kandy zone',
-      'z4-galle': 'Galle zone',
-    };
-    return (zoneId && map[zoneId]) || (zoneId ? `${zoneId.substring(0, 8)} zone` : 'Island wide');
+    return zoneId ? `${zoneId.substring(0, 8)} zone` : 'Island wide';
   }
 
   getTimeWaiting(createdAt: string): string {
-    if (!createdAt) return '10 min';
+    if (!createdAt) return '-';
     const mins = Math.max(1, Math.round((Date.now() - new Date(createdAt).getTime()) / (60 * 1000)));
     return `${mins} min`;
   }
@@ -203,9 +162,7 @@ export class DispatchConsolePage implements OnInit {
     }, 15000);
 
     this.destroyRef.onDestroy(() => {
-      if (this.eventSource) {
-        this.eventSource.close();
-      }
+      this.disconnectLiveStream();
       if (this.pollIntervalId) {
         clearInterval(this.pollIntervalId);
       }
@@ -224,6 +181,7 @@ export class DispatchConsolePage implements OnInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (parcels) => {
+          this.setLoadFailure('parcels', null);
           this.unassignedParcels.set(parcels);
           // Clear selected parcel if no longer in unassigned list
           const sel = this.selectedParcel();
@@ -231,12 +189,8 @@ export class DispatchConsolePage implements OnInit {
             this.selectedParcel.set(null);
           }
         },
-        error: (err) => {
-          console.warn('Could not refresh unassigned parcels from backend, using preview data', err);
-          if (this.unassignedParcels().length === 0) {
-            this.unassignedParcels.set(DEMO_PARCELS);
-          }
-        },
+        error: (err: unknown) =>
+          this.setLoadFailure('parcels', `Could not load the waiting parcels: ${toAppError(err).message}`),
       });
   }
 
@@ -246,14 +200,11 @@ export class DispatchConsolePage implements OnInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (couriers) => {
+          this.setLoadFailure('couriers', null);
           this.courierWorkloads.set(couriers);
         },
-        error: (err) => {
-          console.warn('Could not refresh courier workloads from backend, using preview data', err);
-          if (this.courierWorkloads().length === 0) {
-            this.courierWorkloads.set(DEMO_COURIERS);
-          }
-        },
+        error: (err: unknown) =>
+          this.setLoadFailure('couriers', `Could not load the couriers: ${toAppError(err).message}`),
       });
   }
 
@@ -263,11 +214,11 @@ export class DispatchConsolePage implements OnInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (history) => {
+          this.setLoadFailure('history', null);
           this.assignmentHistory.set(history);
         },
-        error: (err) => {
-          console.warn('Could not refresh assignment history', err);
-        },
+        error: (err: unknown) =>
+          this.setLoadFailure('history', `Could not load the assignment log: ${toAppError(err).message}`),
       });
   }
 
@@ -315,7 +266,7 @@ export class DispatchConsolePage implements OnInit {
 
     this.isLoading.set(true);
     this.clearAlerts();
-    const idempotencyKey = crypto.randomUUID();
+    const idempotencyKey = generateId();
 
     this.api
       .assignManual(parcel.parcelId, courier.courierId, idempotencyKey)
@@ -329,20 +280,13 @@ export class DispatchConsolePage implements OnInit {
           this.selectedCourier.set(null);
           this.refreshAll();
         },
-        error: (err) => {
+        error: (err: unknown) => {
+          // The parcel stays in the queue and selected, so the dispatcher can pick another courier.
           this.isLoading.set(false);
           this.isAssignConfirmOpen.set(false);
-          console.warn('Backend unavailable, simulating manual assignment in preview', err);
-          // If backend is offline, simulate assignment locally in preview mode
-          this.unassignedParcels.update((list) => list.filter((p) => p.parcelId !== parcel.parcelId));
-          this.courierWorkloads.update((list) =>
-            list.map((c) =>
-              c.courierId === courier.courierId ? { ...c, activeDeliveries: c.activeDeliveries + 1 } : c
-            )
-          );
-          this.successMessage.set(`[Preview] Parcel ${parcel.trackingNumber} successfully assigned to courier!`);
-          this.selectedParcel.set(null);
           this.selectedCourier.set(null);
+          this.errorMessage.set(`Parcel ${parcel.trackingNumber} was not assigned: ${toAppError(err).message}`);
+          this.refreshAll();
         },
       });
   }
@@ -362,9 +306,10 @@ export class DispatchConsolePage implements OnInit {
     }
 
     this.isLoading.set(true);
+    this.clearAlerts();
     const parcelIds = parcels.map((p) => p.parcelId);
     const strategy = this.selectedAutoStrategy();
-    const idempotencyKey = crypto.randomUUID();
+    const idempotencyKey = generateId();
 
     this.api
       .autoAssign(parcelIds, strategy, idempotencyKey)
@@ -378,9 +323,9 @@ export class DispatchConsolePage implements OnInit {
           );
           this.refreshAll();
         },
-        error: (err) => {
+        error: (err: unknown) => {
           this.isLoading.set(false);
-          this.errorMessage.set(err?.error?.message || 'Auto-assignment execution failed.');
+          this.errorMessage.set(`Auto-assignment failed: ${toAppError(err).message}`);
           this.refreshAll();
         },
       });
@@ -409,6 +354,7 @@ export class DispatchConsolePage implements OnInit {
     }
 
     this.isLoading.set(true);
+    this.clearAlerts();
     this.api
       .reassign(assignment.parcelId, newCourier, reason)
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -419,39 +365,112 @@ export class DispatchConsolePage implements OnInit {
           this.successMessage.set(`Parcel successfully reassigned to new courier!`);
           this.refreshAll();
         },
-        error: (err) => {
+        error: (err: unknown) => {
           this.isLoading.set(false);
-          this.errorMessage.set(err?.error?.message || 'Reassignment failed.');
+          this.errorMessage.set(`Reassignment failed: ${toAppError(err).message}`);
           this.refreshAll();
         },
       });
   }
 
+  /**
+   * EventSource cannot send an Authorization header, so the stream is opened with a one-time ticket that the API
+   * hands to a signed-in dispatcher. A ticket works once: after every failure or drop the browser's own reconnect
+   * is switched off (the source is closed) and a fresh ticket is requested for the next attempt.
+   */
   private connectLiveStream(): void {
+    this.ticketRequest?.unsubscribe();
+    this.ticketRequest = this.api
+      .requestStreamTicket()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: ({ ticket }) => this.openLiveStream(ticket),
+        error: () => this.liveStreamLost(),
+      });
+  }
+
+  private openLiveStream(ticket: string): void {
+    let source: EventSource;
     try {
-      this.eventSource = this.api.createStream();
-
-      this.eventSource.addEventListener('assignment.created', () => {
-        this.refreshParcels();
-        this.refreshCouriers();
-        this.refreshHistory();
-      });
-
-      this.eventSource.addEventListener('assignment.reassigned', () => {
-        this.refreshCouriers();
-        this.refreshHistory();
-      });
-
-      this.eventSource.addEventListener('workload.changed', () => {
-        this.refreshCouriers();
-      });
-
-      this.eventSource.onerror = () => {
-        // Fallback polling will handle updates if connection drops
-      };
+      source = this.api.createStream(ticket);
     } catch (e) {
       console.warn('SSE stream not available, falling back to polling', e);
+      this.liveStreamLost();
+      return;
     }
+    this.eventSource = source;
+
+    source.addEventListener('open', () => {
+      if (this.eventSource !== source) {
+        return;
+      }
+      const recovered = this.failedStreamAttempts > 0;
+      this.failedStreamAttempts = 0;
+      this.streamStatus.set('live');
+      if (recovered) {
+        // Whatever happened while the stream was down was missed: read the board again.
+        this.refreshAll();
+      }
+    });
+
+    source.addEventListener('assignment.created', () => {
+      this.refreshParcels();
+      this.refreshCouriers();
+      this.refreshHistory();
+    });
+
+    source.addEventListener('assignment.reassigned', () => {
+      this.refreshCouriers();
+      this.refreshHistory();
+    });
+
+    source.addEventListener('workload.changed', () => {
+      this.refreshCouriers();
+    });
+
+    source.addEventListener('error', () => {
+      if (this.eventSource === source) {
+        this.liveStreamLost();
+      }
+    });
+  }
+
+  private liveStreamLost(): void {
+    this.closeLiveStream();
+    this.failedStreamAttempts++;
+    this.streamStatus.set(this.failedStreamAttempts >= OFFLINE_AFTER_FAILURES ? 'offline' : 'reconnecting');
+    const delay = RECONNECT_DELAYS_MS[Math.min(this.failedStreamAttempts, RECONNECT_DELAYS_MS.length) - 1];
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.connectLiveStream();
+    }, delay);
+  }
+
+  private closeLiveStream(): void {
+    this.eventSource?.close();
+    this.eventSource = null;
+  }
+
+  private disconnectLiveStream(): void {
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.ticketRequest?.unsubscribe();
+    this.ticketRequest = null;
+    this.closeLiveStream();
+  }
+
+  private setLoadFailure(source: LoadSource, message: string | null): void {
+    this.loadFailures.update((failures) => {
+      const next = { ...failures };
+      if (message === null) {
+        delete next[source];
+      } else {
+        next[source] = message;
+      }
+      return next;
+    });
   }
 
   getLoadColorClass(active: number, max: number): string {

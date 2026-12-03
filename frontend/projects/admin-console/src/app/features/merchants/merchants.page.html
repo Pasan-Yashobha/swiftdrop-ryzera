@@ -1,0 +1,170 @@
+<div class="page">
+  <header class="page__header">
+    <div>
+      <p class="rb-eyebrow">Administration</p>
+      <h1>Merchant Management</h1>
+      <p class="page__lead">
+        Review merchant applications and control who may send orders. Rejecting or suspending a merchant needs a
+        written reason.
+      </p>
+    </div>
+    <button type="button" class="btn btn-ghost btn-sm" [disabled]="loading()" (click)="load()">
+      {{ loading() ? 'Refreshing…' : 'Refresh' }}
+    </button>
+  </header>
+
+  <form
+    class="toolbar card"
+    [formGroup]="filters"
+    (ngSubmit)="applyFilters()"
+    aria-label="Filter merchants"
+    novalidate
+  >
+    <div class="filter">
+      <label for="merchant-status">Status</label>
+      <select id="merchant-status" formControlName="status">
+        <option value="">Any status</option>
+        @for (status of statuses; track status) {
+          <option [value]="status">{{ status }}</option>
+        }
+      </select>
+    </div>
+    <div class="filter">
+      <label for="merchant-search">Search</label>
+      <input
+        id="merchant-search"
+        type="search"
+        formControlName="search"
+        placeholder="Business name or contact email"
+        autocomplete="off"
+        spellcheck="false"
+      />
+    </div>
+    <div class="toolbar__actions cluster">
+      <button type="submit" class="btn btn-primary">Apply filters</button>
+      <button type="button" class="btn btn-ghost" (click)="resetFilters()">Reset</button>
+    </div>
+  </form>
+
+  <app-error-alert [error]="error()" [retryable]="true" (retry)="load()" />
+
+  @if (result(); as page) {
+    @if (page.content.length === 0) {
+      <app-empty-state
+        heading="No merchants found"
+        message="Nothing matches these filters. Merchants appear here after they register in the merchant portal."
+      />
+    } @else {
+      <div class="table-wrap" [attr.aria-busy]="loading()">
+        <table class="table table--stacked">
+          <caption class="visually-hidden">
+            Merchants, newest first
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Business</th>
+              <th scope="col">Contact</th>
+              <th scope="col">City</th>
+              <th scope="col">Status</th>
+              <th scope="col">Registered</th>
+              <th scope="col">Decision</th>
+              <th scope="col"><span class="visually-hidden">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (merchant of page.content; track merchant.id) {
+              <tr [attr.data-id]="merchant.id">
+                <td data-label="Business">
+                  <strong>{{ merchant.businessName }}</strong>
+                  @if (merchant.businessRegNo) {
+                    <span class="mono small"> {{ merchant.businessRegNo }}</span>
+                  }
+                </td>
+                <td data-label="Contact">
+                  {{ merchant.contactEmail }}
+                  @if (merchant.contactPhone) {
+                    <span class="muted small"> {{ merchant.contactPhone }}</span>
+                  }
+                </td>
+                <td data-label="City">{{ merchant.city ?? '—' }}</td>
+                <td data-label="Status"><app-status-badge [status]="merchant.status" /></td>
+                <td data-label="Registered">
+                  <time [attr.datetime]="merchant.createdAt">{{
+                    merchant.createdAt | date: 'mediumDate'
+                  }}</time>
+                </td>
+                <td data-label="Decision">
+                  @if (merchant.decisionReason) {
+                    {{ merchant.decisionReason }}
+                  } @else {
+                    —
+                  }
+                </td>
+                <td data-label="Actions">
+                  <div class="table__actions">
+                    @switch (merchant.status) {
+                      @case ('PENDING') {
+                        <button
+                          type="button"
+                          class="btn btn-sm btn-primary"
+                          [disabled]="deciding().has(merchant.id)"
+                          (click)="approve(merchant)"
+                        >
+                          Approve <span class="visually-hidden">{{ merchant.businessName }}</span>
+                        </button>
+                        <button
+                          type="button"
+                          class="btn btn-sm btn-danger"
+                          [disabled]="deciding().has(merchant.id)"
+                          (click)="reject(merchant)"
+                        >
+                          Reject <span class="visually-hidden">{{ merchant.businessName }}</span>
+                        </button>
+                      }
+                      @case ('REJECTED') {
+                        <button
+                          type="button"
+                          class="btn btn-sm btn-primary"
+                          [disabled]="deciding().has(merchant.id)"
+                          (click)="approve(merchant)"
+                        >
+                          Approve <span class="visually-hidden">{{ merchant.businessName }}</span>
+                        </button>
+                      }
+                      @case ('APPROVED') {
+                        <button
+                          type="button"
+                          class="btn btn-sm btn-danger"
+                          [disabled]="deciding().has(merchant.id)"
+                          (click)="suspend(merchant)"
+                        >
+                          Suspend <span class="visually-hidden">{{ merchant.businessName }}</span>
+                        </button>
+                      }
+                      @case ('SUSPENDED') {
+                        <button
+                          type="button"
+                          class="btn btn-sm btn-primary"
+                          [disabled]="deciding().has(merchant.id)"
+                          (click)="reinstate(merchant)"
+                        >
+                          Reinstate <span class="visually-hidden">{{ merchant.businessName }}</span>
+                        </button>
+                      }
+                    }
+                  </div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <app-pagination [info]="page" (pageChange)="goToPage($event)" />
+    }
+  } @else if (loading()) {
+    <app-spinner label="Loading merchants" />
+  }
+</div>
+
+<app-confirm-dialog />
+<app-reason-dialog />

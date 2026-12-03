@@ -37,12 +37,18 @@ export interface ReassignRequest {
   reason: string;
 }
 
+/** POST /dispatch/stream-ticket: the single-use credential for GET /dispatch/stream?ticket=... */
+export interface StreamTicket {
+  ticket: string;
+  expiresInSeconds: number;
+}
+
 export interface Assignment {
   assignmentId: string;
   parcelId: string;
   courierId: string;
   strategy: string;
-  status: 'ACTIVE' | 'REASSIGNED' | 'CANCELLED';
+  status: 'ACTIVE' | 'REASSIGNED' | 'CANCELLED' | 'COMPLETED';
   assignedBy: string;
   assignedAt: string;
   reason?: string;

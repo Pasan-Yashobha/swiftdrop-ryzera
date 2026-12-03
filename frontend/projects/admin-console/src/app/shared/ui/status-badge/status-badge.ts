@@ -22,6 +22,10 @@ const PRESENTATIONS: Readonly<Record<string, Presentation>> = {
   // Templates
   ACTIVE: { label: 'Active', tone: 'success' },
   INACTIVE: { label: 'Inactive', tone: 'neutral' },
+  // Merchants (PENDING is shared with notifications above)
+  APPROVED: { label: 'Approved', tone: 'success' },
+  REJECTED: { label: 'Rejected', tone: 'danger' },
+  SUSPENDED: { label: 'Suspended', tone: 'warning' },
   // Service health (system status page)
   UP: { label: 'Up', tone: 'success' },
   DOWN: { label: 'Down', tone: 'danger' },

@@ -23,7 +23,9 @@ npx ng lint admin-console
 | Path                          | Target                  |
 | ----------------------------- | ----------------------- |
 | `/api/v1/auth`                | `http://localhost:8081` |
+| `/api/v1/admin/users`         | `http://localhost:8081` |
 | `/api/v1/dev`                 | `http://localhost:8083` |
+| `/api/v1/admin/merchants`     | `http://localhost:8083` |
 | `/api/v1/admin/notifications` | `http://localhost:8088` |
 | `/api/v1/admin/webhooks`      | `http://localhost:8089` |
 
@@ -46,6 +48,8 @@ Pass `--build-arg NG_CONFIGURATION=development` to keep the dev sign-in in the i
 | ------------------------------------ | ----------------------------------------------------------- |
 | `/login`                             | Sign in (and dev sign-in)                                   |
 | `/not-authorised`                    | Signed in without the ADMIN role                            |
+| `/admin/merchants`                   | Merchants (filters, paging, approve, reject, suspend, reinstate) |
+| `/admin/users`                       | Users (filters, paging, change role, unlock)                |
 | `/admin/notifications`               | Notification log (filters, paging, Resend on FAILED)        |
 | `/admin/notifications?tab=sms`       | Mock SMS inbox                                              |
 | `/admin/notifications?tab=templates` | Templates (edit subject, body, active)                      |
@@ -67,6 +71,20 @@ Webhook Delivery Service:
 - `GET /api/v1/admin/webhooks/deliveries?status=&merchantId=&eventType=&page=&size=`
 - `GET /api/v1/admin/webhooks/deliveries/{id}` (headers, payload, response snippet, attempt log)
 - `POST /api/v1/admin/webhooks/deliveries/{id}/replay` (asks for confirmation first)
+
+Merchant Service (`MerchantAdminApi`):
+
+- `GET /api/v1/admin/merchants?status=&search=&page=&size=`
+- `POST /api/v1/admin/merchants/{id}/approve` and `/reinstate`
+- `POST /api/v1/admin/merchants/{id}/reject` and `/suspend` with `{reason}` (the page asks for the reason first)
+
+Identity (`UserAdminApi`):
+
+- `GET /api/v1/admin/users?role=&search=&page=&size=`
+- `PUT /api/v1/admin/users/{id}/role` with `{role}` (asks for confirmation first; the user's sessions are revoked)
+- `PUT /api/v1/admin/users/{id}/unlock`
+
+Identity has no activate or deactivate call, so the Users page offers role changes and unlock only.
 
 Errors `{status, code, message, correlationId}` are shown with their `message` (5xx get a generic text).
 
