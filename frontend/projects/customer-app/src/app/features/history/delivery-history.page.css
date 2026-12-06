@@ -1,0 +1,84 @@
+:host {
+  display: block;
+}
+
+.toolbar__search {
+  flex: 3 1 16rem;
+}
+
+.skeleton-row {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: 2fr 3fr 1fr;
+  padding: 1.1rem 1rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.skeleton-row:last-child {
+  border-bottom: 0;
+}
+
+.pagination {
+  margin-top: var(--space-4);
+}
+
+.table__actions .btn {
+  min-height: 2.75rem;
+}
+
+/*
+ * Eight columns do not fit a tablet: the shared stacked layout starts at 40rem, this table stacks up to 52rem so the
+ * View button is never pushed out of sight behind a horizontal scroll. Same rules as the shared sheet.
+ */
+@container (min-width: 40.01rem) and (max-width: 52rem) {
+  .table--stacked thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .table--stacked,
+  .table--stacked tbody,
+  .table--stacked tr {
+    display: block;
+  }
+
+  .table--stacked tr {
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .table--stacked tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .table--stacked tbody th,
+  .table--stacked td {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-4);
+    padding: 0.3rem 0;
+    border: 0;
+    text-align: right;
+  }
+
+  .table--stacked td::before {
+    content: attr(data-label);
+    flex: none;
+    color: var(--color-text-muted);
+    font-weight: 500;
+    text-align: left;
+  }
+
+  .table--stacked tbody th {
+    font-size: var(--text-base);
+    text-align: left;
+  }
+
+  .table--stacked .table__actions {
+    justify-content: flex-end;
+  }
+}

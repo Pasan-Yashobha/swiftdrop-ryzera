@@ -54,7 +54,7 @@ describe('NotificationLogs', () => {
     templateKey: 'parcel.status.out_for_delivery.SMS',
     status: 'FAILED',
     attempts: 3,
-    lastError: 'Provider timeout',
+    lastError: 'SMS provider is unavailable (ResourceAccessException)',
     sentAt: null,
   });
 
@@ -69,25 +69,46 @@ describe('NotificationLogs', () => {
     fixture.detectChanges();
 
     const [sent, failedRow] = rows(fixture);
+    const cell = (row: HTMLElement, label: string) =>
+      row.querySelector(`[data-label="${label}"]`)?.textContent?.replace(/\s+/g, ' ').trim();
     expect(rows(fixture).length).toBe(2);
-    expect(sent.querySelector('[data-label="Event type"]')?.textContent).toBe(
-      'parcel.status.out_for_delivery',
-    );
-    expect(sent.querySelector('[data-label="Recipient"]')?.textContent).toBe('k***@gmail.com');
-    expect(sent.querySelector('[data-label="Channel"]')?.textContent).toBe('EMAIL');
-    expect(sent.querySelector('app-status-badge')?.textContent).toContain('Sent');
-    expect(sent.querySelector('[data-label="Last error"]')?.textContent).toBe('—');
-    expect(sent.querySelector('[data-label="Time"] time')?.getAttribute('datetime')).toBe(
-      '2026-11-14T08:00:00Z',
-    );
-    expect(failedRow.querySelector('app-status-badge')?.textContent).toContain('Failed');
-    expect(failedRow.querySelector('[data-label="Attempts"]')?.textContent).toBe('3');
-    expect(failedRow.querySelector('[data-label="Last error"]')?.textContent).toBe(
-      'Provider timeout',
-    );
+    expect(cell(sent, 'Message')).toBe('Out for delivery');
+    expect(cell(sent, 'Recipient')).toBe('k***@gmail.com');
+    expect(cell(sent, 'Channel')).toBe('Email');
+    expect(cell(sent, 'Outcome')).toBe('Sent');
+    expect(sent.querySelector('[data-label="Outcome"] app-icon')).not.toBeNull();
+    expect(sent.querySelector('[data-label="When"] time')?.getAttribute('datetime')).toBe('2026-11-14T08:00:00Z');
+    expect(cell(sent, 'When')).toMatch(/^14 Nov 2026, \d{1,2}:\d{2} (am|pm)$/);
+    expect(cell(failedRow, 'Channel')).toBe('Text message');
+    expect(cell(failedRow, 'Outcome')).toBe('Not sent');
+    expect(cell(failedRow, 'Attempts')).toBe('3');
+    // Ids and raw provider errors stay out of the table.
+    expect(element(fixture).querySelector('table')?.textContent).not.toContain('ResourceAccessException');
+    expect(element(fixture).querySelector('table')?.textContent).not.toContain('parcel.status');
   });
 
-  it('shows Resend only on FAILED rows', () => {
+  it('opens a details dialog with the failure reason in words and the ids behind Technical details', () => {
+    const fixture = create(aPage([failed]));
+
+    buttonByText(fixture, 'Details').click();
+    fixture.detectChanges();
+
+    const dialog = query<HTMLDialogElement>(fixture, 'dialog');
+    expect(dialog.open).toBeTrue();
+    expect(dialog.querySelector('h2')?.textContent).toBe('Out for delivery');
+    expect(dialog.textContent).toContain('Why it was not sent');
+    expect(dialog.textContent).toContain('The text message provider could not be reached or did not accept the message.');
+    expect(dialog.textContent).not.toContain('ResourceAccessException');
+    const tech = dialog.querySelector('details.tech') as HTMLDetailsElement;
+    expect(tech.open).toBeFalse();
+    expect(tech.textContent).toContain('Message reference');
+
+    buttonByText(fixture, 'Close').click();
+    fixture.detectChanges();
+    expect(dialog.open).toBeFalse();
+  });
+
+  it('offers Send again only on messages that were not sent', () => {
     const fixture = create(
       aPage([
         aNotification({ id: 'a', status: 'SENT' }),
@@ -98,33 +119,33 @@ describe('NotificationLogs', () => {
     );
 
     const withResend = rows(fixture).filter((row) =>
-      Array.from(row.querySelectorAll('button')).some((b) => b.textContent?.includes('Resend')),
+      Array.from(row.querySelectorAll('button')).some((b) => b.textContent?.includes('Send again')),
     );
     expect(withResend.map((row) => row.dataset['id'])).toEqual(['n-2']);
   });
 
-  it('resends a failed notification, replaces the row and confirms with a toast', () => {
+  it('sends a failed message again, replaces the row and confirms with a toast', () => {
     const fixture = create(aPage([failed]));
 
-    buttonByText(fixture, 'Resend').click();
+    buttonByText(fixture, 'Send again').click();
     fixture.detectChanges();
-    expect(buttonByText(fixture, 'Resending').disabled).toBeTrue();
+    expect(buttonByText(fixture, 'Sending again').disabled).toBeTrue();
     const request = http.expectOne(`${LIST_URL}/n-2/resend`);
     expect(request.request.method).toBe('POST');
     request.flush({ ...failed, status: 'SENT', attempts: 4, lastError: null });
     fixture.detectChanges();
 
     const [row] = rows(fixture);
-    expect(row.querySelector('app-status-badge')?.textContent).toContain('Sent');
-    expect(row.querySelector('[data-label="Attempts"]')?.textContent).toBe('4');
-    expect(row.querySelector('button')).toBeNull();
-    expect(toasts.success).toHaveBeenCalledWith('Notification to 07X XXX 4567 was resent.');
+    expect(row.querySelector('[data-label="Outcome"]')?.textContent).toContain('Sent');
+    expect(row.querySelector('[data-label="Attempts"]')?.textContent?.trim()).toBe('4');
+    expect(Array.from(row.querySelectorAll('button')).some((b) => b.textContent?.includes('Send again'))).toBeFalse();
+    expect(toasts.success).toHaveBeenCalledWith('Message to 07X XXX 4567 was sent again.');
   });
 
-  it('shows the server message in a toast when the resend is refused (409)', () => {
+  it('shows the server message in a toast when sending again is refused (409)', () => {
     const fixture = create(aPage([failed]));
 
-    buttonByText(fixture, 'Resend').click();
+    buttonByText(fixture, 'Send again').click();
     http.expectOne(`${LIST_URL}/n-2/resend`).flush(
       {
         status: 409,
@@ -137,10 +158,10 @@ describe('NotificationLogs', () => {
     fixture.detectChanges();
 
     expect(toasts.error).toHaveBeenCalledWith('Notification is no longer FAILED');
-    expect(buttonByText(fixture, 'Resend').disabled).toBeFalse();
+    expect(buttonByText(fixture, 'Send again').disabled).toBeFalse();
   });
 
-  it('applies status, channel, event type and UTC date filters from the first page', () => {
+  it('applies outcome, channel, message and UTC date filters from the first page', () => {
     const fixture = create(aPage([aNotification()], { totalElements: 45, totalPages: 3 }));
 
     buttonByText(fixture, 'Next').click();
@@ -153,9 +174,10 @@ describe('NotificationLogs', () => {
     const channel = query<HTMLSelectElement>(fixture, '#nl-channel');
     channel.value = 'SMS';
     channel.dispatchEvent(new Event('change'));
-    const eventType = query<HTMLInputElement>(fixture, '#nl-event');
-    eventType.value = ' parcel.status.delivered ';
-    eventType.dispatchEvent(new Event('input'));
+    const eventType = query<HTMLSelectElement>(fixture, '#nl-event');
+    expect(Array.from(eventType.options).map((o) => o.textContent?.trim())).toContain('Delivered');
+    eventType.value = 'parcel.status.delivered';
+    eventType.dispatchEvent(new Event('change'));
     const from = query<HTMLInputElement>(fixture, '#nl-from');
     from.value = '2026-11-01';
     from.dispatchEvent(new Event('input'));
@@ -186,13 +208,28 @@ describe('NotificationLogs', () => {
     fixture.detectChanges();
 
     http.expectNone((r) => r.url === LIST_URL);
-    expect(element(fixture).textContent).toContain('must be on or before');
+    expect(element(fixture).textContent).toContain('The From date must be on or before the To date.');
+    expect(query(fixture, '#nl-to').getAttribute('aria-invalid')).toBe('true');
   });
 
-  it('says when nothing matches', () => {
+  it('says when nothing has been sent yet', () => {
     const fixture = create(aPage([]));
 
-    expect(element(fixture).textContent).toContain('No notifications found');
+    expect(element(fixture).textContent).toContain('No messages sent yet');
     expect(element(fixture).querySelector('table')).toBeNull();
+  });
+
+  it('shows a skeleton while loading and an error with a retry when the list fails', () => {
+    const fixture = TestBed.createComponent(NotificationLogs);
+    fixture.detectChanges();
+    expect(element(fixture).querySelector('app-table-skeleton')).not.toBeNull();
+    listRequest().flush({ message: 'boom' }, { status: 500, statusText: 'Server Error' });
+    fixture.detectChanges();
+
+    expect(element(fixture).textContent).toContain('We could not load the messages');
+    buttonByText(fixture, 'Try again').click();
+    listRequest().flush(aPage([aNotification()]));
+    fixture.detectChanges();
+    expect(rows(fixture).length).toBe(1);
   });
 });

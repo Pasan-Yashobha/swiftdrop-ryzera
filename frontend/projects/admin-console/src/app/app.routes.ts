@@ -4,8 +4,8 @@ import { AuthService } from './core/auth/auth.service';
 import { adminGuard, guestGuard, reportsGuard } from './core/guards/admin.guard';
 
 /**
- * Other members add their admin pages as more children of the `admin` route (they inherit the shell)
- * and list them in layout/admin-nav.ts.
+ * The pages of the console are children of the `admin` route (they inherit the shell)
+ * and are listed in layout/admin-nav.ts.
  */
 export const routes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'admin' },
@@ -31,14 +31,14 @@ export const routes: Routes = [
         pathMatch: 'full',
         redirectTo: () => (inject(AuthService).isDispatcher() ? 'reports' : 'notifications'),
       },
-      // Member 10: Reports Dashboard (accessible by ADMIN and DISPATCHER)
+      // Reports: administrators and dispatchers.
       {
         path: 'reports',
         title: 'Reports',
         canActivate: [reportsGuard],
         loadComponent: () => import('./features/reports/reports.page').then((m) => m.ReportsPage),
       },
-      // Member 10: Merchant Management (ADMIN only)
+      // Merchants: administrators only.
       {
         path: 'merchants',
         title: 'Merchants',
@@ -46,14 +46,14 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/merchants/merchants.page').then((m) => m.MerchantsPage),
       },
-      // Member 10: User Management (ADMIN only)
+      // Users: administrators only.
       {
         path: 'users',
         title: 'Users',
         canActivate: [adminGuard],
         loadComponent: () => import('./features/users/users.page').then((m) => m.UsersPage),
       },
-      // Member 9: Notification Service
+      // Notification logs, SMS inbox and templates.
       {
         path: 'notifications',
         title: 'Notification logs',
@@ -61,7 +61,7 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/notifications/notifications.page').then((m) => m.NotificationsPage),
       },
-      // Member 9: Webhook Delivery Service
+      // Webhook deliveries.
       {
         path: 'webhooks',
         title: 'Webhook deliveries',
@@ -71,7 +71,7 @@ export const routes: Routes = [
             (m) => m.WebhookDeliveriesPage,
           ),
       },
-      // Member 5: Pricing service (zones, rate cards, promo codes)
+      // Zones, rate cards and promo codes.
       { path: 'pricing', pathMatch: 'full', redirectTo: 'pricing/zones' },
       {
         path: 'pricing/zones',
@@ -93,7 +93,7 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/pricing/promo-codes.page').then((m) => m.PromoCodesPage),
       },
-      // Member 5: Document service (all receipts and invoices)
+      // Every receipt and invoice.
       {
         path: 'receipts',
         title: 'Receipts',
@@ -108,14 +108,14 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/documents/invoices.page').then((m) => m.InvoicesPage),
       },
-      // Member 1: Audit Log Service
+      // Audit log.
       {
         path: 'audit',
         title: 'Audit log',
         canActivate: [adminGuard],
         loadComponent: () => import('./features/audit/audit-log.page').then((m) => m.AuditLogPage),
       },
-      // Member 1: API gateway health aggregator
+      // System status.
       {
         path: 'system',
         title: 'System status',

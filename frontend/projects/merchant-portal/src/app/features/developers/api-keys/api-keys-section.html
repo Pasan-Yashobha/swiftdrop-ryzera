@@ -1,17 +1,37 @@
-<section class="card stack" aria-labelledby="api-keys-heading">
-  <div class="page__header">
-    <div>
-      <h2 id="api-keys-heading" tabindex="-1" #heading>API keys</h2>
-      <p class="page__lead small">
-        Send a key in the <code>X-API-Key</code> header to call the merchant API from your server.
+<section class="dev-section" aria-labelledby="api-keys-heading">
+  <div class="dev-section__head">
+    <div class="dev-section__text">
+      <h2 id="api-keys-heading" class="dev-title" tabindex="-1" #heading>API keys</h2>
+      <p class="dev-lead">
+        Your server sends a key in the <code class="dev-code">X-API-Key</code> header
+        with every request. Keep keys on your server, never in a website or app.
       </p>
     </div>
-    @if (keys()) {
-      <p class="muted small" data-testid="key-limit">
-        {{ activeCount() }} of {{ maxActive }} active keys used
-      </p>
-    }
+    <div class="dev-section__actions">
+      @if (keys()) {
+        <p class="dev-count" data-testid="key-limit">
+          {{ activeCount() }} of {{ maxActive }} active keys used
+        </p>
+      }
+      <button
+        type="button"
+        class="btn btn-primary"
+        [disabled]="limitReached() || keys() === null"
+        (click)="openCreate()"
+      >
+        <app-icon name="plus" /> Create key
+      </button>
+    </div>
   </div>
+
+  @if (limitReached()) {
+    <div class="alert alert--warning" role="status">
+      <p>
+        You have reached the limit of {{ maxActive }} active keys. Revoke a key you no longer use to
+        create another one.
+      </p>
+    </div>
+  }
 
   <app-developer-error [error]="loadError()" [retryable]="true" (retry)="load()" />
   <app-developer-error [error]="actionError()" />
@@ -19,68 +39,65 @@
   @if (keys(); as list) {
     @if (list.length === 0) {
       <app-empty-state
+        icon="key-round"
         heading="No API keys yet"
-        message="Create your first key below. Start with a test key to try the API without creating real parcels."
-      />
+        message="Create a test key first. It lets you try the API without sending a rider anywhere."
+      >
+        <button type="button" class="btn btn-primary" (click)="openCreate()">Create key</button>
+      </app-empty-state>
     } @else {
-      <div class="table-wrap">
-        <table class="table table--stacked">
+      <div class="table-wrap" role="region" aria-labelledby="api-keys-heading" tabindex="0">
+        <table class="table table--stacked creds">
           <caption class="visually-hidden">
-            API keys
+            Your API keys
           </caption>
           <thead>
             <tr>
-              <th scope="col">Label</th>
+              <th scope="col">Name</th>
               <th scope="col">Environment</th>
-              <th scope="col">Key prefix</th>
-              <th scope="col">Status</th>
-              <th scope="col">Last used</th>
+              <th scope="col">Key starts with</th>
               <th scope="col">Created</th>
+              <th scope="col">Last used</th>
+              <th scope="col">Status</th>
               <th scope="col"><span class="visually-hidden">Actions</span></th>
             </tr>
           </thead>
           <tbody>
             @for (row of rows(); track row.key.id) {
-              <tr>
+              <tr [class.creds__row--off]="row.key.status !== 'ACTIVE'">
                 <th scope="row">{{ row.key.label }}</th>
                 <td data-label="Environment">
                   <app-environment-badge [environment]="row.key.environment" />
                 </td>
-                <td data-label="Key prefix">
-                  <span class="cluster">
-                    <code>{{ row.key.keyPrefix }}</code>
+                <td data-label="Key starts with">
+                  <span class="creds__id">
+                    <code class="dev-code" data-technical>{{ row.key.keyPrefix }}</code>
                     <app-copy-button [value]="row.key.keyPrefix" label="Copy prefix" />
                   </span>
                 </td>
+                <td data-label="Created">{{ row.key.createdAt | when: 'date' }}</td>
+                <td data-label="Last used">
+                  @if (row.key.lastUsedAt; as lastUsed) {
+                    {{ lastUsed | when }}
+                  } @else {
+                    <span class="muted">Never used</span>
+                  }
+                </td>
                 <td data-label="Status">
-                  <span class="cluster">
+                  <span class="creds__status">
                     <app-status-badge [status]="row.key.status" />
                     @if (row.expiry && row.key.status === 'ACTIVE') {
-                      <span class="small">{{ row.expiry }}</span>
+                      <span class="creds__note">{{ row.expiry }}</span>
                     }
                   </span>
                 </td>
-                <td data-label="Last used">
-                  @if (row.key.lastUsedAt; as lastUsed) {
-                    <time [attr.datetime]="lastUsed" [title]="lastUsed | date: 'medium'">{{
-                      lastUsed | relativeTime
-                    }}</time>
-                  } @else {
-                    <span class="muted">Never</span>
-                  }
-                </td>
-                <td data-label="Created">
-                  <time [attr.datetime]="row.key.createdAt">{{
-                    row.key.createdAt | date: 'mediumDate'
-                  }}</time>
-                </td>
-                <td>
+                <td class="creds__actions-cell">
                   @if (row.key.status === 'ACTIVE') {
-                    <div class="table__actions">
+                    <div class="table__actions creds__actions">
                       @if (row.canRotate) {
                         <button
                           type="button"
-                          class="btn btn-ghost btn-sm"
+                          class="btn btn-secondary btn-sm"
                           [disabled]="busyKeyId() !== null"
                           (click)="rotate(row.key)"
                         >
@@ -89,7 +106,7 @@
                       }
                       <button
                         type="button"
-                        class="btn btn-ghost btn-sm"
+                        class="btn btn-ghost btn-sm creds__danger"
                         [disabled]="busyKeyId() !== null"
                         (click)="revoke(row.key)"
                       >
@@ -108,41 +125,63 @@
     <app-skeleton label="Loading API keys" [lines]="4" />
   }
 
-  <form class="stack" [formGroup]="form" (ngSubmit)="create()" novalidate>
-    <h3>Create an API key</h3>
-    <app-developer-error [error]="createError()" />
-    @if (limitReached()) {
-      <p class="alert alert--warning" role="status">
-        You have reached the limit of {{ maxActive }} active keys. Revoke a key you no longer use to
-        create another one.
-      </p>
-    }
-    <div class="form-grid">
-      <app-form-field
-        label="Label"
-        hint="A name that tells you where the key is used, for example Shop backend."
-        [control]="form.controls.label"
-        [messages]="{ required: 'Give the key a label.' }"
-      >
-        <input appFieldControl formControlName="label" maxlength="100" autocomplete="off" />
-      </app-form-field>
-      <app-form-field
-        label="Environment"
-        [hint]="environmentExplanation()"
-        [control]="form.controls.environment"
-      >
-        <select appFieldControl formControlName="environment">
-          <option value="TEST">Test (sandbox)</option>
-          <option value="LIVE">Live (production)</option>
-        </select>
-      </app-form-field>
-    </div>
-    <div class="form-actions">
-      <button type="submit" class="btn btn-primary" [disabled]="creating() || limitReached()">
-        {{ creating() ? 'Creating...' : 'Create key' }}
-      </button>
-    </div>
-  </form>
+  <dialog #createDialog class="dialog" aria-labelledby="create-key-title">
+    <form class="creds__form" [formGroup]="form" (ngSubmit)="create()" novalidate>
+      <div class="dialog__head">
+        <h2 id="create-key-title">Create an API key</h2>
+      </div>
+      <div class="dialog__body">
+        <app-developer-error [error]="createError()" />
+        <app-form-field
+          label="Name"
+          hint="Only you see it. Name the key after the system that uses it."
+          [control]="form.controls.label"
+          [messages]="{
+            required: 'Give the key a name, for example Online store.',
+            maxlength: 'Keep the name to 100 characters or fewer.',
+            controlChars: 'Use letters, numbers, spaces and punctuation only.',
+          }"
+        >
+          <input
+            #nameInput
+            appFieldControl
+            class="input"
+            type="text"
+            formControlName="label"
+            maxlength="100"
+            autocomplete="off"
+            enterkeyhint="done"
+            placeholder="e.g. Online store"
+          />
+        </app-form-field>
+        <fieldset class="creds__choice">
+          <legend class="field__label">Environment</legend>
+          <div class="option-grid">
+            @for (option of environments; track option.value) {
+              <label class="option">
+                <input type="radio" formControlName="environment" [value]="option.value" />
+                <span class="option__body">
+                  <span class="option__title">{{ option.title }}</span>
+                  <span class="option__text">{{ option.text }}</span>
+                </span>
+              </label>
+            }
+          </div>
+        </fieldset>
+      </div>
+      <div class="dialog__foot">
+        <button type="button" class="btn btn-secondary" (click)="closeCreate()">Cancel</button>
+        <button
+          type="submit"
+          class="btn btn-primary"
+          [disabled]="creating()"
+          [attr.aria-busy]="creating() ? 'true' : null"
+        >
+          {{ creating() ? 'Creating...' : 'Create key' }}
+        </button>
+      </div>
+    </form>
+  </dialog>
 
   <app-confirm-dialog />
   <app-rotate-key-dialog />

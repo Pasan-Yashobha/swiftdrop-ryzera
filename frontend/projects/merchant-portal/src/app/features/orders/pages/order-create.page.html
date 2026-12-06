@@ -1,228 +1,378 @@
-<div class="page page--medium">
-  <div class="page__header">
-    <h1>New order</h1>
-    <a class="btn btn-ghost" routerLink="/orders">Back to orders</a>
-  </div>
+<div class="page create">
+  <a class="create__back" routerLink="/orders"><app-icon name="arrow-left" /> All orders</a>
 
-  @if (created(); as order) {
-    <section class="card stack" aria-labelledby="created-heading">
-      <h2 id="created-heading" tabindex="-1" #createdHeading>Order created</h2>
-      @if (order.sandbox) {
-        <p class="alert alert--info">
-          This is a sandbox order. It is simulated, so no courier will be sent.
+  <header class="page-head">
+    <div>
+      <h1>Create an order</h1>
+      @if (!created()) {
+        <p class="page-head__lead">
+          One parcel, from your pick-up address to the recipient’s door. You get a tracking number as soon as
+          you create it.
         </p>
       }
-      <dl class="details">
-        <dt>Tracking number</dt>
-        <dd>
-          @if (order.trackingNo; as trackingNo) {
-            <span class="mono">{{ trackingNo }}</span>
-            <app-copy-button [value]="trackingNo" label="Copy number" />
+    </div>
+  </header>
+
+  @if (created(); as order) {
+    <section class="create-done" aria-labelledby="created-heading">
+      <div class="create-done__head">
+        <app-icon name="package-check" size="lg" />
+        <h2 id="created-heading" tabindex="-1" #createdHeading class="create-done__title">
+          Order created
+        </h2>
+        <p class="muted">
+          @if (order.sandbox) {
+            This is a test order. Nothing will be collected or charged; it moves through the statuses on its own.
           } @else {
-            <span class="muted">Not assigned yet</span>
+            Share the tracking number or link with your customer. We let you know here as the parcel moves.
           }
-        </dd>
-        @if (order.trackingUrl; as trackingUrl) {
-          <dt>Tracking link</dt>
+        </p>
+      </div>
+
+      <dl class="create-done__facts">
+        <div class="create-done__number">
+          <dt>Tracking number</dt>
           <dd>
-            <a [href]="trackingUrl" target="_blank" rel="noopener noreferrer"
-              >{{ trackingUrl }}<span class="visually-hidden"> (opens in a new tab)</span></a
-            >
-            <app-copy-button [value]="trackingUrl" label="Copy link" />
+            @if (order.trackingNo; as trackingNo) {
+              <span class="ref create-done__ref">{{ trackingNo }}</span>
+              <app-copy-button [value]="trackingNo" label="Copy number" />
+            } @else {
+              <span class="muted">Not assigned yet. It appears on the order in a moment.</span>
+            }
           </dd>
+        </div>
+        @if (order.trackingNo) {
+          <div>
+            <dt>Tracking link</dt>
+            <dd>
+              <span class="muted small">The public page your customer opens.</span>
+              <app-copy-button [value]="trackingLink(order)" label="Copy tracking link" />
+            </dd>
+          </div>
         }
-        <dt>Status</dt>
-        <dd><app-status-badge [status]="order.status" /></dd>
+        <div>
+          <dt>Status</dt>
+          <dd><app-status-badge [status]="order.status" /></dd>
+        </div>
         @if (order.fee) {
-          <dt>Delivery fee</dt>
-          <dd>{{ order.fee | money }}</dd>
+          <div>
+            <dt>Delivery fee</dt>
+            <dd>{{ order.fee | money }}</dd>
+          </div>
         }
       </dl>
+
       <div class="form-actions">
-        <a class="btn btn-primary" [routerLink]="['/orders', order.id]">View order</a>
-        <button type="button" class="btn" (click)="createAnother()">Create another order</button>
+        <a class="btn btn-primary btn--arrow" [routerLink]="['/orders', order.id]">View order</a>
+        <button type="button" class="btn btn-secondary" (click)="createAnother()">Create another order</button>
       </div>
     </section>
   } @else {
-    <form class="stack" [formGroup]="form" (ngSubmit)="submit()" novalidate>
-      <section class="card stack" formGroupName="recipient" aria-labelledby="recipient-heading">
-        <h2 id="recipient-heading">Recipient</h2>
-        <div class="form-grid">
-          <app-form-field
-            label="Recipient name"
-            hint="The person who will receive the parcel."
-            [control]="form.controls.recipient.controls.name"
-          >
-            <input appFieldControl formControlName="name" autocomplete="off" />
-          </app-form-field>
-          <app-form-field
-            label="Recipient phone"
-            hint="Include the country code, for example +94771234567."
-            [control]="form.controls.recipient.controls.phone"
-          >
-            <input appFieldControl type="tel" formControlName="phone" autocomplete="off" />
-          </app-form-field>
-        </div>
-      </section>
+    <div class="create__layout">
+      <form class="create__form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+        <p class="muted small create__required">Fields marked * are required.</p>
 
-      <section class="card stack" formGroupName="pickup" aria-labelledby="pickup-heading">
-        <h2 id="pickup-heading">Pickup address</h2>
-        <p class="muted small">
-          Starts as your business address. Change it if this parcel is collected somewhere else.
-        </p>
-        <div class="form-grid">
-          <app-form-field
-            class="span-2"
-            label="Pickup address"
-            [control]="form.controls.pickup.controls.addressLine"
-          >
-            <input appFieldControl formControlName="addressLine" autocomplete="off" />
-          </app-form-field>
-          <app-form-field label="Pickup city" [control]="form.controls.pickup.controls.city">
-            <input appFieldControl formControlName="city" autocomplete="off" />
-          </app-form-field>
-          <app-form-field
-            label="Pickup postal code"
-            [control]="form.controls.pickup.controls.postalCode"
-          >
-            <input appFieldControl formControlName="postalCode" autocomplete="off" />
-          </app-form-field>
-        </div>
-      </section>
+        <fieldset class="form-section" formGroupName="recipient">
+          <legend>Recipient</legend>
+          <div class="form-grid">
+            <app-form-field
+              label="Recipient name"
+              hint="The person who takes the parcel at the door."
+              [control]="form.controls.recipient.controls.name"
+              [messages]="messages.name"
+            >
+              <input
+                appFieldControl
+                class="input"
+                formControlName="name"
+                autocomplete="off"
+                autocapitalize="words"
+                placeholder="e.g. Nimali Perera"
+              />
+            </app-form-field>
+            <app-form-field
+              label="Recipient phone"
+              hint="A mobile number the rider can call. Spaces are fine."
+              [control]="form.controls.recipient.controls.phone"
+              [messages]="messages.phone"
+            >
+              <input
+                appFieldControl
+                class="input"
+                type="tel"
+                inputmode="tel"
+                formControlName="phone"
+                autocomplete="off"
+                placeholder="e.g. 077 123 4567"
+              />
+            </app-form-field>
+          </div>
+        </fieldset>
 
-      <section class="card stack" formGroupName="dropoff" aria-labelledby="dropoff-heading">
-        <h2 id="dropoff-heading">Delivery address</h2>
-        <div class="form-grid">
-          <app-form-field
-            class="span-2"
-            label="Delivery address"
-            [control]="form.controls.dropoff.controls.addressLine"
-          >
-            <input appFieldControl formControlName="addressLine" autocomplete="off" />
-          </app-form-field>
-          <app-form-field label="Delivery city" [control]="form.controls.dropoff.controls.city">
-            <input appFieldControl formControlName="city" autocomplete="off" />
-          </app-form-field>
-          <app-form-field
-            label="Delivery postal code"
-            [control]="form.controls.dropoff.controls.postalCode"
-          >
-            <input appFieldControl formControlName="postalCode" autocomplete="off" />
-          </app-form-field>
-        </div>
-      </section>
+        <fieldset class="form-section" formGroupName="pickup">
+          <legend>Pick-up</legend>
+          <p class="muted small create__note">
+            Starts as your business address. Change it if this parcel is collected somewhere else.
+          </p>
+          <div class="form-grid">
+            <app-form-field
+              class="span-2"
+              label="Pick-up address"
+              [control]="form.controls.pickup.controls.addressLine"
+              [messages]="messages.pickupAddress"
+            >
+              <input
+                appFieldControl
+                class="input"
+                formControlName="addressLine"
+                autocomplete="off"
+                placeholder="e.g. 12 Galle Road, Colombo 03"
+              />
+            </app-form-field>
+            <app-form-field
+              label="Pick-up city"
+              [control]="form.controls.pickup.controls.city"
+              [messages]="messages.pickupCity"
+            >
+              <input appFieldControl class="input" formControlName="city" autocomplete="off" placeholder="e.g. Colombo" />
+            </app-form-field>
+            <app-form-field label="Pick-up postal code" [control]="form.controls.pickup.controls.postalCode">
+              <input
+                appFieldControl
+                class="input create__short"
+                formControlName="postalCode"
+                autocomplete="off"
+                inputmode="numeric"
+                placeholder="e.g. 00300"
+              />
+            </app-form-field>
+          </div>
+        </fieldset>
 
-      <section class="card stack" formGroupName="parcel" aria-labelledby="parcel-heading">
-        <h2 id="parcel-heading">Parcel</h2>
-        <div class="form-grid">
-          <app-form-field
-            label="Weight (kg)"
-            hint="Between 0.01 and 50 kg."
-            [control]="form.controls.parcel.controls.weightKg"
-            [messages]="weightMessages"
-          >
-            <input
-              appFieldControl
-              type="number"
-              inputmode="decimal"
-              step="0.01"
-              formControlName="weightKg"
-            />
-          </app-form-field>
-          <app-form-field
-            label="Parcel size"
-            hint="Choose the closest match."
-            [control]="form.controls.parcel.controls.size"
-            [messages]="{ required: 'Choose a parcel size.' }"
-          >
-            <select appFieldControl formControlName="size">
-              <option value="">Select a size</option>
-              @for (option of sizeOptions; track option.value) {
-                <option [value]="option.value">{{ option.label }}</option>
+        <fieldset class="form-section" formGroupName="dropoff">
+          <legend>Drop-off</legend>
+          <div class="form-grid">
+            <app-form-field
+              class="span-2"
+              label="Drop-off address"
+              hint="House number and street, plus a landmark if the place is hard to find."
+              [control]="form.controls.dropoff.controls.addressLine"
+              [messages]="messages.dropoffAddress"
+            >
+              <input
+                appFieldControl
+                class="input"
+                formControlName="addressLine"
+                autocomplete="off"
+                placeholder="e.g. 45 Temple Street, near the clock tower"
+              />
+            </app-form-field>
+            <app-form-field
+              label="Drop-off city"
+              [control]="form.controls.dropoff.controls.city"
+              [messages]="messages.dropoffCity"
+            >
+              <input appFieldControl class="input" formControlName="city" autocomplete="off" placeholder="e.g. Kandy" />
+            </app-form-field>
+            <app-form-field label="Drop-off postal code" [control]="form.controls.dropoff.controls.postalCode">
+              <input
+                appFieldControl
+                class="input create__short"
+                formControlName="postalCode"
+                autocomplete="off"
+                inputmode="numeric"
+                placeholder="e.g. 20000"
+              />
+            </app-form-field>
+          </div>
+        </fieldset>
+
+        <fieldset class="form-section" formGroupName="parcel">
+          <legend>Parcel</legend>
+          <div class="stack stack-5">
+            <app-form-field
+              label="Weight"
+              [hint]="'From ' + limits.minWeightKg + ' kg up to ' + limits.maxWeightKg + ' kg. Round up if you are not sure.'"
+              [control]="form.controls.parcel.controls.weightKg"
+              [messages]="messages.weight"
+            >
+              <div class="input-group create__weight">
+                <input
+                  appFieldControl
+                  class="input"
+                  type="number"
+                  inputmode="decimal"
+                  [min]="limits.minWeightKg"
+                  [max]="limits.maxWeightKg"
+                  step="0.01"
+                  formControlName="weightKg"
+                  placeholder="e.g. 1.5"
+                />
+                <span class="input-group__affix" aria-hidden="true">kg</span>
+              </div>
+            </app-form-field>
+
+            <fieldset
+              class="create__choice"
+              [attr.aria-describedby]="sizeInvalid() ? 'size-error' : null"
+            >
+              <legend class="field__label">
+                Parcel size <span class="field__req" aria-hidden="true">*</span
+                ><span class="visually-hidden">(required)</span>
+              </legend>
+              <div class="option-grid">
+                @for (option of sizeOptions; track option.value) {
+                  <label class="option">
+                    <input
+                      type="radio"
+                      formControlName="size"
+                      [value]="option.value"
+                      [attr.aria-invalid]="sizeInvalid() ? 'true' : null"
+                      (blur)="sizeTouched.set(true)"
+                    />
+                    <span class="option__body">
+                      <span class="option__title">{{ option.label }}</span>
+                      <span class="option__text">{{ option.hint }}</span>
+                    </span>
+                  </label>
+                }
+              </div>
+              @if (sizeInvalid()) {
+                <p class="field__error" id="size-error">Choose a parcel size.</p>
               }
-            </select>
-          </app-form-field>
-          <app-form-field
-            class="span-2"
-            label="Parcel description"
-            [hint]="'What is inside. Up to ' + limits.description + ' characters.'"
-            [control]="form.controls.parcel.controls.description"
-          >
-            <input appFieldControl formControlName="description" autocomplete="off" />
-          </app-form-field>
-        </div>
-      </section>
+            </fieldset>
 
-      <section class="card stack" aria-labelledby="details-heading">
-        <h2 id="details-heading">Order details</h2>
-        <div class="form-grid">
+            <app-form-field
+              label="What is inside"
+              [hint]="'Helps the rider handle it with care. Up to ' + limits.description + ' characters.'"
+              [control]="form.controls.parcel.controls.description"
+            >
+              <input
+                appFieldControl
+                class="input"
+                formControlName="description"
+                autocomplete="off"
+                placeholder="e.g. Two cotton sarees"
+              />
+            </app-form-field>
+          </div>
+        </fieldset>
+
+        <fieldset class="form-section">
+          <legend>Delivery options</legend>
+          <div class="stack stack-5">
+            <fieldset class="create__choice">
+              <legend class="field__label">Live or test</legend>
+              <div class="option-grid create__type">
+                <label class="option">
+                  <input type="radio" formControlName="sandbox" [value]="false" />
+                  <span class="option__body">
+                    <span class="option__title">Live order</span>
+                    <span class="option__text">A rider collects and delivers it. The delivery fee is charged.</span>
+                  </span>
+                </label>
+                <label class="option">
+                  <input type="radio" formControlName="sandbox" [value]="true" />
+                  <span class="option__body">
+                    <span class="option__title">Test order</span>
+                    <span class="option__text"
+                      >Nothing is collected or charged. Use it to try the portal or your integration.</span
+                    >
+                  </span>
+                </label>
+              </div>
+            </fieldset>
+
+            <app-form-field
+              label="Note for the rider"
+              [hint]="'One line, up to ' + limits.notes + ' characters.'"
+              [control]="form.controls.notes"
+            >
+              <input
+                appFieldControl
+                class="input"
+                formControlName="notes"
+                autocomplete="off"
+                placeholder="e.g. Call when you reach the gate."
+              />
+            </app-form-field>
+          </div>
+        </fieldset>
+
+        <fieldset class="form-section">
+          <legend>Your reference</legend>
           <app-form-field
-            label="Your reference"
-            hint="Your own order number. Each reference can be used once."
+            label="Reference"
+            hint="Your own order number, so you can find this parcel later. Each one can be used once. Letters, numbers and . _ : / # - only."
             [control]="form.controls.externalRef"
-            [messages]="referenceMessages"
+            [messages]="messages.reference"
           >
             <input
               appFieldControl
+              class="input create__reference"
               formControlName="externalRef"
               autocomplete="off"
+              autocapitalize="characters"
+              spellcheck="false"
+              placeholder="e.g. ORDER-1001"
               #externalRefInput
             />
           </app-form-field>
-          <app-form-field
-            label="Notes for the courier"
-            [hint]="'One line, up to ' + limits.notes + ' characters.'"
-            [control]="form.controls.notes"
-          >
-            <input appFieldControl formControlName="notes" autocomplete="off" />
-          </app-form-field>
-        </div>
-      </section>
+        </fieldset>
 
-      <section class="card stack" aria-labelledby="environment-heading">
-        <h2 id="environment-heading">Environment</h2>
-        <label class="checkbox">
-          <input type="checkbox" formControlName="sandbox" aria-describedby="sandbox-hint" />
-          <span>Create as a sandbox (test) order</span>
-        </label>
-        <p id="sandbox-hint" class="muted small">
-          Sandbox orders are simulated: no real parcel is created and no courier is sent. Use them
-          to try things out. They are listed under the Sandbox filter and are not counted in your
-          dashboard figures.
-        </p>
-      </section>
-
-      @if (problem(); as failure) {
-        <div class="alert alert--danger stack" role="alert">
-          <p>{{ failure.message }}</p>
-          @if (unmatchedErrors().length > 0) {
-            <ul>
-              @for (message of unmatchedErrors(); track message) {
-                <li>{{ message }}</li>
+        @if (problem(); as failure) {
+          <div class="alert alert--danger create__alert" role="alert" tabindex="-1" #problemAlert>
+            <div class="create__problem">
+              <p>{{ failure.message }}</p>
+              @if (unmatchedErrors().length > 0) {
+                <ul>
+                  @for (message of unmatchedErrors(); track message) {
+                    <li>{{ message }}</li>
+                  }
+                </ul>
               }
-            </ul>
-          }
-          @if (error()?.correlationId; as reference) {
-            <p class="small">
-              Reference: <span class="mono">{{ reference }}</span>
-            </p>
-          }
-          @if (failure.retryable) {
-            <div>
-              <button type="button" class="btn btn-ghost btn-sm" (click)="submit()">
-                Try again
-              </button>
+              @if (failure.retryable) {
+                <div>
+                  <button type="button" class="btn btn-secondary" (click)="submit()">Try again</button>
+                </div>
+              }
+              @if (error()?.correlationId; as reference) {
+                <details class="create__tech">
+                  <summary>Technical details</summary>
+                  <p class="create__tech-row">
+                    Support reference <span class="ref">{{ reference.slice(0, 8) }}</span>
+                    <app-copy-button [value]="reference" label="Copy reference" />
+                  </p>
+                </details>
+              }
             </div>
-          }
-        </div>
-      }
+          </div>
+        }
 
-      <div class="form-actions">
-        <button type="submit" class="btn btn-primary" [disabled]="submitting()">
-          {{ submitting() ? 'Creating order...' : 'Create order' }}
-        </button>
-        <a class="btn btn-ghost" routerLink="/orders">Cancel</a>
-      </div>
-    </form>
+        <div class="form-actions create__actions">
+          <button
+            type="submit"
+            class="btn btn-primary btn--arrow"
+            [disabled]="submitting()"
+            [attr.aria-busy]="submitting() ? 'true' : null"
+          >
+            {{ submitting() ? 'Creating order…' : 'Create order' }}
+          </button>
+          <a class="btn btn-ghost" routerLink="/orders">Cancel</a>
+        </div>
+      </form>
+
+      <aside class="create__aside" aria-labelledby="next-heading">
+        <h2 id="next-heading" class="create__aside-title">After you create it</h2>
+        <ol class="create__next">
+          <li>You get a tracking number to share with your customer.</li>
+          <li>Our team assigns a rider, who collects the parcel from the pick-up address.</li>
+          <li>Every change of status shows on the order and on the public tracking page.</li>
+        </ol>
+        <p class="small muted">
+          Many parcels at once? <a routerLink="/orders/bulk">Upload a spreadsheet</a> instead.
+        </p>
+      </aside>
+    </div>
   }
 </div>

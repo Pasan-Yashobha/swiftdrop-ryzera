@@ -1,475 +1,478 @@
-<div class="courier-layout">
-  <!-- Top Navigation Bar (Page 5 Design) -->
-  <header class="courier-header" role="banner">
-    <div class="header-inner">
-      <div class="brand-section">
-        <a routerLink="/welcome" class="brand-link" title="Back to SwiftDrop Central Hub">
-          <span class="brand-title">Swift<span>Drop</span></span>
-          <span class="courier-badge">COURIER</span>
-        </a>
-      </div>
-
-      <nav class="subnav-tabs" aria-label="Courier delivery views">
-        <button
-          type="button"
-          class="tab-btn"
-          [class.tab-btn--active]="activeTab() === 'today'"
-          (click)="setTab('today')"
-          [attr.aria-current]="activeTab() === 'today' ? 'page' : null"
-        >
-          Today's deliveries
-        </button>
-        <button
-          type="button"
-          class="tab-btn"
-          [class.tab-btn--active]="activeTab() === 'history'"
-          (click)="setTab('history')"
-          [attr.aria-current]="activeTab() === 'history' ? 'page' : null"
-        >
-          Today's results
-        </button>
-      </nav>
-
-      <div class="header-metrics">
-        <div class="progress-pill" aria-label="Delivery shift progress">
-          <span class="progress-metric">{{ completedStops() }} / {{ totalStops() }}</span>
-          <span class="progress-label">DONE</span>
-        </div>
-      </div>
+<div class="page board">
+  <header class="page-head board__head">
+    <div>
+      <h1>Today's route</h1>
+      <p class="page-head__lead board__progress-text" aria-live="polite">{{ progressText() }}</p>
     </div>
+    <button
+      type="button"
+      class="btn btn-secondary"
+      [disabled]="busy()"
+      [attr.aria-busy]="loading() ? 'true' : null"
+      (click)="reload()"
+    >
+      <app-icon name="refresh-cw" />
+      {{ loading() ? 'Refreshing…' : 'Refresh route' }}
+    </button>
   </header>
 
-  <section class="courier-controls" aria-label="Courier availability and location">
-    <div class="courier-control-card" [attr.aria-busy]="availabilityBusy()">
-      <h2 class="section-heading">COURIER AVAILABILITY</h2>
-      <p role="status" aria-live="polite">
-        @if (availabilityLoading()) {
-          Loading availability…
-        } @else if (availabilitySaving()) {
-          Saving and refreshing availability…
-        } @else if (available() === null) {
-          Availability is not confirmed.
-        } @else {
-          Current availability: <strong>{{ available() ? 'Available' : 'Unavailable' }}</strong>
-        }
-      </p>
-      <div class="action-btn-row">
-        <button
-          type="button"
-          class="btn btn-hivis-primary"
-          [disabled]="availabilityBusy() || available() === null"
-          (click)="setAvailability(!available())"
-        >
-          {{ available() ? 'Set unavailable' : 'Set available' }}
-        </button>
-        <button
-          type="button"
-          class="btn btn-secondary"
-          [disabled]="availabilityBusy()"
-          (click)="reloadAvailability()"
-        >
-          {{ availabilityError() ? 'Retry loading availability' : 'Refresh availability' }}
-        </button>
-      </div>
-      @if (availabilityNotice()) {
-        <p class="availability-success" role="status">{{ availabilityNotice() }}</p>
-      }
-      @if (availabilityError()) {
-        <p class="field-error-msg" role="alert">{{ availabilityError() }}</p>
-      }
-      <p class="integration-notice-caption">
-        This updates your Courier profile. Dispatch synchronization is not yet connected.
-      </p>
+  @if (totalStops() > 0) {
+    <div
+      class="progress board__bar"
+      role="progressbar"
+      aria-label="Stops done"
+      aria-valuemin="0"
+      [attr.aria-valuemax]="totalStops()"
+      [attr.aria-valuenow]="doneCount()"
+      [attr.aria-valuetext]="progressText()"
+    >
+      <span [style.width.%]="progressPercent()"></span>
     </div>
-    <div class="courier-control-card">
-      <h2 class="section-heading">LOCATION REPORTING</h2>
-      <p role="status" aria-live="polite">{{ locationNotice() }}</p>
-      <button type="button" class="btn btn-hivis-primary" [disabled]="locationBusy()"
-        (click)="reportLocation()">{{ locationBusy() ? 'Reporting location…' : 'Report my location' }}</button>
-      @if (locationError()) {
-        <p class="field-error-msg" role="alert">{{ locationError() }}</p>
+  }
+
+  <section class="board__shift" aria-label="Your shift">
+    <div class="board__switch" [attr.aria-busy]="availabilityBusy() ? 'true' : null">
+      <div class="board__switch-text">
+        <h2 class="board__switch-title" id="duty-title">On duty</h2>
+        <p class="board__switch-line" id="duty-line" role="status" aria-live="polite">
+          @if (availabilityLoading()) {
+            Checking whether you are on duty…
+          } @else if (availabilitySaving()) {
+            Saving…
+          } @else if (available() === null) {
+            We could not confirm whether you are on duty.
+          } @else if (available()) {
+            You are on duty. Dispatch can give you new parcels.
+          } @else {
+            You are off duty. Dispatch will not give you new parcels.
+          }
+        </p>
+      </div>
+      <button
+        type="button"
+        class="switch"
+        role="switch"
+        [attr.aria-checked]="available() === true"
+        aria-labelledby="duty-title"
+        aria-describedby="duty-line"
+        [disabled]="availabilityBusy() || available() === null"
+        (click)="toggleAvailability()"
+      >
+        <span class="switch__track" aria-hidden="true"><span class="switch__thumb"></span></span>
+        <span class="switch__state" aria-hidden="true">{{ available() ? 'On' : 'Off' }}</span>
+      </button>
+      @if (availabilityError(); as message) {
+        <div class="alert alert--danger board__switch-alert" role="alert">
+          <div class="stack stack-2">
+            <p>{{ message }}</p>
+            <div>
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm"
+                [disabled]="availabilityBusy()"
+                (click)="reloadAvailability()"
+              >
+                Try again
+              </button>
+            </div>
+          </div>
+        </div>
       }
-      <p class="integration-notice-caption">Sends one GPS position when you press the button. No continuous tracking.</p>
+    </div>
+
+    <div class="board__switch">
+      <div class="board__switch-text">
+        <h2 class="board__switch-title" id="location-title">Share my location while I deliver</h2>
+        <p class="board__switch-line" id="location-line" role="status" aria-live="polite">
+          @if (locationNotice()) {
+            {{ locationNotice() }}
+          } @else if (sharingLocation()) {
+            On. Your position is sent about once a minute while this page is open.
+          } @else {
+            Off. Turn it on when you set out, so customers can follow their parcel.
+          }
+        </p>
+      </div>
+      <button
+        type="button"
+        class="switch"
+        role="switch"
+        [attr.aria-checked]="sharingLocation()"
+        aria-labelledby="location-title"
+        aria-describedby="location-line"
+        (click)="toggleLocationSharing()"
+      >
+        <span class="switch__track" aria-hidden="true"><span class="switch__thumb"></span></span>
+        <span class="switch__state" aria-hidden="true">{{ sharingLocation() ? 'On' : 'Off' }}</span>
+      </button>
+      @if (locationError(); as message) {
+        <p class="field__error board__switch-alert" role="alert">{{ message }}</p>
+      }
     </div>
   </section>
 
-  <!-- Global Action Notice Banner -->
-  @if (actionNotice()) {
-    <div class="notice-banner" role="status" aria-live="polite">
-      <div class="notice-inner">
-        <span class="notice-icon" aria-hidden="true">ℹ</span>
-        <span class="notice-text">{{ actionNotice() }}</span>
-        <button
-          type="button"
-          class="notice-close"
-          (click)="dismissNotice()"
-          aria-label="Dismiss notice"
-        >
-          ✕
-        </button>
+  @if (loading()) {
+    <div class="board__grid">
+      <div class="card board__detail"><app-skeleton label="Loading your route" [lines]="5" /></div>
+      <div class="board__stops"><app-skeleton label="Loading your stops" [lines]="4" /></div>
+    </div>
+  } @else if (error(); as message) {
+    <div class="alert alert--danger" role="alert">
+      <div class="stack stack-3">
+        <div>
+          <strong>Your route did not load</strong>
+          <p>{{ message }}</p>
+        </div>
+        <div>
+          <button type="button" class="btn btn-secondary btn-sm" (click)="reload()">Try again</button>
+        </div>
       </div>
     </div>
-  }
-
-  <div class="courier-feedback">
-    <button type="button" class="btn btn-secondary" [disabled]="busy()" (click)="reload()">
-      Refresh deliveries
-    </button>
-    @if (busy() && !loading()) {
-      <p role="status">Submitting and refreshing delivery state…</p>
-    }
-    @if (actionError()) {
-      <p class="field-error-msg" role="alert">{{ actionError() }}</p>
-    }
-    @if (formError()) {
-      <p class="field-error-msg" role="alert">{{ formError() }}</p>
-    }
-  </div>
-
-  <!-- Error State -->
-  @if (error()) {
-    <section class="state-container state-container--error" role="alert">
-      <div class="state-card">
-        <span class="state-icon" aria-hidden="true">⚠</span>
-        <h2>Route Manifest Error</h2>
-        <p>{{ error() }}</p>
-        <button type="button" class="btn btn-secondary" (click)="reload()">Retry loading</button>
-      </div>
-    </section>
-  }
-
-  <!-- Loading State -->
-  @if (loading()) {
-    <section class="state-container" aria-busy="true" aria-label="Loading route stops">
-      <div class="state-card">
-        <div class="route-spinner" aria-hidden="true"></div>
-        <h2>Loading Route Manifest...</h2>
-        <p>Loading your authenticated Courier assignments...</p>
-      </div>
-    </section>
-  }
-
-  <!-- Main View: Today's Deliveries -->
-  @if (!loading() && !error() && activeTab() === 'today') {
-    @if (stops().length === 0) {
-      <!-- Empty State -->
-      <section class="state-container state-container--empty">
-        <div class="state-card">
-          <span class="state-icon" aria-hidden="true">📦</span>
-          <h2>No Deliveries Assigned</h2>
-          <p>
-            You have no pending assignments on your route for today. Stand by or contact your
-            dispatch team.
+  } @else if (stops().length === 0) {
+    <app-empty-state
+      icon="bike"
+      heading="No parcels on your route today"
+      message="When dispatch gives you a parcel it shows up here. Make sure you are on duty."
+    >
+      <button type="button" class="btn btn-secondary" (click)="reload()">Refresh route</button>
+    </app-empty-state>
+  } @else {
+    <div class="board__grid">
+      @if (selectedStop(); as current) {
+        <section class="card board__detail" aria-labelledby="stop-heading">
+          <div class="board__detail-top">
+            <p class="board__eyebrow">
+              @if (current.assignmentId === nextStop()?.assignmentId) {
+                Next stop
+              } @else {
+                Stop {{ current.stopNumber }} of {{ totalStops() }}
+              }
+            </p>
+            <span [class]="'badge badge--dot ' + statusBadgeClass(current.status)">
+              {{ statusLabel(current.status) }}
+            </span>
+          </div>
+          <h2 class="board__ref ref" id="stop-heading" tabindex="-1" #stopHeading>
+            {{ current.trackingNo || 'Tracking number not given yet' }}
+          </h2>
+          <ul class="board__facts">
+            @if (routeText(current); as route) {
+              <li><app-icon name="route" /> {{ route }}</li>
+            }
+            <li><app-icon name="clock" /> Given to you {{ current.assignedAt | when }}</li>
+            @if (current.completedAt) {
+              <li><app-icon name="circle-check" /> Finished {{ current.completedAt | when }}</li>
+            }
+            @if (current.failureReason) {
+              <li><app-icon name="circle-alert" /> {{ failureReasonLabel(current.failureReason) }}</li>
+            }
+          </ul>
+          <p class="muted small board__note">
+            The recipient's name and address are on the parcel label.
           </p>
-          <button type="button" class="btn btn-primary" (click)="reload()">
-            Refresh deliveries
-          </button>
-        </div>
-      </section>
-    } @else {
-      <main class="courier-main-grid" role="main">
-        <!-- Left Panel: Numbered Route Stops & Transit Line -->
-        <section class="route-board-panel" aria-label="Assigned route stops">
-          <div class="panel-header">
-            <h2 class="panel-title">
-              ROUTE &bull; <span class="mono">{{ totalStops() }} STOPS</span>
-            </h2>
-            <span class="panel-subtitle">{{ pendingStops() }} remaining on manifest</span>
-          </div>
 
-          <!-- Transit Line List -->
-          <div class="transit-line-container" role="list">
-            @for (stop of stops(); track stop.assignmentId; let isLast = $last) {
-              <div
-                class="stop-row"
-                [class.stop-row--selected]="selectedStop()?.stopNumber === stop.stopNumber"
-                [class.stop-row--delivered]="stop.status === 'DELIVERED'"
-                [class.stop-row--failed]="stop.status === 'FAILED'"
-                role="listitem"
-              >
-                <!-- Numbered Node with connecting transit rail line -->
-                <div class="transit-node-col">
-                  <div class="stop-badge-circle mono">
-                    @if (stop.status === 'DELIVERED') {
-                      <span aria-label="Completed stop">✓</span>
-                    } @else if (stop.status === 'FAILED') {
-                      <span aria-label="Failed stop">✕</span>
-                    } @else {
-                      <span>{{ stop.stopNumber }}</span>
-                    }
-                  </div>
-                  @if (!isLast) {
-                    <div class="transit-rail-line" aria-hidden="true"></div>
-                  }
-                </div>
-
-                <!-- Stop Description and Action Trigger -->
-                <button
-                  type="button"
-                  class="stop-card-btn"
-                  (click)="selectStop(stop)"
-                  [disabled]="busy()"
-                  [attr.aria-current]="
-                    selectedStop()?.stopNumber === stop.stopNumber ? 'true' : null
-                  "
-                >
-                  <div class="stop-card-info">
-                    <span class="stop-address">{{ stop.trackingNo || stop.parcelId }}</span>
-                    <span class="stop-type-tag">Parcel assignment {{ stop.stopNumber }}</span>
-                  </div>
-                  <div class="stop-card-status">
-                    <span
-                      class="status-pill mono"
-                      [class.status-pill--done]="stop.status === 'DELIVERED'"
-                      [class.status-pill--failed]="stop.status === 'FAILED'"
-                      >{{ statusLabel(stop.status) }}</span
-                    >
-                  </div>
+          @if (actionNotice(); as notice) {
+            <div class="alert alert--success" role="status" aria-live="polite">
+              <div class="board__notice">
+                <p>{{ notice }}</p>
+                <button type="button" class="icon-btn" aria-label="Dismiss message" (click)="dismissNotice()">
+                  <app-icon name="x" />
                 </button>
               </div>
-            }
-          </div>
-        </section>
-
-        <!-- Right Panel: Current Selected Stop Details & Delivery Actions -->
-        @if (selectedStop(); as current) {
-          <section class="delivery-details-panel" aria-label="Selected stop details">
-            <!-- Waybill Header Stub -->
-            <div class="waybill-stub-header">
-              <div class="stub-meta-row">
-                <span class="stub-stop-indicator mono">STOP {{ current.stopNumber }}</span>
-                <span class="stub-action-tag">{{ statusLabel(current.status) }}</span>
-              </div>
-              <h1 class="stub-destination-address">
-                {{ current.trackingNo || 'Parcel assignment' }}
-              </h1>
-              <div class="stub-recipient-row">
-                <span class="tracking-code-pill mono">{{ current.parcelId }}</span>
-              </div>
-              <p class="integration-notice-caption">
-                Assigned {{ current.assignedAt | date: 'medium' }}. Recipient and address details
-                are not provided by the Courier API.
-              </p>
-              <p class="integration-notice-caption">
-                Numbering follows the returned list; it is not an optimized route.
-              </p>
             </div>
-            <div class="proof-section">
-              <h2 class="section-heading">DELIVERY STATUS</h2>
-              <p role="status">Current status: {{ statusLabel(current.status) }}</p>
-              <div class="action-btn-row">
-                @for (status of progressActions(); track status) {
-                  <button
-                    type="button"
-                    class="btn btn-hivis-primary"
-                    [disabled]="blocked()"
-                    (click)="markStatusAction(status)"
-                  >
-                    Mark {{ statusLabel(status) }}
-                  </button>
-                }
-              </div>
-              @if (allowedStatuses().length === 0) {
-                <p>No delivery actions are available for this assignment.</p>
-              }
-              @if (current.failureReason) {
-                <p>Failure reason: {{ current.failureReason }}</p>
-              }
-            </div>
-
-            @if (allowedStatuses().includes('DELIVERED')) {
-              <!-- Proof of Delivery Section (Page 5 Design) -->
-              <div class="proof-section">
-                <h2 class="section-heading">PHOTO OF PARCEL AT DOOR</h2>
-
-                <!-- Upload Area / Image Preview -->
-                @if (!proofPhotoUrl()) {
-                  <label class="photo-dropzone" for="proof-file-input" tabindex="0">
-                    <div class="dropzone-content">
-                      <span class="camera-icon" aria-hidden="true">📷</span>
-                      <span class="dropzone-text">Take or select a proof photo</span>
-                      <span class="dropzone-hint">Supports JPG, PNG, WebP up to 5MB</span>
-                    </div>
-                    <input
-                      type="file"
-                      id="proof-file-input"
-                      class="sr-only"
-                      accept="image/jpeg,image/jpg,image/png,image/webp"
-                      capture="environment"
-                      [disabled]="blocked()"
-                      (change)="onPhotoSelected($event)"
-                    />
-                  </label>
-                } @else {
-                  <div class="photo-preview-container">
-                    <img
-                      [src]="proofPhotoUrl()"
-                      alt="Captured proof of delivery at door"
-                      class="proof-img-preview"
-                    />
-                    <div class="preview-actions">
-                      <span class="preview-file-name mono">{{ proofPhoto()?.name }}</span>
-                      <button
-                        type="button"
-                        class="btn btn-sm btn-ghost-danger"
-                        (click)="removePhoto()"
-                        [disabled]="blocked()"
-                        aria-label="Remove captured photo"
-                      >
-                        ✕ Remove Photo
-                      </button>
-                    </div>
-                  </div>
-                }
-
-                @if (photoError()) {
-                  <p class="field-error-msg" role="alert">{{ photoError() }}</p>
-                }
-
-                <!-- Received By Field -->
-                <div class="field-group">
-                  <label for="received-by-input" class="field-label">RECEIVED BY</label>
-                  <input
-                    type="text"
-                    id="received-by-input"
-                    class="field-input"
-                    placeholder="Recipient full name"
-                    maxlength="100"
-                    [disabled]="blocked()"
-                    [ngModel]="receivedBy()"
-                    (ngModelChange)="receivedBy.set($event)"
-                    required
-                  />
-                </div>
-
-                <!-- Optional Delivery Code Field -->
-                <div class="field-group">
-                  <label for="delivery-code-input" class="field-label">
-                    DELIVERY CODE <span class="label-opt">(OPTIONAL)</span>
-                  </label>
-                  <input
-                    type="text"
-                    id="delivery-code-input"
-                    class="field-input mono"
-                    placeholder="Optional OTP (not verified by this API)"
-                    [disabled]="blocked()"
-                    maxlength="10"
-                    [ngModel]="deliveryCode()"
-                    (ngModelChange)="deliveryCode.set($event)"
-                  />
-                </div>
-
-                <!-- Primary Action: Mark Delivered -->
-                <div class="action-btn-row">
-                  <button
-                    type="button"
-                    class="btn btn-hivis-primary"
-                    (click)="markDeliveredAction()"
-                    [disabled]="blocked()"
-                  >
-                    {{ busy() ? 'Submitting…' : 'Mark delivered' }}
-                  </button>
-                </div>
-              </div>
-            }
-
-            @if (allowedStatuses().includes('FAILED')) {
-              <!-- Failed Delivery Section (Collapsible Accordion) -->
-              <div class="failed-delivery-accordion">
-                <button
-                  type="button"
-                  class="accordion-trigger"
-                  (click)="toggleFailedSection()"
-                  [disabled]="blocked()"
-                  [attr.aria-expanded]="showFailedSection()"
-                >
-                  <span>Delivery problem? Report delivery failure</span>
-                  <span class="accordion-arrow" aria-hidden="true">{{
-                    showFailedSection() ? '▲' : '▼'
-                  }}</span>
-                </button>
-
-                @if (showFailedSection()) {
-                  <div class="accordion-content">
-                    <div class="field-group">
-                      <label for="failure-reason-select" class="field-label">FAILURE REASON</label>
-                      <select
-                        id="failure-reason-select"
-                        [disabled]="blocked()"
-                        required
-                        class="field-input"
-                        [ngModel]="failureReason()"
-                        (ngModelChange)="failureReason.set($event)"
-                      >
-                        <option value="">Select a failure reason</option>
-                        @for (reason of failureReasons; track reason.code) {
-                          <option [value]="reason.code">{{ reason.label }}</option>
-                        }
-                      </select>
-                    </div>
-
-                    <button
-                      type="button"
-                      class="btn btn-danger-action"
-                      (click)="markFailedAction()"
-                      [disabled]="blocked()"
-                    >
-                      Confirm Delivery Failure
+          }
+          @if (actionError(); as message) {
+            <div class="alert alert--danger" role="alert">
+              <div class="stack stack-2">
+                <p>{{ message }}</p>
+                @if (needsRefresh()) {
+                  <div>
+                    <button type="button" class="btn btn-secondary btn-sm" [disabled]="busy()" (click)="reload()">
+                      Refresh route
                     </button>
                   </div>
                 }
               </div>
-            }
-          </section>
-        }
-      </main>
-    }
-  }
-
-  <!-- View: History Tab -->
-  @if (!loading() && !error() && activeTab() === 'history') {
-    <main class="courier-history-view" role="main">
-      <div class="history-container">
-        <div class="panel-header">
-          <h2 class="panel-title">TODAY'S RESULTS</h2>
-          <span class="panel-subtitle"
-            >Delivered and failed assignments returned by today's API</span
-          >
-        </div>
-
-        <div class="history-list" role="list">
-          @for (item of courierService.historyStops(); track item.assignmentId) {
-            <div class="history-item-card" role="listitem">
-              <div class="history-item-left">
-                <span
-                  class="history-status-badge mono"
-                  [class.status-badge--success]="item.status === 'DELIVERED'"
-                  [class.status-badge--danger]="item.status === 'FAILED'"
-                >
-                  {{ item.status }}
-                </span>
-                <div class="history-item-details">
-                  <span class="history-address">{{ item.trackingNo || item.parcelId }}</span>
-                  <span class="history-meta mono">
-                    {{ item.failureReason || item.parcelId }}
-                  </span>
-                </div>
-              </div>
-              <div class="history-item-right mono">
-                {{
-                  item.completedAt
-                    ? (item.completedAt | date: 'short')
-                    : 'Completion time unavailable'
-                }}
-              </div>
-            </div>
-          } @empty {
-            <div class="empty-history-notice">
-              <p>No delivered or failed assignments in today's results.</p>
             </div>
           }
+
+          @if (primaryAction(); as primary) {
+            <div class="board__actions">
+              <button
+                type="button"
+                class="btn btn-primary btn-lg btn-block"
+                [disabled]="blocked()"
+                [attr.aria-busy]="submitting() ? 'true' : null"
+                (click)="markStatusAction(primary)"
+              >
+                {{ submitting() ? 'Saving…' : actionLabel(primary) }}
+              </button>
+              @for (status of secondaryActions(); track status) {
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-lg btn-block"
+                  [disabled]="blocked()"
+                  (click)="markStatusAction(status)"
+                >
+                  {{ actionLabel(status) }}
+                </button>
+              }
+            </div>
+          }
+
+          @if (allowedStatuses().includes('DELIVERED')) {
+            <fieldset class="form-section board__proof">
+              <legend>Proof of delivery</legend>
+
+              <div class="field">
+                <span class="field__label" id="photo-label">
+                  Photo of the parcel at the door <span class="field__req" aria-hidden="true">*</span>
+                </span>
+                @if (proofPhotoUrl(); as url) {
+                  <figure class="board__photo">
+                    <img [src]="url" alt="Your photo of the parcel at the door" width="640" height="480" />
+                    <figcaption class="board__photo-bar">
+                      <span class="small muted truncate">{{ proofPhoto()?.name }}</span>
+                      <button
+                        type="button"
+                        class="btn btn-ghost btn-sm board__remove"
+                        [disabled]="blocked()"
+                        (click)="removePhoto()"
+                      >
+                        <app-icon name="trash-2" /> Remove photo
+                      </button>
+                    </figcaption>
+                  </figure>
+                } @else {
+                  <label class="board__camera" for="proof-file-input">
+                    <app-icon name="camera" size="lg" />
+                    <span class="board__camera-text">Take a photo</span>
+                    <span class="small muted">JPG, PNG or WebP, up to 5 MB</span>
+                    <input
+                      type="file"
+                      id="proof-file-input"
+                      class="visually-hidden"
+                      accept="image/jpeg,image/jpg,image/png,image/webp"
+                      capture="environment"
+                      aria-labelledby="photo-label"
+                      aria-describedby="photo-error"
+                      [disabled]="blocked()"
+                      (change)="onPhotoSelected($event)"
+                    />
+                  </label>
+                }
+                @if (photoError(); as message) {
+                  <p class="field__error" id="photo-error" role="alert">{{ message }}</p>
+                }
+              </div>
+
+              <div class="field">
+                <label for="received-by-input" class="field__label">
+                  Received by <span class="field__req" aria-hidden="true">*</span>
+                </label>
+                <input
+                  type="text"
+                  id="received-by-input"
+                  class="input"
+                  placeholder="e.g. Nimali Perera"
+                  autocomplete="off"
+                  autocapitalize="words"
+                  enterkeyhint="next"
+                  maxlength="100"
+                  required
+                  aria-describedby="received-by-hint"
+                  [disabled]="blocked()"
+                  [ngModel]="receivedBy()"
+                  (ngModelChange)="receivedBy.set($event)"
+                />
+                <p class="field__hint" id="received-by-hint">The person who took the parcel from you.</p>
+              </div>
+
+              <div class="field">
+                <label for="delivery-code-input" class="field__label">
+                  Delivery code <span class="field__opt">(optional)</span>
+                </label>
+                <input
+                  type="text"
+                  id="delivery-code-input"
+                  class="input mono"
+                  placeholder="e.g. 4821"
+                  autocomplete="one-time-code"
+                  autocapitalize="characters"
+                  spellcheck="false"
+                  enterkeyhint="done"
+                  maxlength="10"
+                  aria-describedby="delivery-code-hint"
+                  [disabled]="blocked()"
+                  [ngModel]="deliveryCode()"
+                  (ngModelChange)="deliveryCode.set($event)"
+                />
+                <p class="field__hint" id="delivery-code-hint">Only if the recipient gives you one.</p>
+              </div>
+
+              @if (formError() && !showFailedSection()) {
+                <p class="field__error" role="alert">{{ formError() }}</p>
+              }
+
+              <button
+                type="button"
+                class="btn btn-primary btn-lg btn-block board__deliver"
+                [disabled]="blocked()"
+                [attr.aria-busy]="submitting() ? 'true' : null"
+                (click)="markDeliveredAction()"
+              >
+                {{ submitting() ? 'Saving…' : 'Mark delivered' }}
+              </button>
+            </fieldset>
+          }
+
+          @if (allowedStatuses().includes('FAILED')) {
+            <div class="board__failed">
+              <button
+                type="button"
+                class="btn btn-ghost btn-lg btn-block board__failed-toggle"
+                aria-controls="failure-panel"
+                [attr.aria-expanded]="showFailedSection()"
+                [disabled]="blocked()"
+                (click)="toggleFailedSection()"
+              >
+                <app-icon name="circle-alert" />
+                Could not deliver
+                <app-icon [name]="showFailedSection() ? 'chevron-up' : 'chevron-down'" />
+              </button>
+              @if (showFailedSection()) {
+                <fieldset class="form-section board__reasons" id="failure-panel" aria-describedby="failure-hint">
+                  <legend>What happened?</legend>
+                  <div class="option-grid board__reason-grid">
+                    @for (reason of failureReasons; track reason.code) {
+                      <label class="option">
+                        <input
+                          type="radio"
+                          name="failure-reason"
+                          [value]="reason.code"
+                          [checked]="failureReason() === reason.code"
+                          [disabled]="blocked()"
+                          (change)="failureReason.set(reason.code)"
+                        />
+                        <span class="option__body"><span class="option__title">{{ reason.label }}</span></span>
+                      </label>
+                    }
+                  </div>
+                  <p class="field__hint" id="failure-hint">The customer and dispatch see this reason.</p>
+                  @if (formError() && showFailedSection()) {
+                    <p class="field__error" role="alert">{{ formError() }}</p>
+                  }
+                  <button
+                    type="button"
+                    class="btn btn-danger btn-lg btn-block"
+                    [disabled]="blocked()"
+                    (click)="markFailedAction()"
+                  >
+                    Report failed delivery
+                  </button>
+                </fieldset>
+              }
+            </div>
+          }
+
+          @if (allowedStatuses().length === 0) {
+            <p class="board__done-line">
+              @if (current.status === 'DELIVERED') {
+                Delivered. Nothing more to do for this parcel.
+              } @else {
+                Nothing more to do for this parcel.
+              }
+            </p>
+          }
+        </section>
+      }
+
+      <section class="board__stops" aria-labelledby="stops-heading">
+        <h2 class="visually-hidden" id="stops-heading">Your stops</h2>
+
+        @if (nextStop(); as stop) {
+          <h3 class="board__group">Next stop</h3>
+          <ol class="board__list" role="list">
+            <ng-container *ngTemplateOutlet="stopItem; context: { $implicit: stop, next: true }" />
+          </ol>
+        }
+        @if (laterStops().length > 0) {
+          <h3 class="board__group">Later</h3>
+          <ol class="board__list" role="list">
+            @for (stop of laterStops(); track stop.assignmentId) {
+              <ng-container *ngTemplateOutlet="stopItem; context: { $implicit: stop, next: false }" />
+            }
+          </ol>
+        }
+        @if (finishedStops().length > 0) {
+          <h3 class="board__group">Finished</h3>
+          <ol class="board__list" role="list">
+            @for (stop of finishedStops(); track stop.assignmentId) {
+              <ng-container *ngTemplateOutlet="stopItem; context: { $implicit: stop, next: false }" />
+            }
+          </ol>
+        }
+      </section>
+    </div>
+
+    <section class="board__results" aria-labelledby="results-heading">
+      <h2 class="board__results-title" id="results-heading">Today's results</h2>
+      <div class="board__kpis">
+        <div class="kpi">
+          <span class="kpi__label">Delivered</span>
+          <span class="kpi__value">{{ completedStops() }}</span>
+        </div>
+        <div class="kpi">
+          <span class="kpi__label">Could not deliver</span>
+          <span class="kpi__value">{{ failedStops() }}</span>
+        </div>
+        <div class="kpi">
+          <span class="kpi__label">Still to do</span>
+          <span class="kpi__value">{{ pendingStops() }}</span>
         </div>
       </div>
-    </main>
+    </section>
   }
 </div>
+
+<ng-template #stopItem let-stop let-next="next">
+  <li class="board__item" [class.board__item--next]="next" [class.board__item--done]="stop.status === 'DELIVERED'">
+    <button
+      type="button"
+      class="board__stop"
+      [attr.aria-current]="selectedStop()?.assignmentId === stop.assignmentId ? 'true' : null"
+      [disabled]="busy()"
+      (click)="selectStop(stop)"
+    >
+      <span class="board__num" aria-hidden="true">
+        @switch (stop.status) {
+          @case ('DELIVERED') {
+            <app-icon name="check" />
+          }
+          @case ('FAILED') {
+            <app-icon name="x" />
+          }
+          @default {
+            {{ stop.stopNumber }}
+          }
+        }
+      </span>
+      <span class="board__stop-body">
+        <span class="board__stop-ref ref">{{ stop.trackingNo || 'Tracking number not given yet' }}</span>
+        <span class="board__stop-meta">
+          @if (routeText(stop); as route) {
+            {{ route }}
+          } @else {
+            Stop {{ stop.stopNumber }}
+          }
+          @if (stop.status === 'FAILED' && stop.failureReason) {
+            · {{ failureReasonLabel(stop.failureReason) }}
+          } @else if (stop.completedAt) {
+            · {{ stop.completedAt | when: 'time' }}
+          }
+        </span>
+      </span>
+      <span [class]="'badge badge--dot ' + statusBadgeClass(stop.status)">{{ statusLabel(stop.status) }}</span>
+    </button>
+  </li>
+</ng-template>

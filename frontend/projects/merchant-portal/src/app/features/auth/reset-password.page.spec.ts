@@ -35,13 +35,13 @@ describe('ResetPasswordPage', () => {
 
   it('renders password inputs and updates rules as user types', () => {
     const f = create();
-    expect(inputByLabel(f, 'NEW PASSWORD')).toBeTruthy();
-    expect(inputByLabel(f, 'CONFIRM NEW PASSWORD')).toBeTruthy();
+    expect(inputByLabel(f, 'New password')).toBeTruthy();
+    expect(inputByLabel(f, 'Confirm new password')).toBeTruthy();
 
     const rules = () => Array.from(element(f).querySelectorAll('.rules li'));
     expect(rules().every((rule) => !rule.classList.contains('rules__met'))).toBeTrue();
 
-    type(inputByLabel(f, 'NEW PASSWORD'), 'ValidPass123!');
+    type(inputByLabel(f, 'New password'), 'ValidPass123!');
     f.detectChanges();
 
     expect(rules().every((rule) => rule.classList.contains('rules__met'))).toBeTrue();
@@ -49,17 +49,17 @@ describe('ResetPasswordPage', () => {
 
   it('shows error when token is missing', () => {
     const f = create('');
-    buttonByText(f, 'UPDATE PASSWORD').click();
+    buttonByText(f, 'Save new password').click();
     f.detectChanges();
 
-    expect(element(f).textContent).toContain('Password reset token is missing');
+    expect(element(f).textContent).toContain('This reset link is incomplete');
   });
 
   it('submits valid password reset and displays success banner', () => {
     const f = create('my-secret-token');
-    type(inputByLabel(f, 'NEW PASSWORD'), 'SecretPassword123!');
-    type(inputByLabel(f, 'CONFIRM NEW PASSWORD'), 'SecretPassword123!');
-    buttonByText(f, 'UPDATE PASSWORD').click();
+    type(inputByLabel(f, 'New password'), 'SecretPassword123!');
+    type(inputByLabel(f, 'Confirm new password'), 'SecretPassword123!');
+    buttonByText(f, 'Save new password').click();
     f.detectChanges();
 
     const req = http.expectOne('/api/v1/auth/reset-password');

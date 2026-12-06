@@ -1,149 +1,229 @@
 <div class="page">
-  <header class="page__header">
+  <header class="page-head">
     <div>
       <h1>Audit log</h1>
-      <p class="page__lead">
-        A tamper-evident record of admin and security actions. Records can be read but never changed or deleted.
+      <p class="page-head__lead">
+        Who did what, and when: sign-ups, role changes, merchant decisions and other actions that matter. Records can be
+        read but never changed or removed.
       </p>
+      <p class="page-head__count" aria-live="polite">{{ countLabel() }}</p>
     </div>
-    <button type="button" class="btn btn-ghost btn-sm" [disabled]="loading()" (click)="load()">
-      {{ loading() ? 'Refreshing…' : 'Refresh' }}
-    </button>
-  </header>
-
-  <section class="card stack" aria-labelledby="audit-verify-title">
-    <div class="verify">
-      <div>
-        <h2 id="audit-verify-title" class="verify__title">Integrity check</h2>
-        <p class="muted small">
-          Re-computes every record's hash from the first record on and reports the first one that does not match.
-        </p>
-      </div>
-      <button type="button" class="btn btn-sm" [disabled]="verifying()" (click)="verifyChain()">
-        {{ verifying() ? 'Verifying…' : 'Verify chain' }}
+    <div class="page-head__actions">
+      <button
+        type="button"
+        class="btn btn-secondary"
+        [disabled]="loading()"
+        [attr.aria-busy]="loading() ? 'true' : null"
+        (click)="load()"
+      >
+        @if (!loading()) {
+          <svg class="icon" aria-hidden="true"><use href="img/icons.svg#refresh-cw" /></svg>
+        }
+        {{ loading() ? 'Refreshing' : 'Refresh' }}
       </button>
     </div>
-    <app-error-alert [error]="verifyError()" />
-    @if (verification(); as v) {
-      @if (v.valid) {
-        <div class="alert alert--success" role="status">
-          Chain intact: {{ v.checked }} records checked, none altered.
-        </div>
-      } @else {
-        <div class="alert alert--danger" role="alert">
-          Chain broken at record {{ v.firstBrokenSeq }}: {{ v.reason }}. {{ v.checked }} records were checked
-          before it was found.
-        </div>
+  </header>
+
+  <section class="integrity" aria-labelledby="audit-verify-title">
+    <svg class="icon integrity__icon" aria-hidden="true"><use href="img/icons.svg#shield-check" /></svg>
+    <div class="integrity__text">
+      <h2 id="audit-verify-title" class="integrity__title">Integrity check</h2>
+      <p>Confirms that no record was changed or removed after it was written. It reads the whole log, so it can take a moment.</p>
+    </div>
+    <button
+      type="button"
+      class="btn btn-secondary integrity__action"
+      [disabled]="verifying()"
+      [attr.aria-busy]="verifying() ? 'true' : null"
+      (click)="verifyChain()"
+    >
+      {{ verifying() ? 'Checking' : 'Check integrity' }}
+    </button>
+    <div class="integrity__result" aria-live="polite">
+      <app-error-alert heading="We could not run the check" [error]="verifyError()" />
+      @if (verification(); as v) {
+        @if (v.valid) {
+          <div class="alert alert--success">
+            <svg class="icon" aria-hidden="true"><use href="img/icons.svg#circle-check" /></svg>
+            <div>
+              <strong>The log is intact</strong>
+              All {{ v.checked }} records match. Checked at {{ verifiedAt() }}.
+            </div>
+          </div>
+        } @else {
+          <div class="alert alert--danger" role="alert">
+            <svg class="icon" aria-hidden="true"><use href="img/icons.svg#triangle-alert" /></svg>
+            <div>
+              <strong>Record {{ v.firstBrokenSeq }} does not match</strong>
+              {{ v.reason }}. {{ v.checked }} records were checked before it was found. Tell the team that runs the
+              servers straight away.
+            </div>
+          </div>
+        }
       }
-    }
+    </div>
   </section>
 
   <form
-    class="toolbar card"
+    class="toolbar filters"
+    role="search"
+    aria-label="Filter audit records"
     [formGroup]="filters"
     (ngSubmit)="applyFilters()"
-    aria-label="Filter audit records"
     novalidate
   >
     <div class="filter">
-      <label for="al-action">Action</label>
-      <input
-        id="al-action"
-        type="text"
-        formControlName="action"
-        placeholder="MERCHANT_APPROVED"
-        autocomplete="off"
-        spellcheck="false"
-      />
-    </div>
-    <div class="filter">
-      <label for="al-actor">Actor</label>
-      <input
-        id="al-actor"
-        type="text"
-        formControlName="actor"
-        placeholder="User id"
-        autocomplete="off"
-        spellcheck="false"
-      />
-    </div>
-    <div class="filter">
-      <label for="al-entity-type">Entity type</label>
-      <select id="al-entity-type" formControlName="entityType">
-        <option value="">Any type</option>
-        @for (type of entityTypes; track type) {
-          <option [value]="type">{{ type }}</option>
+      <label class="field__label" for="al-action">What happened</label>
+      <select id="al-action" class="input" formControlName="action">
+        <option value="">Anything</option>
+        @for (action of actions; track action) {
+          <option [value]="action">{{ actionLabel(action) }}</option>
         }
       </select>
     </div>
     <div class="filter">
-      <label for="al-entity-id">Entity id</label>
+      <label class="field__label" for="al-actor">Done by</label>
+      @if (peopleOptions().length > 0) {
+        <select id="al-actor" class="input" formControlName="actor">
+          <option value="">Anyone</option>
+          @for (person of peopleOptions(); track person.id) {
+            <option [value]="person.id">{{ person.fullName }}</option>
+          }
+        </select>
+      } @else {
+        <input
+          id="al-actor"
+          class="input"
+          type="text"
+          formControlName="actor"
+          placeholder="Paste an account reference"
+          autocomplete="off"
+          spellcheck="false"
+        />
+      }
+    </div>
+    <div class="filter">
+      <label class="field__label" for="al-entity-type">Concerning</label>
+      <select id="al-entity-type" class="input" formControlName="entityType">
+        <option value="">Any kind of record</option>
+        @for (type of entityTypes; track type) {
+          <option [value]="type">{{ entityLabel(type) }}</option>
+        }
+      </select>
+    </div>
+    <div class="filter">
+      <label class="field__label" for="al-from">From</label>
+      <input id="al-from" class="input" type="date" formControlName="from" />
+    </div>
+    <div class="filter">
+      <label class="field__label" for="al-to">To</label>
       <input
-        id="al-entity-id"
-        type="text"
-        formControlName="entityId"
-        autocomplete="off"
-        spellcheck="false"
+        id="al-to"
+        class="input"
+        type="date"
+        formControlName="to"
+        [attr.aria-invalid]="dateRangeError() ? 'true' : null"
+        [attr.aria-describedby]="dateRangeError() ? 'al-range-error' : null"
       />
     </div>
-    <div class="filter">
-      <label for="al-from">From</label>
-      <input id="al-from" type="date" formControlName="from" />
-    </div>
-    <div class="filter">
-      <label for="al-to">To</label>
-      <input id="al-to" type="date" formControlName="to" />
-    </div>
-    <div class="toolbar__actions cluster">
-      <button type="submit" class="btn btn-primary">Apply filters</button>
-      <button type="button" class="btn btn-ghost" (click)="resetFilters()">Reset</button>
+    <details class="filter more-filters" [open]="!!filters.controls.entityId.value">
+      <summary>More filters</summary>
+      <div class="filter">
+        <label class="field__label" for="al-entity-id">Record reference</label>
+        <input
+          id="al-entity-id"
+          class="input"
+          type="text"
+          formControlName="entityId"
+          placeholder="Paste the full reference"
+          autocomplete="off"
+          spellcheck="false"
+          aria-describedby="al-entity-id-hint"
+        />
+        <p class="field__hint" id="al-entity-id-hint">Copy it from Technical details in a record.</p>
+      </div>
+    </details>
+    @if (dateRangeError()) {
+      <p class="field__error filters__error" id="al-range-error" role="alert">
+        The From date must not be after the To date. Pick an earlier From date or a later To date.
+      </p>
+    }
+    <div class="toolbar__actions">
+      <button type="submit" class="btn btn-dark">Apply filters</button>
+      @if (hasFilters()) {
+        <button type="button" class="btn btn-ghost" (click)="resetFilters()">Clear filters</button>
+      }
     </div>
   </form>
-  @if (filters.hasError('dateRange')) {
-    <p class="alert alert--warning" role="alert">The “From” date must not be after the “To” date.</p>
-  }
 
-  <app-error-alert [error]="error()" [retryable]="true" (retry)="load()" />
+  <app-error-alert
+    heading="We could not load the audit log"
+    [error]="error()"
+    [retryable]="true"
+    (retry)="load()"
+  />
 
   @if (result(); as page) {
     @if (page.content.length === 0) {
-      <app-empty-state
-        heading="No audit records found"
-        message="Nothing matches these filters. Records appear here as admins and the system perform audited actions."
-      />
+      @if (hasFilters()) {
+        <app-empty-state
+          icon="scroll-text"
+          heading="No records match"
+          message="Try a wider date range, or another action or person."
+        >
+          <button type="button" class="btn btn-secondary" (click)="resetFilters()">Clear filters</button>
+        </app-empty-state>
+      } @else {
+        <app-empty-state
+          icon="scroll-text"
+          heading="No records yet"
+          message="Records appear here as people sign up and administrators take decisions."
+        />
+      }
     } @else {
-      <div class="table-wrap" [attr.aria-busy]="loading()">
+      <div
+        class="table-wrap"
+        role="region"
+        aria-label="Audit records"
+        tabindex="0"
+        [attr.aria-busy]="loading() ? 'true' : null"
+      >
         <table class="table table--stacked">
           <caption class="visually-hidden">
-            Audit records, newest first. Use a row's Details button to see all stored facts and hashes.
+            Audit records, newest first. Use a row's Details button to see everything stored with it.
           </caption>
           <thead>
             <tr>
-              <th scope="col">Time</th>
-              <th scope="col">Action</th>
-              <th scope="col">Actor</th>
-              <th scope="col">Entity</th>
-              <th scope="col">Correlation id</th>
+              <th scope="col">What happened</th>
+              <th scope="col">When</th>
+              <th scope="col">Who</th>
+              <th scope="col">Concerning</th>
               <th scope="col"><span class="visually-hidden">Actions</span></th>
             </tr>
           </thead>
           <tbody>
-            @for (r of page.content; track r.id) {
+            @for (row of rows(); track row.entry.id) {
               <!-- Clicking a row is a mouse shortcut only; keyboard and screen reader users use the Details button. -->
-              <tr class="row-link" [attr.data-id]="r.id" (click)="onRowClick($event, r)">
-                <td data-label="Time">
-                  <time [attr.datetime]="r.occurredAt">{{ r.occurredAt | date: 'medium' }}</time>
+              <tr class="row-link" [attr.data-id]="row.entry.id" (click)="onRowClick($event, row.entry)">
+                <th scope="row" class="audit-what">{{ row.what }}</th>
+                <td data-label="When">
+                  <time class="nowrap" [attr.datetime]="row.entry.occurredAt">{{ dateTime(row.entry.occurredAt) }}</time>
                 </td>
-                <td data-label="Action" class="mono">{{ r.action }}</td>
-                <td data-label="Actor" class="mono">
-                  {{ r.actorId ?? '—' }}
-                  @if (r.actorRole) {
-                    <span class="muted small">({{ r.actorRole }})</span>
-                  }
+                <td data-label="Who">
+                  <span class="entity__text">
+                    <span>{{ row.who.name }}</span>
+                    @if (row.who.sub) {
+                      <span class="entity__sub">{{ row.who.sub }}</span>
+                    }
+                  </span>
                 </td>
-                <td data-label="Entity" class="mono">{{ r.entityType ?? '—' }} {{ r.entityId ?? '' }}</td>
-                <td data-label="Correlation id" class="mono cell-id" [title]="r.correlationId ?? ''">
-                  {{ r.correlationId ?? '—' }}
+                <td data-label="Concerning">
+                  <span class="entity__text">
+                    <span>{{ row.subject.name }}</span>
+                    @if (row.subject.sub) {
+                      <span class="entity__sub">{{ row.subject.sub }}</span>
+                    }
+                  </span>
                 </td>
                 <td data-label="Actions">
                   <div class="table__actions">
@@ -151,9 +231,9 @@
                       #detailsButton
                       type="button"
                       class="btn btn-ghost btn-sm"
-                      (click)="openDetail(r, detailsButton)"
+                      (click)="openDetail(row.entry, detailsButton)"
                     >
-                      Details <span class="visually-hidden">of audit record {{ r.seq }}</span>
+                      Details <span class="visually-hidden">of {{ row.what }}, {{ dateTime(row.entry.occurredAt) }}</span>
                     </button>
                   </div>
                 </td>
@@ -162,10 +242,10 @@
           </tbody>
         </table>
       </div>
-      <app-pagination [info]="page" (pageChange)="goToPage($event)" />
+      <app-pagination class="list-foot" [info]="page" (pageChange)="goToPage($event)" />
     }
   } @else if (loading()) {
-    <app-spinner label="Loading audit records" />
+    <app-table-skeleton label="Loading audit records" [columns]="5" />
   }
 </div>
 

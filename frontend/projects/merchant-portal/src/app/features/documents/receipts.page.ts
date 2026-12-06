@@ -1,17 +1,20 @@
-import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { DocumentApi } from '../../core/api/document.api';
 import { AppError, toAppError } from '../../core/http/app-error';
 import { Receipt } from '../../core/models/document.model';
 import { PageInfo } from '../../core/models/page.model';
 import { ItemPage } from '../../core/models/pricing.model';
 import { MoneyPipe } from '../../shared/pipes/money.pipe';
+import { WhenPipe } from '../../shared/pipes/when.pipe';
 import { EmptyState } from '../../shared/ui/empty-state/empty-state';
 import { ErrorAlert } from '../../shared/ui/error-alert/error-alert';
 import { Pagination } from '../../shared/ui/pagination/pagination';
-import { Spinner } from '../../shared/ui/spinner/spinner';
+import { Icon } from '../../shared/ui/icon/icon';
+import { Skeleton } from '../../shared/ui/spinner/skeleton';
 import { ToastService } from '../../shared/ui/toast/toast.service';
 import { downloadBlob } from '../../shared/util/download-file';
+import { shortRef } from '../../shared/util/present';
 
 export const RECEIPTS_PAGE_SIZE = 20;
 
@@ -21,10 +24,10 @@ export const RECEIPTS_PAGE_SIZE = 20;
  */
 @Component({
   selector: 'app-receipts-page',
-  imports: [DatePipe, MoneyPipe, EmptyState, ErrorAlert, Pagination, Spinner],
+  imports: [RouterLink, MoneyPipe, WhenPipe, EmptyState, ErrorAlert, Icon, Pagination, Skeleton],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './receipts.page.html',
-  styleUrls: ['../route-board.css', './documents.css'],
+  styleUrl: './documents.css',
 })
 export class ReceiptsPage {
   private readonly api = inject(DocumentApi);
@@ -32,6 +35,9 @@ export class ReceiptsPage {
 
   protected readonly page = signal<ItemPage<Receipt> | null>(null);
   protected readonly loading = signal(true);
+  protected readonly currentPage = signal(0);
+  /** A readable document number: any UUID inside it is cut to 8 characters. */
+  protected readonly ref = shortRef;
   protected readonly error = signal<AppError | null>(null);
   protected readonly downloading = signal<string | null>(null);
 
@@ -52,6 +58,7 @@ export class ReceiptsPage {
   }
 
   protected load(pageNumber: number): void {
+    this.currentPage.set(pageNumber);
     this.loading.set(true);
     this.error.set(null);
     this.api.receipts(pageNumber, RECEIPTS_PAGE_SIZE).subscribe({
@@ -70,7 +77,7 @@ export class ReceiptsPage {
     this.downloading.set(receipt.id);
     this.api.receiptPdf(receipt.id).subscribe({
       next: (pdf) => {
-        downloadBlob(pdf, `receipt-${receipt.receiptNo}.pdf`);
+        downloadBlob(pdf, `receipt-${shortRef(receipt.receiptNo)}.pdf`);
         this.downloading.set(null);
       },
       error: (error: unknown) => {

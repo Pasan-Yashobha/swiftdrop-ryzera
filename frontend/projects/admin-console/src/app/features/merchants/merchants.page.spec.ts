@@ -131,10 +131,64 @@ describe('MerchantsPage', () => {
     expect(rows(fixture)[0].textContent).toContain('Kandy Spices');
   });
 
-  it('shows an empty state when nothing matches', () => {
+  it('shows an empty state when there are no merchants', () => {
     const fixture = create([]);
 
-    expect(element(fixture).textContent).toContain('No merchants found');
+    expect(element(fixture).textContent).toContain('No merchants yet');
+  });
+
+  it('shows statuses and dates in plain words, never as codes', () => {
+    const fixture = create([pending, suspended]);
+
+    const text = element(fixture).textContent ?? '';
+    expect(text).toContain('Suspended');
+    expect(text).toContain('2 merchants');
+    expect(text).not.toMatch(/PENDING|SUSPENDED|2026-11-10T/);
+    const status = query<HTMLSelectElement>(fixture, '#merchant-status');
+    expect(Array.from(status.options).map((o) => o.textContent?.trim())).toEqual([
+      'All statuses',
+      'Pending (applications)',
+      'Approved',
+      'Rejected',
+      'Suspended',
+    ]);
+  });
+
+  it('opens the business details from the name, with ids only under Technical details', () => {
+    const fixture = create([pending]);
+
+    buttonByText(fixture, 'Lanka Crafts').click();
+    fixture.detectChanges();
+
+    const dialog = query<HTMLDialogElement>(fixture, 'app-merchant-detail-dialog dialog');
+    expect(dialog.open).toBeTrue();
+    const text = dialog.textContent ?? '';
+    expect(text).toContain('PV12345');
+    expect(text).toContain('12 Galle Rd, Colombo');
+    expect(text).toContain('077 123 4567');
+    const technical = dialog.querySelector('details');
+    expect(technical?.open).toBeFalse();
+    expect(technical?.querySelector('summary')?.textContent).toContain('Technical details');
+  });
+
+  it('takes a decision from the detail view and shows the new status there', async () => {
+    const fixture = create([pending]);
+    buttonByText(fixture, 'Lanka Crafts').click();
+    fixture.detectChanges();
+
+    const detail = query<HTMLDialogElement>(fixture, 'app-merchant-detail-dialog dialog');
+    Array.from(detail.querySelectorAll('button'))
+      .find((button) => button.textContent?.trim() === 'Approve')
+      ?.click();
+    fixture.detectChanges();
+    query<HTMLButtonElement>(fixture, 'app-confirm-dialog dialog[open] .btn-primary').click();
+    await fixture.whenStable();
+
+    http.expectOne(`${LIST_URL}/m-1/approve`).flush({ ...pending, status: 'APPROVED' });
+    fixture.detectChanges();
+
+    expect(detail.textContent).toContain('Approved');
+    expect(rows(fixture)[0].textContent).toContain('Approved');
   });
 
   it('shows the error and reloads on retry when the list cannot be loaded', () => {

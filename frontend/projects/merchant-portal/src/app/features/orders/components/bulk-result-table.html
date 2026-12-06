@@ -1,13 +1,16 @@
-<div class="stack">
-  @if (failedCount() > 0) {
-    <label class="checkbox">
-      <input type="checkbox" [checked]="failedOnly()" (change)="setFailedOnly($event)" />
-      Show failed rows only ({{ failedCount() }})
-    </label>
-  }
+<div class="bulk-rows">
+  <div class="bulk-rows__head">
+    <p class="muted small bulk-rows__hint">Row numbers match your spreadsheet. The header is row 1.</p>
+    @if (failedCount() > 0) {
+      <label class="checkbox">
+        <input type="checkbox" [checked]="failedOnly()" (change)="setFailedOnly($event)" />
+        Show rejected rows only ({{ failedCount() }})
+      </label>
+    }
+  </div>
 
-  <div class="table-wrap">
-    <table class="table">
+  <div class="table-wrap" role="region" aria-label="Result for each row" tabindex="0">
+    <table class="table table--stacked">
       <caption class="visually-hidden">
         Result for each row of the uploaded file
       </caption>
@@ -21,21 +24,32 @@
       <tbody>
         @for (result of visibleRows(); track result.row) {
           <tr>
-            <td>{{ result.row }}</td>
-            <td><app-status-badge [status]="result.status" /></td>
-            <td>
+            <th scope="row" class="bulk-rows__row">Row {{ result.row }}</th>
+            <td data-label="Result">
+              @if (result.status === 'CREATED') {
+                <span class="badge badge--success"><span aria-hidden="true">✓ </span>Created</span>
+              } @else {
+                <span class="badge badge--danger"><span aria-hidden="true">✕ </span>Rejected</span>
+              }
+            </td>
+            <td data-label="Details">
               @if (result.status === 'CREATED') {
                 @if (result.orderId) {
-                  <a class="mono" [routerLink]="['/orders', result.orderId]">{{
+                  <a class="ref bulk-rows__link" [routerLink]="['/orders', result.orderId]">{{
                     result.trackingNo ?? 'View order'
                   }}</a>
                 } @else {
-                  <span class="mono">{{ result.trackingNo }}</span>
+                  <span class="ref">{{ result.trackingNo }}</span>
                 }
-              } @else if (result.errors?.length) {
-                <ul class="errors">
-                  @for (message of result.errors; track $index) {
-                    <li>{{ message }}</li>
+              } @else if (result.messages.length) {
+                <ul class="bulk-rows__errors">
+                  @for (message of result.messages; track $index) {
+                    <li>
+                      {{ message.text }}
+                      @if (message.column) {
+                        <span class="bulk-rows__column">Column {{ message.column }}</span>
+                      }
+                    </li>
                   }
                 </ul>
               } @else {

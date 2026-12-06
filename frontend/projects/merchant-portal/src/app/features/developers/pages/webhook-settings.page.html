@@ -1,130 +1,179 @@
-<div class="page">
-  <div class="page__header">
-    <div>
-      <h1>Webhook settings</h1>
-      <p class="page__lead">
-        Get an HTTPS call on your server whenever a parcel is created or its status changes.
+<div class="dev">
+  <header class="dev-head">
+    <div class="dev-head__text">
+      <p class="eyebrow">Developers</p>
+      <h1>Webhooks</h1>
+      <p class="dev-head__lead">
+        A webhook sends a message to your server whenever one of your live orders changes, so your
+        systems stay up to date without asking.
       </p>
     </div>
-  </div>
-
-  <section class="card stack" aria-labelledby="verify-heading">
-    <h2 id="verify-heading">Always verify the signature</h2>
-    <p>
-      Anyone who knows your endpoint URL can send it fake events. Every real event carries an
-      <code>X-SwiftDrop-Signature</code> header: the hex HMAC-SHA256 of
-      <code>timestamp + "." + body</code>, keyed with your signing secret.
-    </p>
-    <ol class="stack small">
-      <li>
-        Compute the HMAC over the <strong>raw request body</strong> (before any JSON parsing) with
-        the secret, and compare it with the header using a constant-time comparison.
-      </li>
-      <li>
-        Reject the event when <code>X-SwiftDrop-Timestamp</code> is more than 5 minutes old, to stop
-        replays.
-      </li>
-      <li>
-        Ignore an <code>X-SwiftDrop-Event-Id</code> you have already processed, and ignore updates
-        whose <code>occurredAt</code> is older than the one you stored.
-      </li>
-      <li>Answer with a 2xx status within 5 seconds, and do slow work afterwards.</li>
-    </ol>
-    <p class="small">
-      Ready-made verification code for Node.js, Python and Java is in the
-      <a routerLink="/developers/docs" fragment="verify-signatures">API documentation</a>.
-    </p>
-  </section>
+    <app-developer-nav />
+  </header>
 
   <app-developer-error [error]="loadError()" [retryable]="true" (retry)="load()" />
 
-  @if (config(); as current) {
-    <section class="card stack" aria-labelledby="endpoint-heading">
-      <h2 id="endpoint-heading" tabindex="-1" #endpointHeading>Endpoint</h2>
-      <app-webhook-config-form
-        [config]="configured()"
-        [busy]="saving()"
-        [submitError]="saveError()"
-        (submitted)="save($event)"
-      />
-    </section>
+  <div class="hooks">
+    <div class="hooks__main">
+      @if (config(); as current) {
+        <section class="dev-section hooks__panel" aria-labelledby="endpoint-heading">
+          <div class="dev-section__head">
+            <div class="dev-section__text">
+              <h2 id="endpoint-heading" class="dev-title" tabindex="-1" #endpointHeading>
+                Endpoint
+              </h2>
+              <p class="dev-lead">
+                @if (current.configured) {
+                  Where we send events, and which ones.
+                } @else {
+                  Tell us where to send events. When you save, we create a signing secret and show
+                  it to you once.
+                }
+              </p>
+            </div>
+            @if (current.configured) {
+              <span class="badge" [class.badge--success]="current.active" [class.badge--neutral]="!current.active">
+                <span class="hooks__symbol" aria-hidden="true">{{ current.active ? '✓' : '–' }}</span>
+                {{ current.active ? 'Sending events' : 'Paused' }}
+              </span>
+            }
+          </div>
+          <app-webhook-config-form
+            [config]="configured()"
+            [busy]="saving()"
+            [submitError]="saveError()"
+            (submitted)="save($event)"
+          />
+        </section>
 
-    @if (current.configured) {
-      <section class="card stack" aria-labelledby="secret-heading">
-        <h2 id="secret-heading">Signing secret and testing</h2>
-        <app-developer-error [error]="actionError()" />
-        <dl class="details">
-          <dt>Signing secret</dt>
-          <dd>
-            <code>{{ current.secretHint }}</code>
-            <span class="muted small"> (the full secret was shown once when it was created)</span>
-          </dd>
-          <dt>Last test</dt>
-          <dd>
-            @if (current.lastTestAt) {
-              <time
-                [attr.datetime]="current.lastTestAt"
-                [title]="current.lastTestAt | date: 'medium'"
-                >{{ current.lastTestAt | relativeTime }}</time
+        @if (current.configured) {
+          <section class="dev-section hooks__panel" aria-labelledby="secret-heading">
+            <div class="dev-section__text">
+              <h2 id="secret-heading" class="dev-title">Test and signing secret</h2>
+              <p class="dev-lead">
+                Send a test event to check that your server answers, and rotate the secret if it may
+                have leaked.
+              </p>
+            </div>
+            <app-developer-error [error]="actionError()" />
+            <dl class="details hooks__facts">
+              <dt>Signing secret</dt>
+              <dd>
+                <code class="dev-code" data-technical>{{ current.secretHint }}</code>
+                <span class="muted"> The full secret was shown once, when it was created.</span>
+              </dd>
+              <dt>Last test</dt>
+              <dd>
+                @if (current.lastTestAt) {
+                  <span class="hooks__last">
+                    <span>{{ current.lastTestAt | when }}</span>
+                    @if (lastTest(); as last) {
+                      <span class="badge" [class.badge--success]="last.delivered" [class.badge--danger]="!last.delivered">
+                        <span class="hooks__symbol" aria-hidden="true">{{ last.delivered ? '✓' : '✕' }}</span>
+                        {{ last.label }}
+                      </span>
+                      @if (last.answer) {
+                        <span class="muted" data-technical>{{ last.answer }}</span>
+                      }
+                    }
+                  </span>
+                  @if (lastTest()?.advice; as advice) {
+                    <span class="hooks__advice">{{ advice }}</span>
+                  }
+                } @else {
+                  <span class="muted">Never tested</span>
+                }
+              </dd>
+            </dl>
+            <div class="dev-section__actions">
+              <button
+                type="button"
+                class="btn btn-dark"
+                [disabled]="busyAction() !== null"
+                [attr.aria-busy]="busyAction() === 'test' ? 'true' : null"
+                (click)="sendTest()"
               >
-              <span> &middot; {{ current.lastTestStatus ?? 'no status recorded' }}</span>
-            } @else {
-              <span class="muted">Never tested</span>
-            }
-          </dd>
-        </dl>
-        <div class="cluster">
-          <button
-            type="button"
-            class="btn btn-primary"
-            [disabled]="busyAction() !== null"
-            (click)="sendTest()"
-          >
-            {{ busyAction() === 'test' ? 'Sending...' : 'Send test event' }}
-          </button>
-          <button
-            type="button"
-            class="btn btn-ghost"
-            [disabled]="busyAction() !== null"
-            (click)="rotateSecret()"
-          >
-            Rotate secret
-          </button>
-          <button
-            type="button"
-            class="btn btn-ghost"
-            [disabled]="busyAction() !== null"
-            (click)="remove()"
-          >
-            Delete webhook
-          </button>
-        </div>
-        <div aria-live="polite" data-testid="test-result">
-          @if (testResult(); as result) {
-            @if (result.delivered) {
-              <p class="alert alert--success">
-                Delivered: your endpoint answered with HTTP {{ result.httpStatus }} in
-                {{ result.durationMs }} ms.
-              </p>
-            } @else {
-              <p class="alert alert--danger">
-                Not delivered after {{ result.durationMs }} ms.
-                @if (result.httpStatus !== null) {
-                  Your endpoint answered with HTTP {{ result.httpStatus }}.
+                <app-icon name="send" /> {{ busyAction() === 'test' ? 'Sending...' : 'Send a test event' }}
+              </button>
+              <button
+                type="button"
+                class="btn btn-secondary"
+                [disabled]="busyAction() !== null"
+                (click)="rotateSecret()"
+              >
+                Rotate signing secret
+              </button>
+              <button
+                type="button"
+                class="btn btn-ghost hooks__danger"
+                [disabled]="busyAction() !== null"
+                (click)="remove()"
+              >
+                Delete webhook
+              </button>
+            </div>
+            <div aria-live="polite" data-testid="test-result">
+              @if (testOutcome(); as outcome) {
+                @if (outcome.delivered) {
+                  <div class="alert alert--success">
+                    <p>
+                      <strong>{{ outcome.headline }}.</strong> Your endpoint answered with
+                      <span data-technical>HTTP {{ outcome.httpStatus }}</span> in
+                      {{ outcome.duration }}.
+                    </p>
+                  </div>
+                } @else {
+                  <div class="alert alert--danger">
+                    <p>
+                      <strong>{{ outcome.headline }}.</strong>
+                      @if (outcome.httpStatus !== null) {
+                        Your endpoint answered with
+                        <span data-technical>HTTP {{ outcome.httpStatus }}</span>.
+                      }
+                      {{ outcome.advice }}
+                    </p>
+                  </div>
                 }
-                @if (result.error) {
-                  {{ result.error }}
-                }
-              </p>
-            }
-          }
-        </div>
-      </section>
+              }
+            </div>
+          </section>
+        }
+      } @else if (!loadError()) {
+        <app-skeleton label="Loading webhook settings" [lines]="5" />
+      }
+    </div>
 
-      <app-webhook-delivery-log />
-    }
-  } @else if (!loadError()) {
-    <app-skeleton label="Loading webhook settings" [lines]="5" />
+    <aside class="hooks__aside" aria-labelledby="verify-heading">
+      <h2 id="verify-heading" class="dev-subtitle">Always verify the signature</h2>
+      <p>
+        Anyone who knows your address can send it fake events. Each real event carries an
+        <code class="dev-code">X-SwiftDrop-Signature</code> header: the hex HMAC-SHA256
+        of <code class="dev-code">timestamp + "." + body</code>, made with your signing
+        secret. Before you act on an event:
+      </p>
+      <ol class="hooks__steps">
+        <li>
+          Compute the signature over the raw request body, before any JSON parsing, and compare it
+          with the header using a constant-time comparison.
+        </li>
+        <li>
+          Reject the event when
+          <code class="dev-code">X-SwiftDrop-Timestamp</code> is more than 5 minutes
+          old, to stop replays.
+        </li>
+        <li>
+          Skip an event ID you have already handled, and any update older than the one you stored.
+        </li>
+        <li>Answer with a 2xx status within 5 seconds, then do the slow work.</li>
+      </ol>
+      <a class="link-arrow" routerLink="/developers/docs" fragment="verify-signatures"
+        >Sample code for Node.js, Python and Java</a
+      >
+    </aside>
+  </div>
+
+  @if (configured()) {
+    <app-webhook-delivery-log />
   }
 
   <app-confirm-dialog />

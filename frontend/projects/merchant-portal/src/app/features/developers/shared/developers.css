@@ -1,0 +1,136 @@
+/*
+ * Layout shared by the three developer pages (API keys, webhooks, documentation). Each page component lists this
+ * file first in `styleUrls`, then its own sheet. Tokens only.
+ */
+:host {
+  display: block;
+}
+
+/* The page: same width as the rest of the portal, with room under the last block for the chat button. */
+.dev {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-7);
+  max-width: 72rem;
+  margin-inline: auto;
+  padding-block: var(--space-5) var(--space-9);
+}
+
+/* Heading block: title and one sentence, with the sub-navigation as its bottom edge. */
+.dev-head {
+  display: grid;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.dev-head__text {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 44rem;
+}
+
+.dev-head__text .eyebrow {
+  margin: 0;
+}
+
+.dev-head__lead {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-lg);
+  line-height: 1.5;
+}
+
+/* A block of the page: heading row (title, one sentence, actions), then the content. */
+.dev-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.dev-section__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.dev-section__text {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 42rem;
+}
+
+.dev-title {
+  margin: 0;
+  font-size: var(--text-2xl);
+  font-weight: 400;
+  letter-spacing: var(--tracking-tight);
+}
+
+.dev-title:focus {
+  outline: none;
+}
+
+.dev-subtitle {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.dev-lead {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.dev-section__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.dev-count {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Inline code inside running text: keys, headers, paths. */
+.dev-code {
+  padding: 0.05rem 0.35rem;
+  background: var(--sd-paper-2);
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  overflow-wrap: anywhere;
+}
+
+.alert p {
+  margin: 0;
+}
+
+.muted {
+  color: var(--color-text-muted);
+}
+
+@media (max-width: 35.99rem) {
+  .dev-section__actions > .btn {
+    flex: 1 1 100%;
+  }
+}
+
+/* Dialog hosts take no room in the grid while closed; the native dialog renders in the top layer when open. */
+app-confirm-dialog,
+app-rotate-key-dialog,
+app-secret-once-dialog {
+  display: contents;
+}
+
+/* An error slot with nothing to say takes no grid row (and so adds no gap). */
+app-developer-error:empty {
+  display: none;
+}

@@ -116,7 +116,7 @@ export class TrackingStream {
           new AppError(
             400,
             'INVALID_TRACKING_NUMBER',
-            'Tracking numbers contain only letters, digits and dashes, for example SD-2641-7788.',
+            'Tracking numbers contain only letters and numbers, for example SD260916RNB0E.',
           ),
         );
         this.liveState.set('error');

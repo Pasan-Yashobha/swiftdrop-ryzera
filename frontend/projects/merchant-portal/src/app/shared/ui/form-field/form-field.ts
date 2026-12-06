@@ -48,36 +48,28 @@ const MESSAGES: Readonly<Record<string, MessageBuilder>> = {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="field">
-      <label [for]="controlId">
+      <label class="field__label" [for]="controlId">
         {{ label() }}
         @if (required()) {
-          <span aria-hidden="true">*</span><span class="visually-hidden">(required)</span>
-        } @else {
-          <span class="muted field__optional">(optional)</span>
+          <span class="field__req" aria-hidden="true">*</span
+          ><span class="visually-hidden">(required)</span>
+        } @else if (markOptional()) {
+          <span class="field__opt">(optional)</span>
         }
       </label>
-      @if (hint()) {
-        <p class="muted small" [id]="hintId">{{ hint() }}</p>
-      }
       <ng-content />
+      @if (hint()) {
+        <p class="field__hint" [id]="hintId">{{ hint() }}</p>
+      }
       @if (errorMessage(); as message) {
-        <p class="field__error small" [id]="errorId">{{ message }}</p>
+        <p class="field__error" [id]="errorId">{{ message }}</p>
       }
     </div>
   `,
   styles: `
-    .field {
-      display: flex;
-      flex-direction: column;
-      gap: var(--space-1);
-    }
-    .field__optional {
-      font-weight: 400;
-      font-size: var(--text-sm);
-    }
-    .field__error {
-      color: var(--tone-danger-fg);
-      font-weight: 600;
+    :host {
+      display: block;
+      min-width: 0;
     }
   `,
 })
@@ -87,6 +79,8 @@ export class FormField {
   readonly hint = input<string>();
   /** Overrides for validation messages, keyed by error name (for example `{ required: 'Tell us your city.' }`). */
   readonly messages = input<Readonly<Record<string, string>>>({});
+  /** Shows "(optional)" next to the label of a field without a required validator. Turn off for choices that always have a value. */
+  readonly markOptional = input(true);
 
   readonly controlId = `field-${nextFieldId++}`;
   protected readonly hintId = `${this.controlId}-hint`;

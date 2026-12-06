@@ -1,11 +1,10 @@
-import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { switchMap } from 'rxjs';
 import { AppError, toAppError } from '../../core/http/app-error';
 import { MerchantStore } from '../../core/merchant/merchant.store';
 import { MerchantProfileRequest } from '../../core/models/merchant.model';
-import { RelativeTimePipe } from '../../shared/pipes/relative-time.pipe';
+import { WhenPipe } from '../../shared/pipes/when.pipe';
 import { ErrorAlert } from '../../shared/ui/error-alert/error-alert';
 import { Skeleton } from '../../shared/ui/spinner/skeleton';
 import { StatusBadge } from '../../shared/ui/status-badge/status-badge';
@@ -15,9 +14,36 @@ import { MerchantForm } from '../merchant-form/merchant-form';
 /** Where a merchant waits for approval, fixes a rejected application, or learns it has been suspended. */
 @Component({
   selector: 'app-status-page',
-  imports: [DatePipe, RelativeTimePipe, ErrorAlert, Skeleton, StatusBadge, MerchantForm],
+  imports: [RouterLink, WhenPipe, ErrorAlert, Skeleton, StatusBadge, MerchantForm],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './status.page.html',
+  styles: `
+    .status-card {
+      display: grid;
+      gap: var(--space-4);
+    }
+    .status-card p {
+      margin: 0;
+    }
+    .status-card__head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: var(--space-3);
+    }
+    .status-card__name {
+      margin: 0;
+      font-size: var(--text-2xl);
+      font-weight: 500;
+      letter-spacing: var(--tracking-tight);
+      overflow-wrap: anywhere;
+    }
+    .status-form__title {
+      margin-bottom: var(--space-5);
+      font-size: var(--text-xl);
+    }
+  `,
 })
 export class StatusPage {
   protected readonly store = inject(MerchantStore);
@@ -37,7 +63,7 @@ export class StatusPage {
         if (merchant === null) {
           void this.router.navigateByUrl('/onboarding');
         } else if (merchant.status === 'APPROVED') {
-          this.toasts.success('Your business has been approved. Welcome aboard!');
+          this.toasts.success('Your business is approved. You can now create orders.');
           void this.router.navigateByUrl('/dashboard');
         } else {
           this.toasts.info('Your status has not changed yet.');

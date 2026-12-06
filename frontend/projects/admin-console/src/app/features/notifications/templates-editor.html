@@ -1,64 +1,90 @@
-<section class="stack" aria-labelledby="templates-title">
-  <div class="page__header">
+<section class="stack note-view" aria-labelledby="templates-title">
+  <div class="note-view__head">
     <div>
-      <h2 id="templates-title">Templates</h2>
-      <p class="muted small">
-        One template per event type and channel. Use {{ placeholderSyntax }} tokens for values
-        filled in when the message is sent.
+      <h2 id="templates-title" class="note-view__title">Templates</h2>
+      <p class="note-view__lead">
+        The wording of each email and text message. Placeholders are filled in with the parcel or account details when
+        the message is sent.
       </p>
     </div>
-    <button type="button" class="btn btn-ghost btn-sm" [disabled]="loading()" (click)="load()">
-      {{ loading() ? 'Refreshing…' : 'Refresh' }}
+    <button
+      type="button"
+      class="btn btn-secondary"
+      [disabled]="loading()"
+      [attr.aria-busy]="loading() ? 'true' : null"
+      (click)="load()"
+    >
+      @if (!loading()) {
+        <app-icon name="refresh-cw" />
+      }
+      {{ loading() ? 'Refreshing' : 'Refresh' }}
     </button>
   </div>
 
-  <app-error-alert [error]="error()" [retryable]="true" (retry)="load()" />
+  <app-error-alert heading="We could not load the templates" [error]="error()" [retryable]="true" (retry)="load()" />
 
   @if (templates(); as list) {
     @if (list.length === 0) {
-      <app-empty-state heading="No templates" message="The notification service has no templates yet." />
+      <app-empty-state
+        icon="file-text"
+        heading="No templates yet"
+        message="Templates are added when the messaging service starts. Refresh in a minute."
+      />
     } @else {
-      <div class="table-wrap">
+      <div class="table-wrap" role="region" aria-label="Templates" tabindex="0">
         <table class="table table--stacked">
           <caption class="visually-hidden">
-            Notification templates
+            Message templates
           </caption>
           <thead>
             <tr>
-              <th scope="col">Event type</th>
+              <th scope="col">Message</th>
               <th scope="col">Channel</th>
               <th scope="col">Subject</th>
               <th scope="col">Status</th>
-              <th scope="col">Updated</th>
+              <th scope="col">Last changed</th>
               <th scope="col"><span class="visually-hidden">Actions</span></th>
             </tr>
           </thead>
           <tbody>
             @for (template of list; track template.id) {
               <tr [attr.data-id]="template.id">
-                <td data-label="Event type" class="mono">{{ template.eventType }}</td>
-                <td data-label="Channel">{{ template.channel }}</td>
-                <td data-label="Subject">{{ template.subject ?? '—' }}</td>
-                <td data-label="Status">
-                  <app-status-badge [status]="template.active ? 'ACTIVE' : 'INACTIVE'" />
+                <th scope="row" data-label="Message">
+                  <span class="entity__text">
+                    <span class="entity__name">{{ eventLabel(template.eventType) }}</span>
+                    @if (eventDescription(template.eventType); as description) {
+                      <span class="entity__sub">{{ description }}</span>
+                    }
+                  </span>
+                </th>
+                <td data-label="Channel" class="nowrap">{{ channelLabel(template.channel) }}</td>
+                <td data-label="Subject" class="tpl-subject">
+                  @if (template.subject) {
+                    {{ template.subject }}
+                  } @else {
+                    <span class="quiet">No subject</span>
+                  }
                 </td>
-                <td data-label="Updated">
-                  <time [attr.datetime]="template.updatedAt">{{
-                    template.updatedAt | date: 'medium'
-                  }}</time>
+                <td data-label="Status">
+                  @if (template.active) {
+                    <span class="badge badge--success"><app-icon name="circle-check" />In use</span>
+                  } @else {
+                    <span class="badge badge--neutral"><app-icon name="circle-dot" />Switched off</span>
+                  }
+                </td>
+                <td data-label="Last changed">
+                  <time class="nowrap" [attr.datetime]="template.updatedAt">{{ dateTime(template.updatedAt) }}</time>
                 </td>
                 <td data-label="Actions">
-                  <button
-                    #editButton
-                    type="button"
-                    class="btn btn-sm"
-                    (click)="edit(template, editButton)"
-                  >
-                    Edit
-                    <span class="visually-hidden"
-                      >template {{ template.eventType }} {{ template.channel }}</span
-                    >
-                  </button>
+                  <div class="table__actions">
+                    <button #editButton type="button" class="btn btn-secondary btn-sm" (click)="edit(template, editButton)">
+                      <app-icon name="pencil" />
+                      Edit
+                      <span class="visually-hidden">
+                        {{ eventLabel(template.eventType) }} {{ channelLabel(template.channel).toLowerCase() }}</span
+                      >
+                    </button>
+                  </div>
                 </td>
               </tr>
             }
@@ -67,62 +93,162 @@
       </div>
     }
   } @else if (loading()) {
-    <app-spinner label="Loading templates" />
+    <app-table-skeleton label="Loading templates" [columns]="5" [rows]="6" />
   }
 </section>
 
 <dialog
   #dialog
-  class="dialog dialog--wide"
+  class="dialog dialog--wide dialog--sections tpl-dialog"
   aria-labelledby="template-dialog-title"
   (close)="onClosed()"
 >
   @if (editing(); as template) {
-    <h2 id="template-dialog-title">Edit template</h2>
-    <p class="dialog__message">
-      <span class="mono">{{ template.eventType }}</span> &middot; {{ template.channel }}
-    </p>
-
-    <app-error-alert [error]="saveError()" />
-
-    <form class="stack" [formGroup]="form" (ngSubmit)="save()" novalidate>
-      @if (hasSubject(template)) {
-        <div class="field">
-          <label for="template-subject">Subject</label>
-          <input id="template-subject" type="text" formControlName="subject" autocomplete="off" />
-        </div>
-      }
-      <div class="field">
-        <label for="template-body">Body (plain text)</label>
-        <textarea
-          id="template-body"
-          formControlName="body"
-          rows="8"
-          spellcheck="false"
-          aria-describedby="template-body-help template-body-error"
-          [attr.aria-invalid]="form.controls.body.touched && form.controls.body.invalid"
-        ></textarea>
-        <p id="template-body-help" class="muted small">
-          @if (placeholders().length > 0) {
-            Placeholders used: <span class="mono">{{ placeholders().join(', ') }}</span>
-          } @else {
-            No placeholders used.
-          }
-        </p>
-        <p id="template-body-error" class="field__error" aria-live="polite">
-          @if (form.controls.body.touched && form.controls.body.errors?.['required']) {
-            The body is required.
-          }
-        </p>
+    <div class="dialog__head">
+      <div class="dialog__title-block">
+        <p class="dialog__eyebrow">Edit template</p>
+        <h2 id="template-dialog-title">{{ dialogTitle() }}</h2>
+        @if (eventDescription(template.eventType); as description) {
+          <p class="dialog__message">{{ description }}</p>
+        }
       </div>
-      <label class="checkbox">
-        <input type="checkbox" formControlName="active" />
-        <span>Active (inactive templates are skipped when sending)</span>
-      </label>
-      <div class="dialog__actions">
-        <button type="button" class="btn btn-ghost" (click)="cancel()">Cancel</button>
-        <button type="submit" class="btn btn-primary" [disabled]="saving()">
-          {{ saving() ? 'Saving…' : 'Save template' }}
+      <button type="button" class="icon-btn dialog__close" (click)="cancel()">
+        <app-icon name="x" />
+        <span class="visually-hidden">Close without saving</span>
+      </button>
+    </div>
+
+    <form class="tpl-form" [formGroup]="form" (ngSubmit)="save()" novalidate>
+      <div class="dialog__body">
+        <app-error-alert heading="The template was not saved" [error]="saveError()" [showDetails]="true" />
+
+        <div class="tpl-grid">
+          <div class="tpl-fields">
+            @if (hasSubject(template)) {
+              <div class="field">
+                <label class="field__label" for="template-subject">
+                  Subject
+                  @if (template.channel === 'EMAIL') {
+                    <span class="field__req" aria-hidden="true">*</span>
+                  }
+                </label>
+                <input
+                  id="template-subject"
+                  class="input"
+                  type="text"
+                  formControlName="subject"
+                  autocomplete="off"
+                  [placeholder]="subjectExample"
+                  [attr.aria-required]="template.channel === 'EMAIL' ? 'true' : null"
+                  [attr.aria-invalid]="subjectMissing() && (submitted() || form.controls.subject.touched) ? 'true' : null"
+                  aria-describedby="template-subject-hint template-subject-error"
+                />
+                <p class="field__hint" id="template-subject-hint">The subject line of the email.</p>
+                <p class="field__error" id="template-subject-error" aria-live="polite">
+                  @if (subjectMissing() && (submitted() || form.controls.subject.touched)) {
+                    Write a subject line, for example what happened to the parcel.
+                  }
+                </p>
+              </div>
+            }
+
+            <div class="field">
+              <label class="field__label" for="template-body">
+                Message text <span class="field__req" aria-hidden="true">*</span>
+              </label>
+              <textarea
+                id="template-body"
+                class="input"
+                formControlName="body"
+                rows="8"
+                aria-required="true"
+                [placeholder]="bodyExample"
+                aria-describedby="template-body-hint template-body-error"
+                [attr.aria-invalid]="
+                  (bodyMissing() && (submitted() || form.controls.body.touched)) || problems().length > 0 ? 'true' : null
+                "
+              ></textarea>
+              <p class="field__hint" id="template-body-hint">
+                Plain text; line breaks are kept.
+                @if (template.channel === 'SMS') {
+                  Text messages longer than 160 characters are sent in parts.
+                }
+                @if (placeholders().length > 0) {
+                  Uses {{ placeholders().length }} {{ placeholders().length === 1 ? 'placeholder' : 'placeholders' }}.
+                } @else {
+                  Uses no placeholders.
+                }
+              </p>
+              <div class="field__error" id="template-body-error" aria-live="polite">
+                @if (bodyMissing() && (submitted() || form.controls.body.touched)) {
+                  <p>Write the message text.</p>
+                }
+                @for (problem of problems(); track problem) {
+                  <p>{{ problem }}</p>
+                }
+              </div>
+            </div>
+
+            <div class="field">
+              <p class="field__label" id="tpl-chips-label">Placeholders you can use</p>
+              <p class="field__hint" id="tpl-chips-hint">Select one to copy it, then paste it where the value should appear.</p>
+              @if (available().length > 0) {
+                <ul class="tpl-chips" aria-labelledby="tpl-chips-label" aria-describedby="tpl-chips-hint">
+                  @for (p of available(); track p.name) {
+                    <li>
+                      <button type="button" class="chip tpl-chip" (click)="copy(p.name)">
+                        <app-icon [name]="copied() === p.name ? 'check' : 'copy'" />
+                        <span class="tpl-chip__token">{{ token(p.name) }}</span>
+                        @if (p.meaning) {
+                          <span class="tpl-chip__meaning">{{ p.meaning }}</span>
+                        }
+                      </button>
+                    </li>
+                  }
+                </ul>
+              } @else {
+                <p class="quiet">This message has no placeholders.</p>
+              }
+              <p class="visually-hidden" aria-live="polite">{{ announcement() }}</p>
+            </div>
+
+            <label class="checkbox tpl-active">
+              <input type="checkbox" formControlName="active" aria-describedby="tpl-active-hint" />
+              <span>
+                Send this message
+                <span class="field__hint" id="tpl-active-hint">When this is off, the message is skipped.</span>
+              </span>
+            </label>
+          </div>
+
+          <section class="tpl-preview" aria-labelledby="tpl-preview-title">
+            <h3 id="tpl-preview-title">Preview</h3>
+            <p class="field__hint">With example values in place of the placeholders.</p>
+            @if (template.channel === 'SMS') {
+              <div class="tpl-sms">
+                <p class="tpl-sms__bubble">{{ previewBody() || 'The message text appears here.' }}</p>
+                <p class="field__hint">
+                  {{ smsLength() }} characters, sent as {{ smsParts() }} {{ smsParts() === 1 ? 'message' : 'messages' }}
+                </p>
+              </div>
+            } @else {
+              <div class="tpl-mail">
+                <p class="tpl-mail__subject">{{ previewSubject() || 'No subject yet' }}</p>
+                <p class="tpl-mail__body">{{ previewBody() || 'The message text appears here.' }}</p>
+              </div>
+            }
+          </section>
+        </div>
+
+        <app-technical-details [items]="technical()" />
+      </div>
+
+      <div class="dialog__foot">
+        <button type="button" class="btn btn-ghost" (click)="cancel()">
+          {{ form.dirty ? 'Discard changes' : 'Cancel' }}
+        </button>
+        <button type="submit" class="btn btn-primary" [disabled]="saving()" [attr.aria-busy]="saving() ? 'true' : null">
+          {{ saving() ? 'Saving' : 'Save template' }}
         </button>
       </div>
     </form>

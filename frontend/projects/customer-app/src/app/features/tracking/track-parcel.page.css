@@ -1,0 +1,63 @@
+:host {
+  display: block;
+}
+
+.track {
+  max-width: 52rem;
+}
+
+.track__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.track__input {
+  flex: 1 1 14rem;
+  min-width: 0;
+  font-size: var(--text-lg);
+}
+
+@media (max-width: 35.99rem) {
+  .track__row > .btn {
+    flex-basis: 100%;
+  }
+}
+
+.result {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.result__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-bottom: var(--space-5);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.result__ref {
+  font-size: var(--text-2xl);
+  letter-spacing: 0.01em;
+}
+
+.result__badge {
+  font-size: var(--text-sm);
+  padding: 0.3rem 0.7rem;
+}
+
+.skeleton--line {
+  width: 60%;
+  height: 1.75rem;
+}
+
+.skeleton--short {
+  width: 35%;
+}
+
+.skeleton--block {
+  height: 8rem;
+}

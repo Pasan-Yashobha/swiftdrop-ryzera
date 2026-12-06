@@ -2,21 +2,31 @@
 
 @if (!isAuthRoute()) {
   <app-header />
-  <main id="main" #main class="container main" tabindex="-1">
+}
+
+<!--
+  One router outlet for every page. Signing in moves from the full-screen layout to the shell; with a separate outlet in
+  each layout the first page after sign-in was built twice and its first requests were cancelled.
+-->
+<main
+  id="main"
+  #main
+  class="main"
+  [class.site-main]="!isAuthRoute()"
+  [class.site-main--flush]="!isAuthRoute() && isFlush()"
+  [class.main--fullscreen]="isAuthRoute()"
+  tabindex="-1"
+>
+  <div [class.container]="!isAuthRoute() && !isFlush()" [class.outlet--bare]="isAuthRoute()">
     <router-outlet />
-  </main>
-  <footer class="footer">
-    <div class="container">
-      <p class="muted small">SwiftDrop Merchant Portal &middot; &copy; {{ year }} SwiftDrop</p>
-    </div>
-  </footer>
+  </div>
+</main>
+
+@if (!isAuthRoute()) {
+  <app-footer />
   @if (canChat()) {
     <app-chat-widget />
   }
-} @else {
-  <main id="main" #main class="main main--fullscreen" tabindex="-1">
-    <router-outlet />
-  </main>
 }
 
 <app-toast-outlet />

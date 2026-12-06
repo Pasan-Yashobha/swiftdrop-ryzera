@@ -8,24 +8,24 @@ import { PageInfo } from '../../../core/models/page.model';
   template: `
     @if (info().totalElements > 0) {
       <nav class="pagination" aria-label="Pagination">
-        <p class="muted small">
+        <p class="pagination__summary">
           Showing {{ firstItem() }}-{{ lastItem() }} of {{ info().totalElements }}
         </p>
-        <div class="cluster">
+        <div class="pagination__controls">
           <button
             type="button"
-            class="btn btn-ghost btn-sm"
+            class="btn btn-secondary"
             [disabled]="info().page <= 0"
             (click)="go(info().page - 1)"
           >
             Previous
           </button>
-          <span class="small" aria-current="page"
+          <span class="pagination__page" aria-current="page"
             >Page {{ info().page + 1 }} of {{ info().totalPages }}</span
           >
           <button
             type="button"
-            class="btn btn-ghost btn-sm"
+            class="btn btn-secondary"
             [disabled]="info().page + 1 >= info().totalPages"
             (click)="go(info().page + 1)"
           >
@@ -36,12 +36,22 @@ import { PageInfo } from '../../../core/models/page.model';
     }
   `,
   styles: `
-    .pagination {
+    :host {
+      display: block;
+    }
+    .pagination__summary {
+      margin: 0;
+    }
+    .pagination__controls {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      justify-content: space-between;
       gap: var(--space-3);
+    }
+    .pagination__page {
+      color: var(--sd-ink);
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
     }
   `,
 })

@@ -1,161 +1,283 @@
 <div class="page">
-  <div class="page__header">
+  <header class="page-head">
     <div>
-      <p class="rb-eyebrow">Pricing administration</p>
       <h1>Promo codes</h1>
-      <p class="page__lead">
-        Discounts customers can enter with an estimate. Checking a price never uses a code up.
+      <p class="page-head__lead">
+        Discounts customers enter when they book. Checking a price never uses a code up; a use is counted when the
+        booking is made.
       </p>
+      <p class="page-head__count" aria-live="polite">{{ countLabel() }}</p>
     </div>
-  </div>
+    <div class="page-head__actions">
+      <button #addButton type="button" class="btn btn-primary" (click)="openNew(addButton)">
+        <app-icon name="plus" />
+        Add promo code
+      </button>
+    </div>
+  </header>
 
-  <div class="admin-layout">
-    <form class="card stack" [formGroup]="form" (ngSubmit)="save()" novalidate>
-      <h2>{{ editing() ? 'Edit ' + editing()!.code : 'Add a promo code' }}</h2>
-      <div class="form-grid">
-        <app-form-field
-          label="Code"
-          [control]="form.controls.code"
-          class="span-2"
-          [messages]="{ pattern: 'Use letters, numbers, - or _ only.' }"
-        >
-          <input
-            appFieldControl
-            type="text"
-            autocomplete="off"
-            placeholder="SAVE10"
-            [formControl]="form.controls.code"
-          />
-        </app-form-field>
-        <app-form-field label="Discount type" [control]="form.controls.discountType">
-          <select appFieldControl [formControl]="form.controls.discountType">
-            <option value="PERCENT">Percentage</option>
-            <option value="FLAT">Fixed amount (LKR)</option>
-          </select>
-        </app-form-field>
-        <app-form-field
-          [label]="
-            form.controls.discountType.value === 'PERCENT' ? 'Discount (%)' : 'Discount (LKR)'
-          "
-          [control]="form.controls.discountValue"
-        >
-          <input
-            appFieldControl
-            type="number"
-            min="0.01"
-            step="0.01"
-            [formControl]="form.controls.discountValue"
-          />
-        </app-form-field>
-        <app-form-field label="Minimum fare (LKR)" [control]="form.controls.minOrderValue">
-          <input
-            appFieldControl
-            type="number"
-            min="0"
-            step="0.01"
-            [formControl]="form.controls.minOrderValue"
-          />
-        </app-form-field>
-        <app-form-field
-          label="Maximum uses"
-          [control]="form.controls.maxUses"
-          hint="Empty means unlimited."
-          [messages]="{ pattern: 'Use a whole number.' }"
-        >
-          <input
-            appFieldControl
-            type="number"
-            min="1"
-            step="1"
-            [formControl]="form.controls.maxUses"
-          />
-        </app-form-field>
-        <app-form-field label="Valid from" [control]="form.controls.validFrom">
-          <input appFieldControl type="date" [formControl]="form.controls.validFrom" />
-        </app-form-field>
-        <app-form-field
-          label="Valid until (not included)"
-          [control]="form.controls.validTo"
-          hint="Leave empty for no end date."
-        >
-          <input appFieldControl type="date" [formControl]="form.controls.validTo" />
-        </app-form-field>
-      </div>
-      @if (form.hasError('endBeforeStart') && form.controls.validTo.touched) {
-        <p class="alert alert--danger small" role="alert">
-          The end date must be after the start date.
-        </p>
-      }
-      <app-error-alert [error]="saveError()" />
-      <div class="form-actions">
-        <button class="btn btn-primary" type="submit" [disabled]="saving()">
-          {{ saving() ? 'Saving…' : editing() ? 'Save changes' : 'Add promo code' }}
-        </button>
-        @if (editing()) {
-          <button class="btn" type="button" (click)="cancelEdit()">Cancel</button>
-        }
-      </div>
-    </form>
+  @if (loading()) {
+    <app-table-skeleton label="Loading promo codes" [rows]="4" [columns]="5" />
+  } @else if (loadError(); as error) {
+    <app-error-alert
+      heading="We could not load the promo codes"
+      [error]="error"
+      [retryable]="true"
+      (retry)="load()"
+    />
+  } @else if (rows().length === 0) {
+    <app-empty-state
+      icon="percent"
+      heading="No promo codes yet"
+      message="Create a code such as WELCOME10 to give customers a discount on their next delivery."
+    >
+      <button #emptyAdd type="button" class="btn btn-secondary" (click)="openNew(emptyAdd)">Add promo code</button>
+    </app-empty-state>
+  } @else {
+    <div class="table-wrap" role="region" aria-label="Promo codes" tabindex="0">
+      <table class="table table--stacked">
+        <caption class="visually-hidden">
+          Promo codes, by code
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Code</th>
+            <th scope="col">Discount</th>
+            <th scope="col">Usage</th>
+            <th scope="col">Valid</th>
+            <th scope="col">Status</th>
+            <th scope="col"><span class="visually-hidden">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of rows(); track row.promo.id) {
+            <tr [class.is-off]="row.status === 'off' || row.status === 'expired'">
+              <th scope="row"><span class="ref code-cell">{{ row.promo.code }}</span></th>
+              <td data-label="Discount">
+                <span class="cell-lines">
+                  <span>{{ discountLabel(row.promo.discountType, row.promo.discountValue) }}</span>
+                  <span class="cell-lines__sub">
+                    {{ row.promo.minOrderValue > 0 ? 'Fares from ' + lkr(row.promo.minOrderValue) : 'Any fare' }}
+                  </span>
+                </span>
+              </td>
+              <td data-label="Usage">{{ usageLabel(row.promo.usedCount, row.promo.maxUses) }}</td>
+              <td data-label="Valid">
+                <span class="cell-lines">
+                  <span class="nowrap">{{ validityLines(row.promo.validFrom, row.promo.validTo)[0] }}</span>
+                  <span class="cell-lines__sub nowrap">{{ validityLines(row.promo.validFrom, row.promo.validTo)[1] }}</span>
+                </span>
+              </td>
+              <td data-label="Status">
+                <span [class]="'badge badge--' + statusView(row.status).tone">
+                  <app-icon [name]="statusView(row.status).icon" />{{ statusView(row.status).label }}
+                </span>
+              </td>
+              <td data-label="Actions">
+                <div class="table__actions">
+                  <button
+                    #editButton
+                    type="button"
+                    class="btn btn-ghost btn-sm"
+                    (click)="edit(row.promo, editButton)"
+                  >
+                    <app-icon name="pencil" />
+                    Edit <span class="visually-hidden">{{ row.promo.code }}</span>
+                  </button>
+                  @if (row.promo.active) {
+                    <button type="button" class="btn btn-ghost btn-sm is-danger" (click)="deactivate(row.promo)">
+                      <app-icon name="power" />
+                      Deactivate <span class="visually-hidden">{{ row.promo.code }}</span>
+                    </button>
+                  }
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</div>
 
-    <section class="stack" aria-label="Promo codes">
-      @if (loading()) {
-        <app-spinner label="Loading promo codes" />
-      } @else if (loadError(); as error) {
-        <app-error-alert [error]="error" [retryable]="true" (retry)="load()" />
-      } @else if (promos().length === 0) {
-        <app-empty-state heading="No promo codes yet" message="Add the first promotion." />
-      } @else {
-        <div class="table-wrap">
-          <table class="table">
-            <caption class="visually-hidden">
-              Promo codes
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">Code</th>
-                <th scope="col">Discount</th>
-                <th scope="col">Uses</th>
-                <th scope="col">Period</th>
-                <th scope="col">Status</th>
-                <th scope="col"><span class="visually-hidden">Actions</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (promo of promos(); track promo.id) {
-                <tr [class.inactive-row]="!promo.active">
-                  <td class="mono code-cell">{{ promo.code }}</td>
-                  <td>
-                    @if (promo.discountType === 'PERCENT') {
-                      {{ promo.discountValue }}%
-                    } @else {
-                      {{ promo.discountValue | money }}
-                    }
-                    <div class="muted small">Minimum {{ promo.minOrderValue | money }}</div>
-                  </td>
-                  <td>{{ promo.usedCount }} / {{ promo.maxUses ?? '∞' }}</td>
-                  <td class="small">{{ promo.validFrom }} → {{ promo.validTo || 'open' }}</td>
-                  <td><app-status-badge [status]="promo.active ? 'ACTIVE' : 'INACTIVE'" /></td>
-                  <td>
-                    <div class="row-actions">
-                      <button type="button" class="btn btn-sm" (click)="edit(promo)">Edit</button>
-                      @if (promo.active) {
-                        <button
-                          type="button"
-                          class="btn btn-sm btn-danger"
-                          (click)="deactivate(promo)"
-                        >
-                          Deactivate
-                        </button>
-                      }
-                    </div>
-                  </td>
-                </tr>
-              }
-            </tbody>
-          </table>
+<dialog
+  #formDialog
+  class="dialog dialog--wide dialog--sections form-dialog"
+  aria-labelledby="promo-dialog-title"
+  (close)="onDialogClosed()"
+>
+  <form [formGroup]="form" (ngSubmit)="save()" novalidate>
+    <div class="dialog__head">
+      <div class="dialog__title-block">
+        <h2 id="promo-dialog-title">{{ editing() ? 'Edit ' + editing()!.code : 'Add a promo code' }}</h2>
+        <p class="dialog__eyebrow">Fields marked * are required.</p>
+      </div>
+      <button type="button" class="icon-btn dialog__close" (click)="closeDialog()">
+        <app-icon name="x" />
+        <span class="visually-hidden">Close</span>
+      </button>
+    </div>
+
+    <div class="dialog__body">
+      @if (saveError(); as error) {
+        <div class="form-alert" tabindex="-1" data-form-alert>
+          <app-error-alert heading="The promo code was not saved" [error]="error" />
         </div>
       }
-    </section>
-  </div>
-  <app-confirm-dialog />
-</div>
+
+      <app-form-field
+        label="Code"
+        [control]="form.controls.code"
+        hint="What customers type at checkout. Letters, numbers, - and _, up to 30 characters. Saved in capitals; customers can type it in any case."
+        [messages]="codeMessages"
+      >
+        <input
+          appFieldControl
+          class="input code-input"
+          type="text"
+          autocomplete="off"
+          autocapitalize="characters"
+          spellcheck="false"
+          maxlength="30"
+          placeholder="e.g. WELCOME10"
+          [formControl]="form.controls.code"
+        />
+      </app-form-field>
+
+      <fieldset class="form-section">
+        <legend>Discount</legend>
+        <fieldset class="choice-group">
+          <legend class="field__label">Discount type</legend>
+          <div class="option-grid">
+          <label class="option">
+            <input type="radio" name="discountType" value="PERCENT" [formControl]="form.controls.discountType" />
+            <span class="option__body">
+              <span class="option__title">Percentage</span>
+              <span class="option__text">A share of the fare, for example 10% off</span>
+            </span>
+          </label>
+          <label class="option">
+            <input type="radio" name="discountType" value="FLAT" [formControl]="form.controls.discountType" />
+            <span class="option__body">
+              <span class="option__title">Fixed amount</span>
+              <span class="option__text">A set amount off, for example LKR 200 off</span>
+            </span>
+          </label>
+          </div>
+        </fieldset>
+        <div class="form-grid">
+          <app-form-field
+            [label]="isPercent() ? 'Discount (%)' : 'Discount (LKR)'"
+            [control]="form.controls.discountValue"
+            [hint]="isPercent() ? 'Between 0.01 and 100.' : 'Taken off the fare, never below zero.'"
+            [messages]="discountMessages()"
+          >
+            <div class="input-group">
+              @if (!isPercent()) {
+                <span class="input-group__affix">LKR</span>
+              }
+              <input
+                appFieldControl
+                class="input"
+                type="number"
+                inputmode="decimal"
+                min="0.01"
+                step="0.01"
+                [placeholder]="isPercent() ? 'e.g. 10' : 'e.g. 200'"
+                [formControl]="form.controls.discountValue"
+              />
+              @if (isPercent()) {
+                <span class="input-group__affix">%</span>
+              }
+            </div>
+          </app-form-field>
+          <app-form-field
+            label="Minimum fare"
+            [control]="form.controls.minOrderValue"
+            hint="The code only works on fares of at least this much. 0 means any fare."
+            [messages]="minimumMessages"
+          >
+            <div class="input-group">
+              <span class="input-group__affix">LKR</span>
+              <input
+                appFieldControl
+                class="input"
+                type="number"
+                inputmode="decimal"
+                min="0"
+                step="0.01"
+                placeholder="e.g. 500"
+                [formControl]="form.controls.minOrderValue"
+              />
+            </div>
+          </app-form-field>
+        </div>
+      </fieldset>
+
+      <fieldset class="form-section">
+        <legend>Limits</legend>
+        <div class="form-grid">
+          <app-form-field
+            class="span-2"
+            label="Usage limit"
+            [control]="form.controls.maxUses"
+            hint="How many bookings can use the code in total. Leave empty for no limit."
+            [messages]="usesMessages"
+          >
+            <div class="input-group uses-input">
+              <input
+                appFieldControl
+                class="input"
+                type="number"
+                inputmode="numeric"
+                min="1"
+                step="1"
+                placeholder="e.g. 100"
+                [formControl]="form.controls.maxUses"
+              />
+              <span class="input-group__affix">bookings</span>
+            </div>
+          </app-form-field>
+          <app-form-field label="Starts on" [control]="form.controls.validFrom" [messages]="startMessages">
+            <input appFieldControl class="input" type="date" [formControl]="form.controls.validFrom" />
+          </app-form-field>
+          <div>
+            <app-form-field
+              label="Ends on"
+              [control]="form.controls.validTo"
+              hint="The code stops working at the start of this day. Leave empty for no end date."
+            >
+              <input appFieldControl class="input" type="date" [formControl]="form.controls.validTo" />
+            </app-form-field>
+            @if (rangeError(); as message) {
+              <p class="field__error range-error" role="alert">{{ message }}</p>
+            }
+          </div>
+        </div>
+      </fieldset>
+
+      <section class="effect" aria-labelledby="promo-effect-title" aria-live="polite">
+        <h3 class="effect__title" id="promo-effect-title">What this code does</h3>
+        @if (effect(); as sentence) {
+          <p>{{ sentence }}</p>
+        } @else {
+          <p class="form-note">Fill in the discount and dates to see what customers get.</p>
+        }
+      </section>
+    </div>
+
+    <div class="dialog__foot">
+      <button type="button" class="btn btn-ghost" (click)="closeDialog()">Cancel</button>
+      <button
+        class="btn btn-primary"
+        type="submit"
+        [disabled]="saving()"
+        [attr.aria-busy]="saving() ? 'true' : null"
+      >
+        {{ saving() ? 'Saving' : editing() ? 'Save changes' : 'Save promo code' }}
+      </button>
+    </div>
+  </form>
+</dialog>
+
+<app-confirm-dialog />

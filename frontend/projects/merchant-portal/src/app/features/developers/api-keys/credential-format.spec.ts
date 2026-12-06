@@ -26,21 +26,21 @@ describe('describeExpiry', () => {
   });
 
   it('shows the whole hours left during a rotation grace period', () => {
-    expect(describeExpiry(after(23 * hour + 40 * 60_000), now)).toBe('expires in 23h');
+    expect(describeExpiry(after(23 * hour + 40 * 60_000), now)).toBe('Stops working in 23 hours');
   });
 
   it('shows minutes in the last hour, never less than one', () => {
-    expect(describeExpiry(after(25 * 60_000), now)).toBe('expires in 25m');
-    expect(describeExpiry(after(5_000), now)).toBe('expires in 1m');
+    expect(describeExpiry(after(25 * 60_000), now)).toBe('Stops working in 25 minutes');
+    expect(describeExpiry(after(5_000), now)).toBe('Stops working in 1 minute');
   });
 
   it('switches to days beyond two days', () => {
-    expect(describeExpiry(after(72 * hour), now)).toBe('expires in 3d');
-    expect(describeExpiry(after(47 * hour), now)).toBe('expires in 47h');
+    expect(describeExpiry(after(72 * hour), now)).toBe('Stops working in 3 days');
+    expect(describeExpiry(after(47 * hour), now)).toBe('Stops working in 47 hours');
   });
 
   it('reports a key whose grace period is over', () => {
-    expect(describeExpiry(after(-1), now)).toBe('expired');
-    expect(describeExpiry(after(0), now)).toBe('expired');
+    expect(describeExpiry(after(-1), now)).toBe('Stopped working');
+    expect(describeExpiry(after(0), now)).toBe('Stopped working');
   });
 });

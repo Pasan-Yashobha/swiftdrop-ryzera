@@ -29,6 +29,20 @@ export class AuthApiService {
     return this.http.post<{ message: string }>(`${this.base}/auth/reset-password`, { token, newPassword });
   }
 
+  /** Which other ways to sign in the server offers, e.g. `{ google: true }`. Public, no token. */
+  providers(): Observable<{ google?: boolean }> {
+    return this.http.get<{ google?: boolean }>(`${this.base}/auth/providers`);
+  }
+
+  /**
+   * Full-page address that starts Google sign-in and comes back to the portal. Not an API call: the browser leaves
+   * the portal for Google, and Identity sends it back to /auth/callback (or /login?error=...).
+   */
+  googleSignInUrl(role?: 'MERCHANT' | 'CUSTOMER' | 'COURIER'): string {
+    const roleParam = role ? `&role=${encodeURIComponent(role)}` : '';
+    return `${this.base}/auth/google?app=merchant${roleParam}`;
+  }
+
   refresh(refreshToken: string): Observable<AuthSession> {
     return this.http.post<AuthSession>(`${this.base}/auth/refresh`, { refreshToken });
   }

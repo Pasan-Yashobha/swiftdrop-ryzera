@@ -1,7 +1,7 @@
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter, Router } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
 import { AuthUser } from '../../core/models/auth.model';
@@ -136,5 +136,93 @@ describe('SignupPage', () => {
     component['onSubmit'](new Event('submit'));
 
     expect(component['errorMessage']()).toContain('Phone must be a valid E.164 phone number');
+  });
+  it('shows how to fix each field after an incomplete submit and does not call the API', () => {
+    component['email'].set('nimali@');
+    component['password'].set('short');
+    component['confirmPassword'].set('other');
+
+    component['onSubmit'](new Event('submit'));
+    fixture.detectChanges();
+
+    expect(authServiceSpy.signup).not.toHaveBeenCalled();
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('Enter your name, at least 2 characters.');
+    expect(text).toContain('Enter an email address like nimali@example.com.');
+    expect(text).toContain('Use 8 to 100 characters.');
+    expect(text).toContain('The two passwords do not match.');
+  });
+
+  it('states the password rule from the validator in the hint', () => {
+    expect(fixture.nativeElement.querySelector('#signup-password-hint').textContent).toContain('8 to 100 characters');
+    expect(fixture.nativeElement.querySelector('#signup-password').getAttribute('autocomplete')).toBe('new-password');
+  });
+
+  it('accepts a Sri Lankan number with spaces', () => {
+    component['phone'].set('077 123 4567');
+    expect(component['isPhoneValid']()).toBeTrue();
+  });
+});
+
+describe('SignupPage with a return address', () => {
+  it('goes back to the prefilled booking form after the account is created', async () => {
+    const authServiceSpy = jasmine.createSpyObj<AuthService>('AuthService', ['signup']);
+    authServiceSpy.signup.and.returnValue(
+      of({ id: 'user-3', email: 'a@example.com', fullName: 'A B', role: 'CUSTOMER' } as AuthUser),
+    );
+    await TestBed.configureTestingModule({
+      imports: [SignupPage],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: AuthService, useValue: authServiceSpy },
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            snapshot: { queryParamMap: convertToParamMap({ returnUrl: '/book?from=Colombo&to=Kandy' }) },
+            queryParamMap: of(convertToParamMap({ returnUrl: '/book?from=Colombo&to=Kandy' })),
+          },
+        },
+      ],
+    }).compileComponents();
+    const router = TestBed.inject(Router);
+    spyOn(router, 'navigateByUrl').and.returnValue(Promise.resolve(true));
+    const fixture = TestBed.createComponent(SignupPage);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+
+    component['fullName'].set('A B');
+    component['email'].set('a@example.com');
+    component['password'].set('Password123!');
+    component['confirmPassword'].set('Password123!');
+    component['onSubmit'](new Event('submit'));
+
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/book?from=Colombo&to=Kandy');
+  });
+});
+
+describe('SignupPage with Google sign-in set up', () => {
+  it('offers "Continue with Google" for a customer account under the form', async () => {
+    await TestBed.configureTestingModule({
+      imports: [SignupPage],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: AuthService, useValue: jasmine.createSpyObj('AuthService', ['signup']) },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(SignupPage);
+    fixture.detectChanges();
+    TestBed.inject(HttpTestingController).expectOne('/api/v1/auth/providers').flush({ google: true });
+    fixture.detectChanges();
+
+    const element = fixture.nativeElement as HTMLElement;
+    const link = element.querySelector('a[href*="/auth/google"]') as HTMLAnchorElement;
+    expect(link.textContent).toContain('Continue with Google');
+    expect(link.getAttribute('href')).toBe('/api/v1/auth/google?app=customer&role=CUSTOMER');
+    const form = element.querySelector('form') as HTMLFormElement;
+    expect(form.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

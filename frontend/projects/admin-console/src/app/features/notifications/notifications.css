@@ -1,0 +1,267 @@
+/* Notifications: the three views (message log, SMS inbox, templates) and their dialogs. Tokens only. */
+
+.note-view__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-5);
+}
+
+.note-view__title {
+  font-size: var(--text-xl);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+
+.note-view__lead {
+  max-width: 40rem;
+  margin-top: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.note-view__head .page-head__count {
+  margin: 0;
+}
+
+.filters .filters__error {
+  margin: 0;
+}
+
+.recipient {
+  overflow-wrap: anywhere;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+/* ---------- Message details ---------- */
+
+.nl-reason {
+  padding: var(--space-3) var(--space-4);
+  border-left: 3px solid var(--tone-danger-fg);
+  background: var(--tone-danger-bg);
+}
+
+.nl-note {
+  font-size: var(--text-sm);
+}
+
+/* ---------- SMS inbox ---------- */
+
+.sms-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  list-style: none;
+}
+
+.sms {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.sms:last-child {
+  border-bottom: 0;
+}
+
+.sms__avatar {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: var(--radius-pill);
+  background: var(--sd-paper-2);
+  color: var(--sd-ink);
+}
+
+.sms__content {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.sms__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+}
+
+.sms__to {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.sms__time {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.sms__message {
+  max-width: 44rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sms__link {
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+.sms__content .skeleton {
+  width: 80%;
+  height: 0.8rem;
+  min-height: 0;
+}
+
+.sms__content .sms__skeleton {
+  width: 35%;
+}
+
+/* ---------- Templates ---------- */
+
+.tpl-subject {
+  max-width: 22rem;
+  overflow-wrap: anywhere;
+}
+
+.tpl-dialog {
+  width: min(64rem, calc(100vw - 2rem));
+}
+
+.tpl-form {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.tpl-grid {
+  display: grid;
+  gap: var(--space-5);
+}
+
+@media (min-width: 56rem) {
+  .tpl-grid {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+.tpl-fields {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.tpl-fields textarea {
+  min-height: 11rem;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  resize: vertical;
+}
+
+.tpl-fields .field__error p {
+  margin: 0;
+}
+
+.tpl-fields .field__error:empty {
+  display: none;
+}
+
+.tpl-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tpl-chip {
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+
+.tpl-chip:hover {
+  border-color: var(--sd-ink);
+}
+
+.tpl-chip__token {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.tpl-chip__meaning {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 400;
+}
+
+.tpl-active .field__hint {
+  display: block;
+}
+
+.tpl-preview {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-4);
+  background: var(--sd-paper);
+}
+
+.tpl-preview h3 {
+  font-size: var(--text-base);
+  font-weight: 500;
+}
+
+.tpl-mail {
+  display: grid;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.tpl-mail__subject {
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.tpl-mail__body,
+.tpl-sms__bubble {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tpl-mail__body {
+  padding: var(--space-4);
+  font-size: var(--text-sm);
+}
+
+.tpl-sms {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.tpl-sms__bubble {
+  justify-self: start;
+  max-width: 20rem;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+  font-size: var(--text-sm);
+}

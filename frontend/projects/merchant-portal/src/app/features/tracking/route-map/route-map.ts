@@ -37,7 +37,8 @@ import { MAP_TILES } from '../../../core/tracking/map-tiles';
 
 /** Centre of Sri Lanka, shown before the route is known. */
 const SRI_LANKA = latLng(7.8731, 80.7718);
-const COLOURS = { ink: '#0e1513', lagoon: '#0a7d74', hivis: '#ffc72c', white: '#ffffff' };
+/** Brand colours for Leaflet's SVG paths (Leaflet takes colour values, not CSS variables): ink, SwiftDrop red, white. */
+const COLOURS = { ink: '#161616', red: '#d9290f', white: '#ffffff' };
 
 /** The lines and markers of a route, worked out from the tracking data (kept separate so it can be unit tested). */
 export interface RoutePlan {
@@ -96,7 +97,7 @@ function createLayers(): RouteLayers {
       className: 'rb-map-remaining',
     }),
     travelled: polyline([], {
-      color: COLOURS.lagoon,
+      color: COLOURS.red,
       weight: 6,
       opacity: 0.9,
       lineJoin: 'round',
@@ -292,7 +293,7 @@ export class RouteMap implements AfterViewInit, OnDestroy {
     layers.remaining.setLatLngs(plan.remaining);
     layers.travelled.setLatLngs(plan.travelled);
     layers.origin.setLatLng(plan.origin);
-    layers.destination.setLatLng(plan.destination).setStyle({ fillColor: delivered ? COLOURS.lagoon : COLOURS.white });
+    layers.destination.setLatLng(plan.destination).setStyle({ fillColor: delivered ? COLOURS.red : COLOURS.white });
     show(group, layers.remaining, plan.remaining.length > 0);
     show(group, layers.travelled, plan.travelled.length > 0);
     show(group, layers.origin, true);

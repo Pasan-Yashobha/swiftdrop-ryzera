@@ -1,50 +1,175 @@
-.dev-panel summary {
-  font-weight: 600;
+/*
+ * Receipts and invoices. Loaded after console-page.css and shared/ui/dialog.css; everything else comes from the
+ * shared stylesheet.
+ */
+
+:host {
+  min-width: 0;
 }
 
-.dev-panel[open] summary {
-  margin-bottom: var(--space-4);
+.page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
 }
 
-.row-actions {
+.page > * {
+  min-width: 0;
+}
+
+.filters__note {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.spin {
+  animation: doc-spin 0.9s linear infinite;
+}
+
+@keyframes doc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+}
+
+.table__actions .btn-sm {
+  white-space: nowrap;
+}
+
+/* ---------- Detail dialog ---------- */
+
+.doc-dialog h2.ref {
+  font-size: var(--text-xl);
+}
+
+.doc-facts dd {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Receipt-style total row: label left, amount right, a rule above. */
+.doc-total {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--sd-ink);
+  font-size: var(--text-lg);
+}
+
+.doc-total strong {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.doc-lines .table {
+  font-size: var(--text-sm);
+}
+
+.doc-lines h3 {
+  font-size: var(--text-base);
+  font-weight: 500;
+}
+
+.doc-note {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+/* ---------- Development-only test form ---------- */
+
+.dev-panel {
+  margin-top: var(--space-4);
+  border: 1px dashed var(--sd-line-strong);
+  background: var(--color-surface);
+}
+
+.dev-panel > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-height: 3rem;
+  padding: var(--space-3) var(--space-4);
+  font-weight: 500;
+  list-style: none;
+  cursor: pointer;
+}
+
+.dev-panel > summary::-webkit-details-marker {
+  display: none;
+}
+
+.dev-panel__chevron {
+  transition: transform var(--dur-1) var(--ease);
+}
+
+.dev-panel[open] .dev-panel__chevron {
+  transform: rotate(90deg);
+}
+
+.dev-panel__body {
+  display: grid;
+  gap: var(--space-5);
+  padding: var(--space-2) var(--space-4) var(--space-5);
+  border-top: 1px solid var(--color-border);
+}
+
+.form-note {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.dev-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  max-width: 24rem;
+  margin: 0;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
 }
 
 .invoice-lines {
-  margin: 0;
-  padding: var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
+  display: grid;
+  gap: var(--space-4);
 }
 
 .invoice-line {
   display: grid;
   gap: var(--space-3);
-  grid-template-columns: 1fr;
-  align-items: end;
-  padding-bottom: var(--space-3);
-  border-bottom: 1px dashed var(--color-border);
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  background: var(--sd-paper);
 }
 
 @media (min-width: 48rem) {
   .invoice-line {
-    grid-template-columns: 1fr 2fr 1fr auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr) auto;
+  }
+
+  .invoice-line__remove {
+    margin-top: 1.9rem;
   }
 }
 
-.lines-title {
-  margin: 0;
-  font-size: var(--text-lg);
+@media (max-width: 35.99rem) {
+  .dev-panel__body .form-actions .btn {
+    width: 100%;
+  }
 }
 
-.quote-total {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  margin: 0;
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--color-border);
-  font-size: var(--text-lg);
+/* Keeps visually hidden labels inside a scrolling table from widening the page. */
+.table-wrap {
+  position: relative;
 }

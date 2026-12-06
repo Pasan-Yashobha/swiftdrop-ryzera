@@ -1,11 +1,11 @@
-.row-link {
-  cursor: pointer;
+/* Webhook deliveries list. */
+
+.delivery-event {
+  font-weight: 500;
 }
 
-.row-link:hover {
-  background: var(--color-surface-alt);
-}
-
-.cell-url {
-  max-width: 18rem;
+.delivery-next {
+  display: block;
+  margin-top: var(--space-1);
+  font-size: var(--text-sm);
 }

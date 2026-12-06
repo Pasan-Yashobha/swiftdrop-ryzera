@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SwiftDrop design system: reference</title>
+    <link rel="stylesheet" href="../styles/swiftdrop-ui.css" />
+    <style>
+      /* Preview only. */
+      .kit h2 { margin-bottom: var(--space-5); }
+      .kit-block { display: grid; gap: var(--space-4); padding-block: var(--space-6); border-top: 1px solid var(--color-border); }
+      .kit-block > h3 { color: var(--color-text-muted); font-weight: 500; }
+    </style>
+  </head>
+  <body>
+    <!-- Inline sprite so the preview works from any static server -->
+    <svg xmlns="http://www.w3.org/2000/svg" style="display: none" aria-hidden="true">
+      <symbol id="mark" viewBox="0 0 32 32">
+        <path d="M17 4 28 10v12L17 28 6 22V10z" fill="currentColor" />
+        <path d="M6 10l11 6 11-6M17 16v12" stroke="#fff" stroke-width="1.6" fill="none" stroke-linejoin="round" />
+        <path d="M1 12.5h3.5M2.5 16.5H5M0.5 20.5H4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+      </symbol>
+    </svg>
+
+    <header class="site-header" id="siteHeader">
+      <div class="site-header__inner">
+        <a class="site-header__brand" href="#top" aria-label="SwiftDrop home">
+          <svg class="brand-mark" aria-hidden="true"><use href="#mark" /></svg>
+          <span class="brand-word">Swift<span>Drop</span></span>
+        </a>
+        <div class="site-header__bar">
+          <nav class="site-nav" id="siteNav" aria-label="Main">
+            <a class="site-nav__link" href="#top" aria-current="page">Home</a>
+            <a class="site-nav__link" href="#track">Track a parcel</a>
+            <a class="site-nav__link" href="#services">Services</a>
+            <a class="site-nav__link" href="#how">How it works</a>
+            <a class="site-nav__link" href="#faq">Questions</a>
+            <a class="site-nav__link" href="#kit">UI kit</a>
+          </nav>
+          <div class="site-header__actions">
+            <a class="btn btn-light btn--arrow hide-sm" href="#track">Book a delivery</a>
+            <button class="site-header__toggle" type="button" aria-expanded="false" aria-controls="siteNav" id="navToggle">
+              <svg class="icon" aria-hidden="true"><use href="../assets/img/icons.svg#menu" /></svg>
+              <span class="visually-hidden">Menu</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main id="top" class="site-main site-main--flush">
+      <!-- Hero -->
+      <section class="hero">
+        <div class="hero__media"><img src="../assets/img/photos/hero-rider.webp" alt="" fetchpriority="high" /></div>
+        <div class="container">
+          <div class="hero__content">
+            <h1 class="hero__title">Deliveries across Sri Lanka, followed from pick-up to your door.</h1>
+            <p class="lead">Book a rider in Colombo, Kandy, Galle or Jaffna, see the price before you pay and watch the parcel move.</p>
+            <div class="cluster">
+              <a class="btn btn-light btn-lg btn--arrow" href="#track">Book a delivery</a>
+              <a class="btn btn-outline-light btn-lg" href="#track">Track a parcel</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="container" id="track">
+          <div class="tabcard">
+            <div class="tabcard__tabs" role="tablist" aria-label="Track or price">
+              <button class="tabcard__tab" role="tab" aria-selected="true" aria-controls="panelTrack" id="tabTrack" type="button">
+                <svg class="icon" aria-hidden="true"><use href="../assets/img/icons.svg#package-search" /></svg> Track a parcel
+              </button>
+              <button class="tabcard__tab" role="tab" aria-selected="false" aria-controls="panelPrice" id="tabPrice" type="button" tabindex="-1">
+                <svg class="icon" aria-hidden="true"><use href="../assets/img/icons.svg#receipt" /></svg> Get a price
+              </button>
+            </div>
+            <div class="tabcard__panel" role="tabpanel" id="panelTrack" aria-labelledby="tabTrack">
+              <form class="form-grid" onsubmit="return false">
+                <div class="field span-2">
+                  <label class="field__label" for="trk">Tracking number</label>
+                  <div class="cluster" style="flex-wrap: nowrap; align-items: stretch">
+                    <input id="trk" class="input" style="flex: 1" placeholder="e.g. SD260916RNB0E" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+                    <button class="btn btn-primary" type="submit">Track parcel</button>
+                  </div>
+                  <p class="field__hint">It is in your booking email and on the receipt. Letters and numbers only.</p>
+                </div>
+              </form>
+            </div>
+            <div class="tabcard__panel" role="tabpanel" id="panelPrice" aria-labelledby="tabPrice" hidden>
+              <form class="stack stack-5" onsubmit="return false">
+                <div class="form-grid">
+                  <div class="field">
+                    <label class="field__label" for="from">Pick up from <span class="field__req" aria-hidden="true">*</span></label>
+                    <select id="from" class="input"><option value="" selected>Choose a city</option><option>Colombo</option><option>Kandy</option><option>Galle</option><option>Jaffna</option></select>
+                  </div>
+                  <div class="field">
+                    <label class="field__label" for="to">Deliver to <span class="field__req" aria-hidden="true">*</span></label>
+                    <select id="to" class="input"><option value="" selected>Choose a city</option><option>Colombo</option><option>Kandy</option><option>Galle</option><option>Jaffna</option></select>
+                  </div>
+                </div>
+                <fieldset class="form-section">
+                  <legend>Parcel size</legend>
+                  <div class="option-grid">
+                    <label class="option"><input type="radio" name="size" /><span class="option__body"><span class="option__title">Small</span><span class="option__text">Documents, small items</span></span></label>
+                    <label class="option"><input type="radio" name="size" checked /><span class="option__body"><span class="option__title">Medium</span><span class="option__text">Shoe box to carry-on</span></span></label>
+                    <label class="option"><input type="radio" name="size" /><span class="option__body"><span class="option__title">Large</span><span class="option__text">Bulky or awkward</span></span></label>
+                  </div>
+                </fieldset>
+                <div class="form-actions"><button class="btn btn-primary btn--arrow" type="submit">Get price</button><span class="muted small">No account needed to see a price.</span></div>
+              </form>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Services: photo cards -->
+      <section class="section" id="services">
+        <div class="container">
+          <div class="section-head">
+            <p class="eyebrow">What we deliver</p>
+            <h2 class="title-lg">One courier for the parcel on your desk and the pallet in your shop.</h2>
+          </div>
+          <div class="grid-3">
+            <a class="photo-card" href="#track"><img src="../assets/img/photos/courier-doorstep.webp" alt="" loading="lazy" /><svg class="icon icon--lg" aria-hidden="true"><use href="../assets/img/icons.svg#package-check" /></svg><h3>Door to door</h3><p>A rider collects from you and hands it over, with a photo as proof.</p></a>
+            <a class="photo-card" href="#track"><img src="../assets/img/photos/van-road.webp" alt="" loading="lazy" /><svg class="icon icon--lg" aria-hidden="true"><use href="../assets/img/icons.svg#truck" /></svg><h3>Between cities</h3><p>Colombo, Kandy, Galle and Jaffna, standard or express.</p></a>
+            <a class="photo-card" href="#track"><img src="../assets/img/photos/packing-order.webp" alt="" loading="lazy" /><svg class="icon icon--lg" aria-hidden="true"><use href="../assets/img/icons.svg#store" /></svg><h3>For online shops</h3><p>Upload orders in bulk, connect by API and get webhooks back.</p></a>
+          </div>
+        </div>
+      </section>
+
+      <!-- Features -->
+      <section class="section section--paper">
+        <div class="container">
+          <div class="section-head"><h2 class="title-lg">Built around what you actually need to know.</h2></div>
+          <div class="grid-4" style="row-gap: var(--space-7)">
+            <div class="feature"><svg class="icon" aria-hidden="true"><use href="../assets/img/icons.svg#receipt" /></svg><h3>The price first</h3><p>You see the fare, with every part of it, before you book. It holds for 15 minutes.</p></div>
+            <div class="feature"><svg class="icon" aria-hidden="true"><use href="../assets/img/icons.svg#route" /></svg><h3>Every step, live</h3><p>Picked up, in transit, out for delivery. Each change shows on the tracking page.</p></div>
+            <div class="feature"><svg class="icon" aria-hidden="true"><use href="../assets/img/icons.svg#camera" /></svg><h3>Proof at the door</h3><p>The rider photographs the delivery. You can see it in your history.</p></div>
+            <div class="feature"><svg class="icon" aria-hidden="true"><use href="../assets/img/icons.svg#mail" /></svg><h3>Receipts by email</h3><p>A PDF receipt lands in your inbox as soon as the parcel is delivered.</p></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Where we deliver: dotted island with the four city pins -->
+      <section class="section" id="cities">
+        <div class="container split">
+          <div class="stack stack-6">
+            <h2 class="title-lg">Colombo, Kandy, Galle and Jaffna.</h2>
+            <p class="lead">Book between any two of them. You choose standard or express once you have seen the price.</p>
+            <div><a class="btn btn-primary btn--arrow" href="#track">Get a price</a></div>
+          </div>
+          <div class="lk-map" style="justify-self: center">
+            <img src="../assets/img/lk-dots.svg" alt="" width="223" height="392" loading="lazy" />
+            <span class="lk-map__pin" style="--x: 15.6%; --y: 4.6%">Jaffna</span>
+            <span class="lk-map__pin" style="--x: 42.9%; --y: 65.1%">Kandy</span>
+            <span class="lk-map__pin" style="--x: 8.3%; --y: 74.3%">Colombo</span>
+            <span class="lk-map__pin" style="--x: 24.4%; --y: 96.6%">Galle</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- How it works (dark, real sequence) -->
+      <section class="section section--dark" id="how">
+        <div class="container split">
+          <div class="stack stack-6">
+            <p class="eyebrow">How it works</p>
+            <h2 class="title-lg">From booking to doorstep in four steps.</h2>
+            <p class="lead">You only do the first one.</p>
+          </div>
+          <ol class="steps">
+            <li><div><h3>Book it</h3><p>Enter the two addresses and the parcel size. Pay the quoted fare.</p></div></li>
+            <li><div><h3>We collect</h3><p>A rider in your area is assigned and picks the parcel up.</p></div></li>
+            <li><div><h3>On the road</h3><p>Follow it between hubs and out for delivery.</p></div></li>
+            <li><div><h3>Delivered</h3><p>Photo proof, a receipt by email and the parcel in your history.</p></div></li>
+          </ol>
+        </div>
+      </section>
+
+      <!-- FAQ -->
+      <section class="section" id="faq">
+        <div class="container container--narrow">
+          <div class="section-head"><p class="eyebrow">Questions</p><h2 class="title-lg">Things people ask before booking.</h2></div>
+          <div class="accordion">
+            <details open><summary>How is the price worked out?</summary><p>From the two cities, the parcel size and weight, and the service you pick. Express adds a surcharge; a promo code takes money off.</p></details>
+            <details><summary>Can I cancel a booking?</summary><p>Yes, until a rider has picked the parcel up. Open the delivery and choose Cancel.</p></details>
+            <details><summary>What if nobody is home?</summary><p>The rider records the attempt and the delivery is rescheduled. You get an email each time.</p></details>
+          </div>
+        </div>
+      </section>
+
+      <!-- UI kit -->
+      <section class="section section--paper kit" id="kit">
+        <div class="container">
+          <h2 class="title-lg">UI kit</h2>
+
+          <div class="kit-block"><h3>Buttons</h3>
+            <div class="cluster">
+              <button class="btn btn-primary">Primary</button>
+              <button class="btn btn-primary btn--arrow">With arrow</button>
+              <button class="btn btn-secondary">Secondary</button>
+              <button class="btn btn-dark">Dark</button>
+              <button class="btn btn-ghost">Ghost</button>
+              <button class="btn btn-danger">Cancel booking</button>
+              <button class="btn btn-primary" disabled>Disabled</button>
+              <button class="btn btn-primary" aria-busy="true">Saving</button>
+              <button class="btn btn-primary btn-sm">Small</button>
+              <button class="icon-btn" aria-label="Copy"><svg class="icon" aria-hidden="true"><use href="../assets/img/icons.svg#copy" /></svg></button>
+            </div>
+          </div>
+
+          <div class="kit-block"><h3>Form: labels, placeholders, hints and errors</h3>
+            <form class="form-grid" onsubmit="return false" style="max-width: 46rem">
+              <div class="field"><label class="field__label" for="k1">Full name <span class="field__req" aria-hidden="true">*</span></label><input id="k1" class="input" placeholder="e.g. Nimali Perera" autocomplete="name" /></div>
+              <div class="field"><label class="field__label" for="k2">Mobile number <span class="field__opt">(optional)</span></label><input id="k2" class="input" inputmode="tel" placeholder="e.g. 077 123 4567" autocomplete="tel" /><p class="field__hint">We text you when the rider is close.</p></div>
+              <div class="field"><label class="field__label" for="k3">Email <span class="field__req" aria-hidden="true">*</span></label><input id="k3" class="input" type="email" value="nimali@" aria-invalid="true" aria-describedby="k3e" /><p class="field__error" id="k3e">Add the part after @, like nimali@example.com.</p></div>
+              <div class="field"><label class="field__label" for="k4">Weight</label><div class="input-group"><input id="k4" class="input" inputmode="decimal" placeholder="e.g. 1.5" /><span class="input-group__affix">kg</span></div><p class="field__hint">Up to 20 kg.</p></div>
+              <div class="field span-2"><label class="field__label" for="k5">Delivery notes <span class="field__opt">(optional)</span></label><textarea id="k5" class="input" placeholder="e.g. Ring the bell twice, the gate is blue."></textarea></div>
+              <label class="checkbox span-2"><input type="checkbox" checked /> Email me when the parcel is delivered</label>
+            </form>
+          </div>
+
+          <div class="kit-block"><h3>Badges, alerts, tabs</h3>
+            <div class="cluster"><span class="badge badge--created badge--dot">Booked</span><span class="badge badge--in_transit badge--dot">In transit</span><span class="badge badge--delivered badge--dot">Delivered</span><span class="badge badge--cancelled badge--dot">Cancelled</span><span class="badge badge--returned badge--dot">Returned</span><span class="tag">Cold chain</span><button class="chip" aria-pressed="true">This week</button><button class="chip">All time</button></div>
+            <div class="grid-2">
+              <div class="alert alert--success"><div><strong>Booking confirmed</strong>Your tracking number is SD260916RNB0E.</div></div>
+              <div class="alert alert--danger"><div><strong>We could not find that parcel</strong>Check the tracking number and try again.</div></div>
+              <div class="alert alert--warning"><div><strong>Price changed</strong>The fare was updated since you last looked. Check it before you pay.</div></div>
+              <div class="alert alert--info"><div><strong>Rider on the way</strong>Pick-up is expected within the hour.</div></div>
+            </div>
+            <div class="tabs" role="tablist"><button class="tabs__tab" role="tab" aria-selected="true">All</button><button class="tabs__tab" role="tab" aria-selected="false">On the way</button><button class="tabs__tab" role="tab" aria-selected="false">Delivered</button></div>
+          </div>
+
+          <div class="kit-block"><h3>Table (stacks on a narrow screen)</h3>
+            <div class="table-wrap" role="region" aria-label="Recent deliveries" tabindex="0">
+              <table class="table table--stacked">
+                <thead><tr><th>Tracking number</th><th>Route</th><th>Status</th><th class="num">Fee (LKR)</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><span class="ref">SD260916RNB0E</span></th><td data-label="Route">Kirama to Ratmalana</td><td data-label="Status"><span class="badge badge--in_transit badge--dot">In transit</span></td><td data-label="Fee (LKR)" class="num">1,240.00</td><td><div class="table__actions"><a class="btn btn-secondary btn-sm" href="#kit">Open</a></div></td></tr>
+                  <tr><th scope="row"><span class="ref">SD2609173CXEX</span></th><td data-label="Route">Colombo to Kandy</td><td data-label="Status"><span class="badge badge--delivered badge--dot">Delivered</span></td><td data-label="Fee (LKR)" class="num">340.00</td><td><div class="table__actions"><a class="btn btn-secondary btn-sm" href="#kit">Open</a></div></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="kit-block"><h3>Tracking</h3>
+            <ol class="progress-steps" aria-label="Delivery progress"><li class="is-done">Booked</li><li class="is-done">Picked up</li><li class="is-current">In transit</li><li>Out for delivery</li><li>Delivered</li></ol>
+            <div class="grid-2">
+              <div class="card"><h3 class="card__title" style="margin-bottom: var(--space-4)">History</h3>
+                <ol class="timeline"><li class="timeline__item timeline__item--current"><strong>In transit</strong><div class="timeline__time">Today, 2:40 pm, Colombo hub</div></li><li class="timeline__item timeline__item--done"><strong>Picked up</strong><div class="timeline__time">Today, 11:05 am, Kirama</div></li><li class="timeline__item timeline__item--done"><strong>Booked</strong><div class="timeline__time">Today, 10:12 am</div></li></ol>
+              </div>
+              <div class="grid-2" style="align-content: start"><div class="kpi"><span class="kpi__label">Deliveries this month</span><span class="kpi__value">128</span></div><div class="kpi"><span class="kpi__label">On time</span><span class="kpi__value">96%</span></div><div class="empty" style="grid-column: 1 / -1"><svg class="icon" aria-hidden="true"><use href="../assets/img/icons.svg#package-open" /></svg><h3>No deliveries yet</h3><p>Book your first parcel and it will show up here.</p><a class="btn btn-primary btn-sm" href="#track">Book a delivery</a></div></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <div class="site-footer__grid">
+          <div class="site-footer__about">
+            <a class="sidebar-brand" href="#top" style="padding: 0"><svg class="brand-mark" aria-hidden="true"><use href="#mark" /></svg><span class="brand-word">Swift<span>Drop</span></span></a>
+            <p>Parcel delivery across Sri Lanka, with a price up front and a rider you can follow.</p>
+          </div>
+          <div><h2>Send</h2><ul><li><a href="#track">Book a delivery</a></li><li><a href="#track">Track a parcel</a></li><li><a href="#faq">Questions</a></li></ul></div>
+          <div><h2>Business</h2><ul><li><a href="#services">Online shops</a></li><li><a href="#kit">API and webhooks</a></li></ul></div>
+          <div><h2>Contact</h2><ul><li><a href="mailto:hello@swiftdrop.lk">hello@swiftdrop.lk</a></li><li>Every day, 8 am to 8 pm</li></ul></div>
+        </div>
+        <div class="site-footer__legal"><span>&copy; 2026 SwiftDrop</span><span>Colombo, Sri Lanka</span></div>
+      </div>
+      <p class="site-footer__mark" aria-hidden="true">SWIFTDROP</p>
+    </footer>
+
+    <script>
+      const header = document.getElementById('siteHeader');
+      const toggle = document.getElementById('navToggle');
+      toggle.addEventListener('click', () => {
+        const open = header.classList.toggle('is-open');
+        toggle.setAttribute('aria-expanded', String(open));
+      });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { header.classList.remove('is-open'); toggle.setAttribute('aria-expanded', 'false'); } });
+      const tabs = [document.getElementById('tabTrack'), document.getElementById('tabPrice')];
+      tabs.forEach((t) => t.addEventListener('click', () => {
+        tabs.forEach((x) => { const on = x === t; x.setAttribute('aria-selected', String(on)); x.tabIndex = on ? 0 : -1; document.getElementById(x.getAttribute('aria-controls')).hidden = !on; });
+      }));
+    </script>
+  </body>
+</html>

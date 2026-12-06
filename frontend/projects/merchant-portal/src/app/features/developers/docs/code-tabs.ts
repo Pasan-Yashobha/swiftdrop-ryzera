@@ -20,8 +20,8 @@ let nextTabsId = 0;
   imports: [CodeBlock],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="tabs">
-      <div role="tablist" class="tabs__list" [attr.aria-label]="label()">
+    <div class="code-tabs">
+      <div role="tablist" class="tabs code-tabs__list" [attr.aria-label]="label()">
         @for (sample of samples(); track sample.id; let index = $index) {
           <button
             #tab
@@ -52,26 +52,21 @@ let nextTabsId = 0;
     </div>
   `,
   styles: `
-    .tabs__list {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--space-1);
-      margin-bottom: var(--space-2);
+    :host {
+      display: block;
+      min-width: 0;
     }
-    .tabs__tab {
-      padding: var(--space-2) var(--space-4);
-      border: 1px solid var(--color-border);
-      border-radius: var(--radius-sm);
-      background: var(--color-surface);
-      color: var(--color-text);
-      font: inherit;
-      font-weight: 600;
-      cursor: pointer;
+    .code-tabs__list {
+      gap: var(--space-5);
+      margin-bottom: 0;
+      border-bottom: 0;
     }
-    .tabs__tab[aria-selected='true'] {
-      border-color: var(--color-primary);
-      background: var(--color-primary);
-      color: var(--color-on-primary);
+    .code-tabs__list .tabs__tab {
+      min-width: 2.75rem;
+      min-height: 2.75rem;
+      justify-content: center;
+      padding-block: var(--space-2);
+      border-bottom-width: 3px;
     }
   `,
 })

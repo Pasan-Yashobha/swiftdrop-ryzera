@@ -20,10 +20,10 @@ function render(results: BulkRowResult[]) {
 
 function rows(root: HTMLElement): string[][] {
   return Array.from(root.querySelectorAll('tbody tr')).map((row) =>
-    Array.from(row.querySelectorAll('td')).map((cell) => {
+    Array.from(row.querySelectorAll('th, td')).map((cell) => {
       const messages = Array.from(cell.querySelectorAll('li'));
       return messages.length > 0
-        ? messages.map((message) => message.textContent).join('; ')
+        ? messages.map((message) => message.textContent?.replace(/\s+/g, ' ').trim()).join('; ')
         : (cell.textContent?.trim() ?? '');
     }),
   );
@@ -34,9 +34,13 @@ describe('BulkResultTable', () => {
     const fixture = render(RESULTS);
 
     expect(rows(element(fixture))).toEqual([
-      ['2', '●Created', 'SD24000123'],
-      ['3', '✕Failed', 'dropoffCity: must not be blank; size: must be SMALL'],
-      ['4', '✕Failed', 'This row could not be processed.'],
+      ['Row 2', '✓ Created', 'SD24000123'],
+      [
+        'Row 3',
+        '✕ Rejected',
+        'Drop-off city must not be blank. Column dropoffCity; Size must be SMALL. Column size',
+      ],
+      ['Row 4', '✕ Rejected', 'This row could not be processed.'],
     ]);
   });
 
@@ -47,13 +51,25 @@ describe('BulkResultTable', () => {
     expect(link.getAttribute('href')).toBe('/orders/order-2');
   });
 
-  it('lists each error of a failed row separately', () => {
-    const errors = element(render(RESULTS)).querySelectorAll('tbody ul li');
+  it('lists each reason of a rejected row separately, in words, with the column to look at', () => {
+    const errors = Array.from(element(render(RESULTS)).querySelectorAll('tbody ul li'));
 
-    expect(Array.from(errors).map((item) => item.textContent)).toEqual([
-      'dropoffCity: must not be blank',
-      'size: must be SMALL',
+    expect(errors.map((item) => item.firstChild?.textContent?.trim())).toEqual([
+      'Drop-off city must not be blank.',
+      'Size must be SMALL.',
     ]);
+    expect(errors.map((item) => item.querySelector('.bulk-rows__column')?.textContent)).toEqual([
+      'Column dropoffCity',
+      'Column size',
+    ]);
+  });
+
+  it('stacks into cards on a narrow screen and says how rows are numbered', () => {
+    const root = element(render(RESULTS));
+
+    expect(root.querySelector('table')?.classList).toContain('table--stacked');
+    expect(root.querySelector('td[data-label="Details"]')).not.toBeNull();
+    expect(root.textContent).toContain('The header is row 1.');
   });
 
   it('filters to the failed rows on request and back', () => {
@@ -62,11 +78,11 @@ describe('BulkResultTable', () => {
 
     checkbox.click();
     fixture.detectChanges();
-    expect(rows(element(fixture)).map((row) => row[0])).toEqual(['3', '4']);
+    expect(rows(element(fixture)).map((row) => row[0])).toEqual(['Row 3', 'Row 4']);
 
     checkbox.click();
     fixture.detectChanges();
-    expect(rows(element(fixture)).map((row) => row[0])).toEqual(['2', '3', '4']);
+    expect(rows(element(fixture)).map((row) => row[0])).toEqual(['Row 2', 'Row 3', 'Row 4']);
   });
 
   it('offers the failed-only filter only when something failed', () => {

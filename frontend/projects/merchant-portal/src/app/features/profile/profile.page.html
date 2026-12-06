@@ -1,16 +1,21 @@
 <div class="page page--medium">
-  <div class="page__header">
-    <h1>Business profile</h1>
+  <header class="page-head">
+    <div>
+      <p class="eyebrow">Business account</p>
+      <h1>Business profile</h1>
+      <p class="page-head__lead">The details customers, riders and our billing team see for your business.</p>
+    </div>
     @if (store.merchant(); as merchant) {
       <app-status-badge [status]="merchant.status" />
     }
-  </div>
+  </header>
 
   @if (store.error(); as error) {
     <app-error-alert [error]="error" [retryable]="true" (retry)="reload()" />
   } @else if (store.merchant(); as merchant) {
     @if (editing()) {
-      <section class="card" aria-label="Edit business profile">
+      <section class="card" aria-labelledby="edit-heading">
+        <h2 id="edit-heading" class="profile__title profile__title--form">Edit details</h2>
         <app-merchant-form
           submitLabel="Save changes"
           [merchant]="merchant"
@@ -22,31 +27,65 @@
         </app-merchant-form>
       </section>
     } @else {
-      <section class="card stack" aria-label="Business details">
-        <dl class="details">
-          <dt>Business name</dt>
-          <dd>{{ merchant.businessName }}</dd>
-          <dt>Registration number</dt>
-          <dd>{{ merchant.businessRegNo ?? 'Not provided' }}</dd>
-          <dt>Website</dt>
-          <dd>{{ merchant.website ?? 'Not provided' }}</dd>
-          <dt>Contact email</dt>
-          <dd>{{ merchant.contactEmail }}</dd>
-          <dt>Contact phone</dt>
-          <dd>{{ merchant.contactPhone }}</dd>
-          <dt>Address</dt>
-          <dd>{{ merchant.addressLine }}, {{ merchant.city }}</dd>
-          <dt>API rate limit</dt>
-          <dd>{{ merchant.rateLimitPerMinute }} requests per minute</dd>
-          <dt>Registered</dt>
-          <dd>{{ merchant.createdAt | date: 'mediumDate' }}</dd>
-        </dl>
+      @if (merchant.status === 'REJECTED') {
+        <div class="alert alert--danger">
+          <p>Your application was not approved. Correct the details on the status page and send it again.</p>
+        </div>
+      } @else if (merchant.status === 'PENDING') {
+        <div class="alert alert--info">
+          <p>Your application is waiting for review. You can still correct these details.</p>
+        </div>
+      }
+
+      <section class="card profile" aria-labelledby="business-heading">
+        <h2 id="business-heading" class="profile__title">{{ merchant.businessName }}</h2>
+
+        <div class="profile__groups">
+          <div class="profile__group">
+            <h3 class="profile__group-title">The business</h3>
+            <dl class="details">
+              <dt>Business name</dt>
+              <dd>{{ merchant.businessName }}</dd>
+              <dt>Registration number</dt>
+              <dd [class.muted]="!merchant.businessRegNo">{{ merchant.businessRegNo ?? 'Not provided' }}</dd>
+              <dt>Website</dt>
+              <dd>
+                @if (merchant.website) {
+                  <a [href]="merchant.website" target="_blank" rel="noopener">{{ merchant.website }}</a>
+                } @else {
+                  <span class="muted">Not provided</span>
+                }
+              </dd>
+              <dt>Registered</dt>
+              <dd>{{ merchant.createdAt | when: 'date' }}</dd>
+            </dl>
+          </div>
+
+          <div class="profile__group">
+            <h3 class="profile__group-title">Contact and pick-up</h3>
+            <dl class="details">
+              <dt>Contact email</dt>
+              <dd>{{ merchant.contactEmail }}</dd>
+              <dt>Contact phone</dt>
+              <dd>{{ merchant.contactPhone }}</dd>
+              <dt>Pick-up address</dt>
+              <dd>{{ merchant.addressLine }}, {{ merchant.city }}</dd>
+            </dl>
+          </div>
+
+          <div class="profile__group">
+            <h3 class="profile__group-title">API access</h3>
+            <dl class="details">
+              <dt>Rate limit</dt>
+              <dd>{{ merchant.rateLimitPerMinute }} requests per minute</dd>
+            </dl>
+          </div>
+        </div>
+
         <div class="cluster">
-          <button type="button" class="btn btn-primary" (click)="startEditing()">
-            Edit details
-          </button>
+          <button type="button" class="btn btn-primary" (click)="startEditing()">Edit details</button>
           @if (merchant.status === 'REJECTED') {
-            <a class="btn" routerLink="/status">Resubmit application</a>
+            <a class="btn btn-secondary" routerLink="/status">Resubmit application</a>
           }
         </div>
       </section>

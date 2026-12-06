@@ -4,410 +4,348 @@ import {
   Component,
   computed,
   DestroyRef,
+  ElementRef,
   inject,
   input,
   OnInit,
   signal,
+  viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { map, Subscription, switchMap } from 'rxjs';
 import { ParcelApi } from '../../core/api/parcel.api';
 import { ReceiptApi } from '../../core/api/receipt.api';
-import { CustomerParcelDetail } from '../../core/models/parcel.model';
+import { CustomerParcelDetail, ParcelStatusHistoryDto } from '../../core/models/parcel.model';
 import { ReceiptMetadata } from '../../core/models/receipt.model';
+import {
+  actorLabel,
+  deliveryTypeLabel,
+  formatDateTime,
+  formatMoney,
+  formatPhone,
+  formatWeight,
+  friendlyError,
+  progressIndex,
+  PROGRESS_STAGES,
+  shortRef,
+  sizeLabel,
+  statusBadgeClass,
+  statusLabel,
+} from '../../core/util/format';
+
+/** Statuses the Parcel service lets a customer cancel from (its state machine allows CANCELLED from these). */
+const CANCELLABLE = ['CREATED', 'ASSIGNED', 'RESCHEDULED'];
 
 @Component({
   selector: 'app-parcel-details-page',
   imports: [RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  styleUrl: './parcel-details.page.css',
   template: `
-    <div class="page">
-      <header class="page__header">
-        <div>
-          <div class="cluster" style="margin-bottom: var(--space-1);">
-            <a routerLink="/history" class="btn btn-secondary btn-sm">&larr; Back to History</a>
-            @if (parcel(); as p) {
-              <span class="muted small mono">ID: {{ p.id }}</span>
-            }
-          </div>
-          <h1>
-            @if (parcel(); as p) {
-              Shipment {{ p.trackingNumber }}
-            } @else {
-              Parcel Details
-            }
-          </h1>
-        </div>
+    <div class="container page">
+      <a class="back-link" routerLink="/history">
+        <svg class="icon" aria-hidden="true"><use href="img/icons.svg#arrow-left" /></svg>
+        My deliveries
+      </a>
 
+      <header class="page-head">
+        <div>
+          @if (parcel(); as p) {
+            <p class="muted small">Delivery</p>
+            <h1 class="detail-title"><span class="ref">{{ p.trackingNumber }}</span></h1>
+            <p class="page-head__lead">{{ p.pickup.city }} to {{ p.dropoff.city }}, booked {{ dateTime(p.createdAt) }}</p>
+          } @else {
+            <h1>Delivery details</h1>
+          }
+        </div>
         @if (parcel(); as p) {
-          <div class="cluster">
-            <span class="badge" [class]="'badge--' + p.status.toLowerCase()" style="font-size: var(--text-md); padding: var(--space-2) var(--space-4);">
-              {{ formatStatus(p.status) }}
-            </span>
-            <a [routerLink]="['/track']" [queryParams]="{ trackingNo: p.trackingNumber }" class="btn btn-secondary btn-sm">
-              Track Publicly &rarr;
-            </a>
-            @if (canCancel()) {
-              <button
-                type="button"
-                class="btn btn-secondary btn-sm"
-                data-testid="cancel-delivery-btn"
-                style="color: var(--tone-danger-fg); border-color: var(--tone-danger-fg);"
-                [disabled]="cancelling()"
-                (click)="openCancelConfirm()"
-              >
-                Cancel Delivery
-              </button>
-            }
-          </div>
+          <span class="badge badge--dot detail-badge" [class]="badge(p.status)">{{ label(p.status) }}</span>
         }
       </header>
 
-      <!-- Cancellation Success Alert -->
       @if (cancelSuccess(); as successMsg) {
-        <section class="card" role="status" aria-live="polite" style="border-left: 4px solid var(--tone-success-fg); background: var(--tone-success-bg); color: var(--tone-success-fg); margin-bottom: var(--space-3);">
-          <p><strong>Success:</strong> {{ successMsg }}</p>
-        </section>
+        <div class="alert alert--success" role="status">
+          <div><strong>Booking cancelled</strong>{{ successMsg }}</div>
+        </div>
       }
 
-      <!-- Cancellation Error Alert -->
-      @if (cancelError(); as cancelErr) {
-        <section class="card" role="alert" style="border-left: 4px solid var(--tone-danger-fg); background: var(--tone-danger-bg); color: var(--tone-danger-fg); margin-bottom: var(--space-3);">
-          <p><strong>Cancellation Error:</strong> {{ cancelErr }}</p>
-        </section>
-      }
-
-      <!-- Cancellation Confirmation Dialog -->
-      @if (showCancelConfirm()) {
-        <section class="card stack" role="dialog" aria-labelledby="cancel-dialog-title" style="border: 2px solid var(--tone-danger-fg); margin-bottom: var(--space-4);">
-          <h3 id="cancel-dialog-title" style="color: var(--tone-danger-fg);">Confirm Delivery Cancellation</h3>
-          <p>Are you sure you want to cancel delivery order <strong>{{ parcel()?.trackingNumber }}</strong>? This action cannot be undone.</p>
-          <div class="form-group">
-            <label class="form-label" for="cancel-reason-input">Reason for Cancellation (Optional)</label>
-            <input
-              id="cancel-reason-input"
-              type="text"
-              class="form-input"
-              placeholder="e.g. Changed delivery plans, order cancelled"
-              [value]="cancelReason()"
-              (input)="cancelReason.set($any($event.target).value)"
-              [disabled]="cancelling()"
-            />
+      @if (loading()) {
+        <div class="detail-grid" aria-busy="true">
+          <span class="visually-hidden">Loading the delivery</span>
+          <div class="stack">
+            <div class="skeleton skeleton--block"></div>
+            <div class="skeleton skeleton--tall"></div>
           </div>
-          <div class="cluster" style="gap: var(--space-2); justify-content: flex-end;">
+          <div class="skeleton skeleton--block"></div>
+        </div>
+      }
+
+      @if (isUnauthorized()) {
+        <div class="alert alert--warning" role="alert">
+          <div class="stack stack-3">
+            <div><strong>Sign in to see this delivery</strong>Your session has ended, or this delivery belongs to another account.</div>
+            <div>
+              <a routerLink="/login" [queryParams]="{ returnUrl: '/parcels/' + parcelId() }" class="btn btn-secondary btn-sm">Sign in</a>
+            </div>
+          </div>
+        </div>
+      }
+
+      @if (isNotFound()) {
+        <div class="empty">
+          <svg class="icon" aria-hidden="true"><use href="img/icons.svg#package-x" /></svg>
+          <h2 class="card__title">We could not find that delivery</h2>
+          <p>It may have been booked from another account. Your own bookings are all in My deliveries.</p>
+          <a routerLink="/history" class="btn btn-secondary">Go to My deliveries</a>
+        </div>
+      }
+
+      @if (error(); as err) {
+        <div class="alert alert--danger" role="alert">
+          <div class="stack stack-3">
+            <div><strong>We could not load this delivery</strong>{{ err }}</div>
+            <div><button type="button" class="btn btn-secondary btn-sm" (click)="loadParcel(parcelId())">Try again</button></div>
+          </div>
+        </div>
+      }
+
+      @if (!loading() && parcel(); as p) {
+        @if (p.status === 'FAILED' && p.failureReason) {
+          <div class="alert alert--warning">
+            <div><strong>The rider could not deliver it</strong>{{ p.failureReason }}</div>
+          </div>
+        }
+
+        <div class="detail-grid">
+          <div class="stack stack-6">
+            @if (progress(); as step) {
+              <section class="card" aria-label="Progress">
+                <ol class="progress-steps">
+                  @for (stage of stages; track stage; let i = $index) {
+                    <li [class.is-done]="i < step.index || step.done" [class.is-current]="i === step.index && !step.done">
+                      {{ stage }}
+                    </li>
+                  }
+                </ol>
+              </section>
+            }
+
+            <section class="card stack stack-5" aria-labelledby="facts-title">
+              <h2 id="facts-title" class="card__title">Details</h2>
+              <dl class="details">
+                <dt>Pick-up</dt>
+                <dd>{{ p.pickup.addressLine }}<br />{{ p.pickup.city }}{{ p.pickup.postalCode ? ' ' + p.pickup.postalCode : '' }}</dd>
+                <dt>Deliver to</dt>
+                <dd>
+                  {{ p.recipient.name }}, {{ phone(p.recipient.phone) }}<br />
+                  {{ p.dropoff.addressLine }}<br />{{ p.dropoff.city }}{{ p.dropoff.postalCode ? ' ' + p.dropoff.postalCode : '' }}
+                  @if (p.recipient.email) {
+                    <br /><span class="muted">{{ p.recipient.email }}</span>
+                  }
+                </dd>
+                <dt>Parcel</dt>
+                <dd>{{ size(p.size) }}, {{ weight(p.weightKg) }}</dd>
+                <dt>Service</dt>
+                <dd>{{ service(p.deliveryType) }}</dd>
+                @if (p.description) {
+                  <dt>What is inside</dt>
+                  <dd>{{ p.description }}</dd>
+                }
+                @if (p.notes) {
+                  <dt>Notes for the rider</dt>
+                  <dd>{{ p.notes }}</dd>
+                }
+                <dt>Rider</dt>
+                <dd>{{ p.courierId ? 'A rider is assigned to this delivery.' : 'Not assigned yet.' }}</dd>
+                @if (p.deliveredAt) {
+                  <dt>Delivered</dt>
+                  <dd>{{ dateTime(p.deliveredAt) }}</dd>
+                }
+              </dl>
+            </section>
+
+            <section class="card stack stack-5" aria-labelledby="history-title">
+              <h2 id="history-title" class="card__title">History</h2>
+              @if (history().length === 0) {
+                <p class="muted">Nothing has happened to this delivery yet.</p>
+              } @else {
+                <ol class="timeline">
+                  @for (entry of history(); track entry.sequenceNumber; let first = $first) {
+                    <li class="timeline__item" [class.timeline__item--current]="first" [class.timeline__item--done]="!first">
+                      <strong>{{ label(entry.toStatus) }}</strong>
+                      <div class="timeline__time">
+                        {{ dateTime(entry.occurredAt) }}@if (actor(entry.actorRole); as who) {<span>, {{ who }}</span>}
+                      </div>
+                      @if (entry.notes) {
+                        <p class="small">{{ entry.notes }}</p>
+                      }
+                    </li>
+                  }
+                </ol>
+              }
+            </section>
+          </div>
+
+          <aside class="stack stack-6">
+            @if (p.pricing; as pr) {
+              <section class="card receipt" aria-labelledby="price-title">
+                <h2 id="price-title" class="card__title">Price</h2>
+                <dl class="receipt__rows">
+                  <div><dt>Base fare</dt><dd>{{ money(pr.baseAmount, pr.currency) }}</dd></div>
+                  <div><dt>Weight, {{ weight(p.weightKg) }}</dt><dd>{{ money(pr.weightAmount, pr.currency) }}</dd></div>
+                  <div><dt>Size, {{ size(p.size) }}</dt><dd>{{ money(pr.sizeAmount, pr.currency) }}</dd></div>
+                  @if (pr.expressAmount > 0) {
+                    <div><dt>Express</dt><dd>{{ money(pr.expressAmount, pr.currency) }}</dd></div>
+                  }
+                  @if (pr.discountAmount > 0) {
+                    <div class="receipt__discount"><dt>Discount</dt><dd>&minus;{{ money(pr.discountAmount, pr.currency) }}</dd></div>
+                  }
+                </dl>
+                <div class="receipt__total">
+                  <span>Total</span>
+                  <span>{{ money(pr.totalFee, pr.currency) }}</span>
+                </div>
+              </section>
+            }
+
+            @if (p.status === 'DELIVERED') {
+              <section class="card stack" aria-labelledby="receipt-title">
+                <h2 id="receipt-title" class="card__title">Receipt</h2>
+                <p class="muted small">A PDF receipt for this delivery. We also emailed it to you.</p>
+                <div>
+                  <button
+                    type="button"
+                    class="btn btn-secondary"
+                    data-testid="download-receipt-btn"
+                    [attr.aria-busy]="downloadingReceipt() ? true : null"
+                    [disabled]="downloadingReceipt()"
+                    (click)="downloadReceipt()"
+                  >
+                    <svg class="icon" aria-hidden="true"><use href="img/icons.svg#download" /></svg>
+                    <span>{{ downloadingReceipt() ? 'Downloading receipt' : 'Download receipt' }}</span>
+                  </button>
+                </div>
+                @if (receiptError()) {
+                  <div class="alert alert--danger" role="alert">
+                    <div class="stack stack-3">
+                      <div>{{ receiptError() }}</div>
+                      <div>
+                        <button
+                          type="button"
+                          class="btn btn-secondary btn-sm"
+                          data-testid="retry-receipt-btn"
+                          [disabled]="downloadingReceipt()"
+                          (click)="downloadReceipt()"
+                        >
+                          Try again
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                }
+              </section>
+            }
+
+            <section class="card stack" aria-labelledby="share-title">
+              <h2 id="share-title" class="card__title">Share tracking</h2>
+              <p class="muted small">Anyone with the tracking number can follow this parcel, no account needed.</p>
+              <div>
+                <a class="link-arrow share-link" routerLink="/track" [queryParams]="{ trackingNo: p.trackingNumber }">Open the tracking page</a>
+              </div>
+            </section>
+
+            @if (canCancel()) {
+              <section class="card stack cancel-card" aria-labelledby="cancel-title">
+                <h2 id="cancel-title" class="card__title">Cancel this booking</h2>
+                <p class="muted small">You can cancel until the rider picks the parcel up.</p>
+                @if (cancelError(); as cancelErr) {
+                  <div class="alert alert--danger" role="alert">
+                    <div>{{ cancelErr }}</div>
+                  </div>
+                }
+                <div>
+                  <button
+                    type="button"
+                    class="btn btn-danger"
+                    data-testid="cancel-delivery-btn"
+                    [disabled]="cancelling()"
+                    (click)="openCancelConfirm()"
+                  >
+                    Cancel booking
+                  </button>
+                </div>
+              </section>
+            } @else if (cancelError(); as cancelErr) {
+              <div class="alert alert--danger" role="alert">
+                <div>{{ cancelErr }}</div>
+              </div>
+            }
+
+            <details class="tech">
+              <summary>Technical details</summary>
+              <div class="tech__body">
+                <p class="muted small">Give this reference to support if they ask for it.</p>
+                <div class="tech__row">
+                  <span>Delivery reference</span>
+                  <code class="code">{{ short(p.id) }}</code>
+                  <button type="button" class="icon-btn" (click)="copyId(p.id)">
+                    <svg class="icon" aria-hidden="true"><use href="img/icons.svg#copy" /></svg>
+                    <span class="visually-hidden">Copy the delivery reference</span>
+                  </button>
+                </div>
+                <p class="small muted" aria-live="polite">{{ copied() ? 'Copied.' : '' }}</p>
+              </div>
+            </details>
+          </aside>
+        </div>
+      }
+
+      @if (parcel(); as p) {
+        <dialog #cancelDialog class="cancel-dialog" aria-labelledby="cancel-dialog-title" (close)="onDialogClosed()" (cancel)="onDialogCancel($event)">
+          <div class="dialog__head">
+            <h2 id="cancel-dialog-title" class="card__title">Cancel booking {{ p.trackingNumber }}?</h2>
+          </div>
+          <div class="dialog__body stack">
+            <p>The rider will not collect this parcel. You cannot undo this.</p>
+            <div class="field">
+              <label class="field__label" for="cancel-reason-input">Reason <span class="field__opt">(optional)</span></label>
+              <textarea
+                id="cancel-reason-input"
+                class="input"
+                rows="3"
+                maxlength="500"
+                placeholder="e.g. I sent it another way"
+                aria-describedby="cancel-reason-hint"
+                [value]="cancelReason()"
+                (input)="cancelReason.set($any($event.target).value)"
+                [disabled]="cancelling()"
+              ></textarea>
+              <p class="field__hint" id="cancel-reason-hint">Up to 500 characters. It is saved with the delivery.</p>
+            </div>
+          </div>
+          <div class="dialog__foot">
             <button
               type="button"
-              class="btn btn-secondary btn-sm"
+              class="btn btn-secondary"
               data-testid="cancel-abort-btn"
               [disabled]="cancelling()"
               (click)="closeCancelConfirm()"
             >
-              Keep Delivery
+              Keep booking
             </button>
             <button
               type="button"
-              class="btn btn-danger btn-sm"
+              class="btn btn-danger"
               data-testid="cancel-confirm-btn"
+              [attr.aria-busy]="cancelling() ? true : null"
               [disabled]="cancelling()"
               (click)="confirmCancellation()"
             >
-              @if (cancelling()) {
-                Cancelling Delivery...
-              } @else {
-                Confirm Cancellation
-              }
+              {{ cancelling() ? 'Cancelling' : 'Cancel booking' }}
             </button>
           </div>
-        </section>
-      }
-
-      <!-- Loading State -->
-      @if (loading()) {
-        <section class="card stack" role="status" aria-live="polite" style="text-align: center; padding-block: var(--space-8);">
-          <p class="muted">Loading parcel details from Parcel Service...</p>
-        </section>
-      }
-
-      <!-- Unauthorized Alert -->
-      @if (isUnauthorized()) {
-        <section class="card" role="alert" style="border-left: 4px solid var(--tone-warning-fg); background: var(--tone-warning-bg); color: var(--tone-warning-fg);">
-          <h3>Authentication Required</h3>
-          <p style="margin-top: var(--space-1);">
-            You must be signed in with a valid customer account to view full parcel details.
-          </p>
-          <div style="margin-top: var(--space-2);">
-            <a routerLink="/login" [queryParams]="{ returnUrl: '/parcels/' + parcelId() }" class="btn btn-primary btn-sm">
-              Sign In to View Details
-            </a>
-          </div>
-        </section>
-      }
-
-      <!-- Not Found Alert -->
-      @if (isNotFound()) {
-        <section class="card stack" role="alert" style="border-left: 4px solid var(--tone-danger-fg); background: var(--tone-danger-bg); color: var(--tone-danger-fg);">
-          <h3>Parcel Not Found</h3>
-          <p>We could not find a parcel corresponding to ID "{{ parcelId() }}".</p>
-          <div>
-            <a routerLink="/history" class="btn btn-secondary btn-sm">&larr; Return to History</a>
-          </div>
-        </section>
-      }
-
-      <!-- General Error Alert -->
-      @if (error(); as err) {
-        <section class="card stack" role="alert" style="border-left: 4px solid var(--tone-danger-fg); background: var(--tone-danger-bg); color: var(--tone-danger-fg);">
-          <p><strong>Error:</strong> {{ err }}</p>
-          <div>
-            <button type="button" class="btn btn-secondary btn-sm" (click)="loadParcel(parcelId())">
-              Retry
-            </button>
-          </div>
-        </section>
-      }
-
-      <!-- Parcel Details Content -->
-      @if (!loading() && parcel(); as p) {
-        <!-- Failure Alert if Status is FAILED -->
-        @if (p.failureReason) {
-          <div class="card" style="border-left: 4px solid var(--tone-danger-fg); background: var(--tone-danger-bg); color: var(--tone-danger-fg);">
-            <strong>Delivery Issue:</strong> {{ p.failureReason }}
-          </div>
-        }
-
-        <div class="grid-2">
-          <!-- Addresses & Specifications -->
-          <section class="card stack" aria-labelledby="route-heading">
-            <h2 id="route-heading">Addresses & Specifications</h2>
-
-            <div class="stack" style="gap: var(--space-3);">
-              <div>
-                <span class="muted small">Pickup Location</span>
-                <p><strong>{{ p.pickup.addressLine }}</strong></p>
-                <p class="muted small">{{ p.pickup.city }}{{ p.pickup.postalCode ? ', ' + p.pickup.postalCode : '' }}</p>
-              </div>
-
-              <hr style="border: 0; border-top: 1px solid var(--color-border); margin: 0;" />
-
-              <div>
-                <span class="muted small">Recipient & Dropoff Location</span>
-                <p><strong>{{ p.recipient.name }}</strong> ({{ p.recipient.phone }})</p>
-                @if (p.recipient.email) {
-                  <p class="muted small">{{ p.recipient.email }}</p>
-                }
-                <p style="margin-top: var(--space-1);">
-                  <strong>{{ p.dropoff.addressLine }}</strong>, {{ p.dropoff.city }}{{ p.dropoff.postalCode ? ', ' + p.dropoff.postalCode : '' }}
-                </p>
-              </div>
-
-              <hr style="border: 0; border-top: 1px solid var(--color-border); margin: 0;" />
-
-              <div class="grid-3">
-                <div>
-                  <span class="muted small">Weight</span>
-                  <p><strong>{{ p.weightKg }} kg</strong></p>
-                </div>
-                <div>
-                  <span class="muted small">Package Size</span>
-                  <p><strong>{{ p.size }}</strong></p>
-                </div>
-                <div>
-                  <span class="muted small">Delivery Priority</span>
-                  <p><strong>{{ p.deliveryType }}</strong></p>
-                </div>
-              </div>
-
-              @if (p.description) {
-                <div>
-                  <span class="muted small">Package Description</span>
-                  <p>{{ p.description }}</p>
-                </div>
-              }
-
-              @if (p.notes) {
-                <div>
-                  <span class="muted small">Delivery Instructions</span>
-                  <p>{{ p.notes }}</p>
-                </div>
-              }
-
-              <div class="grid-2">
-                <div>
-                  <span class="muted small">Created</span>
-                  <p class="mono small">{{ formatDateTime(p.createdAt) }}</p>
-                </div>
-                <div>
-                  <span class="muted small">Last Updated</span>
-                  <p class="mono small">{{ formatDateTime(p.updatedAt) }}</p>
-                </div>
-              </div>
-
-              @if (p.deliveredAt) {
-                <div class="card" style="background: var(--tone-success-bg); color: var(--tone-success-fg); padding: var(--space-2) var(--space-3);">
-                  <strong>Delivered At:</strong> {{ formatDateTime(p.deliveredAt) }}
-                </div>
-              }
-            </div>
-          </section>
-
-          <!-- Pricing Snapshot & Courier Card -->
-          <div class="stack">
-            @if (p.status === 'DELIVERED') {
-              <section class="card stack" aria-labelledby="receipt-heading">
-                <div class="cluster" style="justify-content: space-between; align-items: center; gap: var(--space-2);">
-                  <div>
-                    <h2 id="receipt-heading" style="margin: 0;">Delivery Receipt</h2>
-                    <p class="muted small" style="margin-top: var(--space-1);">
-                      Official receipt generated upon successful delivery.
-                    </p>
-                  </div>
-                  <div>
-                    <button
-                      type="button"
-                      class="btn btn-primary btn-sm"
-                      data-testid="download-receipt-btn"
-                      [disabled]="downloadingReceipt()"
-                      (click)="downloadReceipt()"
-                    >
-                      @if (downloadingReceipt()) {
-                        <span>Downloading Receipt...</span>
-                      } @else {
-                        <span>Download Receipt</span>
-                      }
-                    </button>
-                  </div>
-                </div>
-
-                @if (downloadingReceipt()) {
-                  <div class="cluster" role="status" aria-live="polite" style="gap: var(--space-2); color: var(--color-primary);">
-                    <span class="small">Retrieving receipt document...</span>
-                  </div>
-                }
-
-                @if (receiptError()) {
-                  <div class="card" role="alert" style="border-left: 4px solid var(--tone-danger-fg); background: var(--tone-danger-bg); color: var(--tone-danger-fg); padding: var(--space-2) var(--space-3); margin-top: var(--space-1);">
-                    <p class="small"><strong>Error:</strong> {{ receiptError() }}</p>
-                    <div style="margin-top: var(--space-2);">
-                      <button
-                        type="button"
-                        class="btn btn-secondary btn-sm"
-                        data-testid="retry-receipt-btn"
-                        [disabled]="downloadingReceipt()"
-                        (click)="downloadReceipt()"
-                      >
-                        Retry Download
-                      </button>
-                    </div>
-                  </div>
-                }
-              </section>
-            }
-
-            @if (p.pricing; as pr) {
-              <section class="card stack" aria-labelledby="pricing-heading">
-                <h2 id="pricing-heading">Pricing Snapshot</h2>
-                <div class="stack" style="gap: var(--space-2); border-bottom: 1px dashed var(--color-border); padding-bottom: var(--space-3);">
-                  <div class="cluster" style="justify-content: space-between;">
-                    <span class="muted">Base Amount:</span>
-                    <span>{{ pr.currency }} {{ pr.baseAmount.toFixed(2) }}</span>
-                  </div>
-                  <div class="cluster" style="justify-content: space-between;">
-                    <span class="muted">Weight Charge:</span>
-                    <span>{{ pr.currency }} {{ pr.weightAmount.toFixed(2) }}</span>
-                  </div>
-                  <div class="cluster" style="justify-content: space-between;">
-                    <span class="muted">Size Allowance:</span>
-                    <span>{{ pr.currency }} {{ pr.sizeAmount.toFixed(2) }}</span>
-                  </div>
-                  <div class="cluster" style="justify-content: space-between;">
-                    <span class="muted">Express Priority:</span>
-                    <span>{{ pr.currency }} {{ pr.expressAmount.toFixed(2) }}</span>
-                  </div>
-                  @if (pr.discountAmount > 0) {
-                    <div class="cluster" style="justify-content: space-between; color: var(--tone-success-fg);">
-                      <span>Discount:</span>
-                      <span>-{{ pr.currency }} {{ pr.discountAmount.toFixed(2) }}</span>
-                    </div>
-                  }
-                </div>
-
-                <div class="cluster" style="justify-content: space-between; font-size: var(--text-lg); font-weight: 700;">
-                  <span>Total Accepted Fee:</span>
-                  <span style="color: var(--color-primary);">{{ pr.currency }} {{ pr.totalFee.toFixed(2) }}</span>
-                </div>
-
-                <p class="muted small mono" style="margin-top: var(--space-1);">
-                  Accepted Quote ID: {{ pr.quoteId }}
-                </p>
-              </section>
-            }
-
-            <section class="card stack" aria-labelledby="courier-heading">
-              <h2 id="courier-heading">Assigned Courier</h2>
-              @if (p.courierId) {
-                <div class="cluster" style="justify-content: space-between;">
-                  <div>
-                    <p><strong>SwiftDrop Courier Partner</strong></p>
-                    <p class="muted small mono">ID: {{ p.courierId }}</p>
-                  </div>
-                  <span class="badge badge--assigned">Assigned</span>
-                </div>
-              } @else {
-                <p class="muted">No courier assigned yet. Pending dispatcher allocation.</p>
-              }
-            </section>
-          </div>
-        </div>
-
-        <!-- Status Audit Trail Table -->
-        <section class="card stack" aria-labelledby="audit-heading">
-          <h2 id="audit-heading">Status History ({{ p.history.length }})</h2>
-          @if (p.history.length === 0) {
-            <p class="muted">No status transitions recorded yet.</p>
-          } @else {
-            <div class="table-wrap">
-              <table class="table">
-                <thead>
-                  <tr>
-                    <th scope="col">Seq #</th>
-                    <th scope="col">From Status</th>
-                    <th scope="col">To Status</th>
-                    <th scope="col">Timestamp</th>
-                    <th scope="col">Actor Role</th>
-                    <th scope="col">Changed By</th>
-                    <th scope="col">Notes</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (entry of p.history; track entry.sequenceNumber) {
-                    <tr>
-                      <td class="mono small">{{ entry.sequenceNumber }}</td>
-                      <td>
-                        @if (entry.fromStatus) {
-                          <span class="badge" [class]="'badge--' + entry.fromStatus.toLowerCase()">
-                            {{ formatStatus(entry.fromStatus) }}
-                          </span>
-                        } @else {
-                          <span class="muted">&mdash;</span>
-                        }
-                      </td>
-                      <td>
-                        <span class="badge" [class]="'badge--' + entry.toStatus.toLowerCase()">
-                          {{ formatStatus(entry.toStatus) }}
-                        </span>
-                      </td>
-                      <td class="muted small mono">{{ formatDateTime(entry.occurredAt) }}</td>
-                      <td>{{ entry.actorRole || '&mdash;' }}</td>
-                      <td class="mono small">{{ entry.changedBy || '&mdash;' }}</td>
-                      <td class="small">{{ entry.notes || '&mdash;' }}</td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-          }
-        </section>
+        </dialog>
       }
     </div>
   `,
@@ -419,14 +357,17 @@ export class ParcelDetailsPage implements OnInit {
   private readonly parcelApi = inject(ParcelApi);
   private readonly receiptApi = inject(ReceiptApi);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly cancelDialog = viewChild<ElementRef<HTMLDialogElement>>('cancelDialog');
   private receiptSub?: Subscription;
 
+  protected readonly stages = PROGRESS_STAGES;
   protected readonly parcelId = signal<string>('');
   readonly parcel = signal<CustomerParcelDetail | null>(null);
   protected readonly loading = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly isUnauthorized = signal(false);
   protected readonly isNotFound = signal(false);
+  protected readonly copied = signal(false);
 
   readonly downloadingReceipt = signal(false);
   readonly receiptError = signal<string | null>(null);
@@ -439,9 +380,30 @@ export class ParcelDetailsPage implements OnInit {
 
   readonly canCancel = computed(() => {
     const p = this.parcel();
-    if (!p) return false;
-    return p.status === 'CREATED' || p.status === 'ASSIGNED' || p.status === 'RESCHEDULED';
+    return !!p && CANCELLABLE.includes(p.status);
   });
+
+  /** Newest event first. */
+  protected readonly history = computed<ParcelStatusHistoryDto[]>(() =>
+    [...(this.parcel()?.history ?? [])].sort((a, b) => b.sequenceNumber - a.sequenceNumber),
+  );
+
+  protected readonly progress = computed(() => {
+    const status = this.parcel()?.status;
+    const index = progressIndex(status);
+    return index === null ? null : { index, done: status === 'DELIVERED' };
+  });
+
+  protected readonly label = statusLabel;
+  protected readonly badge = statusBadgeClass;
+  protected readonly dateTime = formatDateTime;
+  protected readonly money = formatMoney;
+  protected readonly weight = formatWeight;
+  protected readonly size = sizeLabel;
+  protected readonly service = deliveryTypeLabel;
+  protected readonly phone = formatPhone;
+  protected readonly actor = actorLabel;
+  protected readonly short = shortRef;
 
   constructor() {
     this.destroyRef.onDestroy(() => {
@@ -487,16 +449,12 @@ export class ParcelDetailsPage implements OnInit {
               this.isUnauthorized.set(true);
               return;
             }
-            if (err.status === 404) {
+            if (err.status === 404 || err.status === 400) {
               this.isNotFound.set(true);
               return;
             }
-            if (err.error?.message) {
-              this.error.set(err.error.message);
-              return;
-            }
           }
-          this.error.set('Failed to connect to the Parcel Service. Please check if the backend is running.');
+          this.error.set(friendlyError(err, 'Check your connection and try again.'));
         },
       });
   }
@@ -506,12 +464,27 @@ export class ParcelDetailsPage implements OnInit {
     this.cancelError.set(null);
     this.cancelSuccess.set(null);
     this.showCancelConfirm.set(true);
+    const dialog = this.cancelDialog()?.nativeElement;
+    if (dialog && !dialog.open && typeof dialog.showModal === 'function') {
+      dialog.showModal();
+    }
   }
 
   closeCancelConfirm(): void {
     if (this.cancelling()) return;
     this.showCancelConfirm.set(false);
     this.cancelReason.set('');
+    this.closeDialog();
+  }
+
+  /** Escape closes the native dialog: keep the signal in step. */
+  protected onDialogClosed(): void {
+    this.showCancelConfirm.set(false);
+  }
+
+  /** While the request runs, Escape must not close the dialog. */
+  protected onDialogCancel(event: Event): void {
+    if (this.cancelling()) event.preventDefault();
   }
 
   confirmCancellation(): void {
@@ -529,34 +502,40 @@ export class ParcelDetailsPage implements OnInit {
         next: (updated) => {
           this.cancelling.set(false);
           this.showCancelConfirm.set(false);
+          this.closeDialog();
           this.parcel.set(updated);
-          this.cancelSuccess.set('Delivery has been successfully cancelled.');
+          this.cancelSuccess.set(`${updated.trackingNumber} has been cancelled. The rider will not collect it.`);
         },
         error: (err: unknown) => {
           this.cancelling.set(false);
+          this.showCancelConfirm.set(false);
+          this.closeDialog();
           if (err instanceof HttpErrorResponse) {
             if (err.status === 409) {
               this.cancelError.set(
-                err.error?.message ||
-                  'Parcel cannot be cancelled in its current state (it may have already been picked up or cancelled).'
+                friendlyError(err, 'This booking can no longer be cancelled. The rider may already have picked it up.'),
               );
               this.loadParcel(currentParcel.id);
               return;
             }
             if (err.status === 403) {
-              this.cancelError.set('You do not have permission to cancel this delivery.');
-              return;
-            }
-            if (err.error?.message) {
-              this.cancelError.set(err.error.message);
+              this.cancelError.set('Only the account that booked this delivery can cancel it.');
               return;
             }
           }
-          this.cancelError.set(
-            'Failed to cancel delivery. Please check the backend connection and retry.'
-          );
+          this.cancelError.set(friendlyError(err, 'We could not cancel the booking. Check your connection and try again.'));
         },
       });
+  }
+
+  protected copyId(id: string): void {
+    const done = () => {
+      this.copied.set(true);
+      setTimeout(() => this.copied.set(false), 2000);
+    };
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(id).then(done, () => undefined);
+    }
   }
 
   downloadReceipt(): void {
@@ -577,9 +556,7 @@ export class ParcelDetailsPage implements OnInit {
       .getByParcel(currentParcel.id)
       .pipe(
         switchMap((metadata: ReceiptMetadata) =>
-          this.receiptApi.download(metadata.id).pipe(
-            map((blob: Blob) => ({ blob, metadata }))
-          )
+          this.receiptApi.download(metadata.id).pipe(map((blob: Blob) => ({ blob, metadata }))),
         ),
         takeUntilDestroyed(this.destroyRef),
       )
@@ -631,46 +608,25 @@ export class ParcelDetailsPage implements OnInit {
   protected handleReceiptError(err: unknown): void {
     if (err instanceof HttpErrorResponse) {
       if (err.status === 401 || err.status === 403) {
-        this.receiptError.set(
-          'Authentication required to download receipt. Please sign in again.'
-        );
+        this.receiptError.set('Your session has ended. Sign in again to download the receipt.');
         return;
       }
       if (err.status === 404) {
         this.receiptError.set(
-          'Receipt is not available yet. Generation may still be pending, or no receipt was issued for this parcel.'
+          'The receipt is not ready yet. It is made shortly after delivery, so try again in a few minutes.',
         );
         return;
       }
       if (err.status === 0) {
-        this.receiptError.set(
-          'Network error while connecting to the Document Service. Please check your connection and retry.'
-        );
-        return;
-      }
-      if (err.error?.message && typeof err.error.message === 'string') {
-        this.receiptError.set(err.error.message);
+        this.receiptError.set('We could not reach SwiftDrop. Check your connection and try again.');
         return;
       }
     }
-    this.receiptError.set(
-      'Failed to download receipt. Please try again later.'
-    );
+    this.receiptError.set(friendlyError(err, 'We could not download the receipt. Try again in a moment.'));
   }
 
-  protected formatStatus(status: string): string {
-    return status
-      .split('_')
-      .map((w) => w.charAt(0) + w.slice(1).toLowerCase())
-      .join(' ');
-  }
-
-  protected formatDateTime(instantString: string): string {
-    try {
-      const date = new Date(instantString);
-      return date.toLocaleDateString() + ' ' + date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    } catch {
-      return instantString;
-    }
+  private closeDialog(): void {
+    const dialog = this.cancelDialog()?.nativeElement;
+    if (dialog?.open) dialog.close();
   }
 }

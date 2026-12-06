@@ -38,27 +38,31 @@ let nextDialogId = 0;
       (close)="onClosed()"
     >
       @if (request(); as r) {
-        <h2 [id]="titleId">{{ r.title }}</h2>
-        @if (r.description) {
-          <p class="dialog__message">{{ r.description }}</p>
-        }
-        <p class="alert alert--warning">
-          This is the only time the {{ r.label }} is shown. Copy it now and store it somewhere safe.
-        </p>
-        <div class="secret">
-          <code class="secret__value" tabindex="0" [attr.aria-label]="r.label">{{ r.secret }}</code>
-          <app-copy-button [value]="r.secret" />
+        <div class="dialog__head">
+          <h2 [id]="titleId">{{ r.title }}</h2>
         </div>
-        <label class="checkbox">
-          <input
-            #ack
-            type="checkbox"
-            [checked]="acknowledged()"
-            (change)="acknowledged.set(ack.checked)"
-          />
-          I have saved the {{ r.label }}
-        </label>
-        <div class="dialog__actions">
+        <div class="dialog__body">
+          @if (r.description) {
+            <p class="dialog__message">{{ r.description }}</p>
+          }
+          <div class="alert alert--warning">
+            <p>This is the only time the {{ r.label }} is shown. Copy it now and store it somewhere safe.</p>
+          </div>
+          <div class="secret">
+            <code class="secret__value" tabindex="0" [attr.aria-label]="r.label">{{ r.secret }}</code>
+            <app-copy-button [value]="r.secret" />
+          </div>
+          <label class="checkbox">
+            <input
+              #ack
+              type="checkbox"
+              [checked]="acknowledged()"
+              (change)="acknowledged.set(ack.checked)"
+            />
+            I have saved the {{ r.label }}
+          </label>
+        </div>
+        <div class="dialog__foot dialog__actions">
           <button
             type="button"
             class="btn btn-primary"
@@ -73,6 +77,9 @@ let nextDialogId = 0;
   `,
   styleUrl: '../dialog.css',
   styles: `
+    .alert p {
+      margin: 0;
+    }
     .secret {
       display: flex;
       flex-wrap: wrap;
@@ -81,10 +88,12 @@ let nextDialogId = 0;
     }
     .secret__value {
       flex: 1 1 14rem;
-      padding: var(--space-3);
-      border: 1px solid var(--color-border-strong);
-      border-radius: var(--radius-sm);
-      background: var(--color-surface-alt);
+      min-width: 0;
+      padding: var(--space-3) var(--space-4);
+      background: var(--sd-ink);
+      color: var(--sd-white);
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
       overflow-wrap: anywhere;
       user-select: all;
     }

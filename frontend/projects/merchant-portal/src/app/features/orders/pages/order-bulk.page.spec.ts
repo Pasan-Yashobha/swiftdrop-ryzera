@@ -85,6 +85,34 @@ describe('OrderBulkPage', () => {
     return { blob: () => blob as Blob, name: () => name };
   }
 
+  describe('layout', () => {
+    it('shows the upload as three numbered steps: template, file, result', () => {
+      const steps = Array.from(root().querySelectorAll('ol.bulk-steps > li'));
+
+      expect(steps.map((step) => step.querySelector('h2')?.textContent?.trim())).toEqual([
+        'Download the template',
+        'Choose your file and upload it',
+        'Read the result',
+      ]);
+      expect(steps.map((step) => step.querySelector('.bulk-step__number')?.textContent)).toEqual([
+        '1',
+        '2',
+        '3',
+      ]);
+      expect(root().querySelectorAll('h1').length).toBe(1);
+    });
+
+    it('marks the first two steps done once the result is in', () => {
+      uploadWithResponse(MIXED_RESULT);
+
+      const done = Array.from(root().querySelectorAll('ol.bulk-steps > li')).map((step) =>
+        step.classList.contains('bulk-step--done'),
+      );
+      expect(done).toEqual([true, true, false]);
+      expect(root().querySelector('input[type="file"]')).toBeNull();
+    });
+  });
+
   describe('template', () => {
     it('downloads the CSV template through a temporary link', () => {
       const download = captureDownload();
@@ -189,7 +217,8 @@ describe('OrderBulkPage', () => {
       expect(request.request.method).toBe('POST');
       expect((request.request.body as FormData).get('file')).toEqual(jasmine.any(File));
       expect(((request.request.body as FormData).get('file') as File).name).toBe('orders.csv');
-      expect(buttonByText(fixture, 'Uploading...').disabled).toBeTrue();
+      expect(buttonByText(fixture, 'Uploading…').disabled).toBeTrue();
+      expect(buttonByText(fixture, 'Uploading…').getAttribute('aria-busy')).toBe('true');
       expect(root().querySelector('app-spinner')?.textContent).toContain('Creating your orders');
       expect(fileInput().disabled).toBeTrue();
 
@@ -213,9 +242,9 @@ describe('OrderBulkPage', () => {
         Array.from(item.children).map((part) => part.textContent),
       );
       expect(counts).toEqual([
-        ['3', 'Rows'],
-        ['1', 'Created'],
-        ['2', 'Failed'],
+        ['Rows in the file', '3'],
+        ['Orders created', '1'],
+        ['Rows rejected', '2'],
       ]);
       expect(root().querySelector('[role="status"]')?.textContent).toContain(
         '2 of 3 rows could not be created',
@@ -234,10 +263,10 @@ describe('OrderBulkPage', () => {
       const rows = Array.from(root().querySelectorAll('app-bulk-result-table tbody tr'));
       expect(rows.length).toBe(3);
       expect(rows[0].textContent).toContain('SD24000123');
-      expect(rows[1].textContent).toContain('dropoffCity: must not be blank');
+      expect(rows[1].textContent).toContain('Drop-off city must not be blank.');
     });
 
-    it('celebrates a fully successful upload and offers no failure report', () => {
+    it('confirms a fully successful upload and offers no report of rejected rows', () => {
       uploadWithResponse({
         totalRows: 1,
         created: 1,
@@ -245,15 +274,26 @@ describe('OrderBulkPage', () => {
         results: [MIXED_RESULT.results[0]],
       });
 
-      expect(text()).toContain('All 1 orders were created.');
-      expect(() => buttonByText(fixture, 'Download failed rows')).toThrow();
+      expect(text()).toContain('The order was created.');
+      expect(() => buttonByText(fixture, 'Download rejected rows')).toThrow();
+    });
+
+    it('counts several created orders in the plural', () => {
+      uploadWithResponse({
+        totalRows: 2,
+        created: 2,
+        failed: 0,
+        results: [MIXED_RESULT.results[0], { ...MIXED_RESULT.results[0], row: 3, orderId: 'order-3' }],
+      });
+
+      expect(text()).toContain('All 2 orders were created.');
     });
 
     it('downloads a report of the failed rows with formula-looking text neutralised', async () => {
       uploadWithResponse(MIXED_RESULT);
       const download = captureDownload();
 
-      buttonByText(fixture, 'Download failed rows').click();
+      buttonByText(fixture, 'Download rejected rows').click();
 
       expect(download.name()).toBe('swiftdrop-bulk-failed-rows.csv');
       expect(download.blob().type).toBe('text/csv;charset=utf-8');
@@ -269,7 +309,8 @@ describe('OrderBulkPage', () => {
       fixture.detectChanges();
 
       expect(root().querySelector('app-bulk-result-table')).toBeNull();
-      expect(text()).toContain('2. Upload your file');
+      expect(query<HTMLInputElement>(fixture, 'input[type="file"]')).toBeTruthy();
+      expect(text()).toContain('After the upload, every row of your file is listed here');
       expect(uploadButton().disabled).toBeTrue();
     });
   });

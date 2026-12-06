@@ -51,12 +51,13 @@ describe('App shell', () => {
   }
 
   const links = () =>
-    Array.from(element(fixture).querySelectorAll('nav a')).map((a) => a.textContent?.trim());
+    Array.from(element(fixture).querySelectorAll('#site-nav a')).map((a) => a.textContent?.trim());
 
   it('provides a skip link, a focusable main landmark, a footer and the notification region', () => {
     expect(query(fixture, 'a.skip-link').textContent).toContain('Skip to main content');
     expect(query(fixture, 'main#main').getAttribute('tabindex')).toBe('-1');
-    expect(query(fixture, 'footer').textContent).toContain('SwiftDrop Merchant Portal');
+    expect(query(fixture, 'footer').textContent).toContain('hello@swiftdrop.lk');
+    expect(query(fixture, 'footer').textContent).toContain('Every day, 8 am to 8 pm');
     expect(query(fixture, '[aria-live="polite"]')).toBeTruthy();
   });
 
@@ -99,42 +100,34 @@ describe('App shell', () => {
     });
   });
 
-  it('gives the public tracking page the whole screen, without the portal header and footer', async () => {
-    await TestBed.inject(Router).navigateByUrl('/track/SD-2641-7788');
+  it('shows the public tracking page inside the portal header and footer', async () => {
+    await TestBed.inject(Router).navigateByUrl('/track/SD260916RNB0E');
     fixture.detectChanges();
 
-    expect(element(fixture).querySelector('app-header')).toBeNull();
-    expect(element(fixture).querySelector('footer')).toBeNull();
-    expect(query(fixture, 'main#main').classList).toContain('main--fullscreen');
+    expect(element(fixture).querySelector('app-header')).not.toBeNull();
+    expect(element(fixture).querySelector('footer')).not.toBeNull();
+    expect(query(fixture, 'main#main').classList).not.toContain('main--fullscreen');
   });
 
-  it('offers sign in and sign up to visitors', () => {
-    expect(links()).toEqual(['Sign in', 'Create account']);
-    expect(element(fixture).querySelector('.header__chip')).toBeNull();
+  it('offers tracking, sign in and sign up to visitors', () => {
+    expect(links()).toEqual(['Track a parcel', 'Sign in', 'Create account']);
+    expect(element(fixture).querySelector('.menu__trigger')).toBeNull();
   });
 
-  it('shows the full navigation and the role / status chip to an approved merchant', () => {
+  it('shows the full navigation, the role in words and the application status to an approved merchant', () => {
     signInWith('APPROVED');
 
-    expect(links()).toEqual([
-      'Dashboard',
-      'Orders',
-      'Fee estimate',
-      'Invoices',
-      'API keys',
-      'Webhooks',
-      'API docs',
-      'Profile',
-    ]);
-    expect(query(fixture, '.header__chip').textContent).toContain('Merchant');
-    expect(query(fixture, '.header__chip').textContent).toContain('Approved');
+    expect(links()).toEqual(['Dashboard', 'Orders', 'Fee estimate', 'Invoices', 'Developers']);
+    expect(query(fixture, '.menu__trigger').textContent).toContain('Merchant');
+    expect(query(fixture, '.menu__trigger').textContent).not.toContain('MERCHANT');
+    expect(query(fixture, '#account-menu app-status-badge').textContent).toContain('Approved');
   });
 
-  it('limits a pending merchant to the status page and profile', () => {
+  it('limits a pending merchant to the status page', () => {
     signInWith('PENDING');
 
-    expect(links()).toEqual(['Application status', 'Profile']);
-    expect(query(fixture, '.header__chip').textContent).toContain('Pending');
+    expect(links()).toEqual(['Application status']);
+    expect(query(fixture, '#account-menu app-status-badge').textContent).toContain('Pending');
   });
 
   it('points a merchant without a business to onboarding', () => {
@@ -150,39 +143,67 @@ describe('App shell', () => {
     fixture.detectChanges();
   }
 
-  it('gives a customer the fee estimate, receipts and the assistant', () => {
+  it('gives a customer tracking, the fee estimate, receipts and the assistant', () => {
     signInAs('CUSTOMER');
 
-    expect(links()).toEqual(['Home', 'Fee estimate', 'Receipts']);
+    expect(links()).toEqual(['Home', 'Track a parcel', 'Fee estimate', 'Receipts']);
+    expect(query(fixture, '.menu__trigger').textContent).toContain('Customer');
     expect(element(fixture).querySelector('app-chat-widget')).toBeTruthy();
   });
 
-  it('gives an admin dispatch only (pricing and documents are in the admin console)', () => {
+  it('gives an admin the dispatch console only (pricing and documents are in the admin console)', () => {
     signInAs('ADMIN');
 
-    expect(links()).toEqual(['Home', 'Dispatch']);
+    expect(links()).toEqual(['Home', 'Dispatch console']);
+    expect(query(fixture, '.menu__trigger').textContent).toContain('Administrator');
     expect(element(fixture).querySelector('app-chat-widget')).toBeNull();
   });
 
   it('collapses the navigation behind a menu button that reports its state', () => {
-    const toggle = query(fixture, '.header__toggle');
+    const toggle = query(fixture, '.site-header__toggle');
+    expect(toggle.getAttribute('aria-controls')).toBe('site-nav');
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
 
     toggle.click();
     fixture.detectChanges();
 
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(query(fixture, '#primary-nav').classList).toContain('header__nav--open');
+    expect(query(fixture, '.site-header').classList).toContain('is-open');
+  });
+
+  it('closes the menu with Escape and gives focus back to the menu button', () => {
+    const toggle = query(fixture, '.site-header__toggle');
+    toggle.click();
+    fixture.detectChanges();
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fixture.detectChanges();
+
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(query(fixture, '.site-header').classList).not.toContain('is-open');
+    expect(document.activeElement).toBe(toggle);
+  });
+
+  it('closes the menu after moving to another page', async () => {
+    query(fixture, '.site-header__toggle').click();
+    fixture.detectChanges();
+
+    await TestBed.inject(Router).navigateByUrl('/first');
+    fixture.detectChanges();
+
+    expect(query(fixture, '.site-header').classList).not.toContain('is-open');
   });
 
   it('signs the user out', () => {
     signInWith('APPROVED');
 
+    query(fixture, '.menu__trigger').click();
+    fixture.detectChanges();
     buttonByText(fixture, 'Sign out').click();
     http.expectOne('/api/v1/auth/logout').flush(null);
     fixture.detectChanges();
 
     expect(TestBed.inject(AuthService).isAuthenticated()).toBeFalse();
-    expect(links()).toEqual(['Sign in', 'Create account']);
+    expect(links()).toEqual(['Track a parcel', 'Sign in', 'Create account']);
   });
 });

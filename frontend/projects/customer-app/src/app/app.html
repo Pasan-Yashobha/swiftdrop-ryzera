@@ -2,8 +2,12 @@
 
 <app-customer-header />
 
-<main id="main" class="container main" tabindex="-1">
+<main id="main" class="site-main" [class.site-main--flush]="flush()" tabindex="-1">
   <router-outlet />
 </main>
 
 <app-customer-footer [year]="year" />
+
+@if (showAssistant()) {
+  <app-chat-widget />
+}

@@ -1,64 +1,90 @@
-<section class="card stack" aria-labelledby="deliveries-heading">
-  <div class="page__header">
-    <div>
-      <h2 id="deliveries-heading">Delivery log</h2>
-      <p class="page__lead small">
-        Every event SwiftDrop tried to send to your endpoint, newest first, with its retries.
+<section class="dev-section" aria-labelledby="deliveries-heading">
+  <div class="dev-section__head">
+    <div class="dev-section__text">
+      <h2 id="deliveries-heading" class="dev-title">Delivery log</h2>
+      <p class="dev-lead">
+        Every event we tried to send to your endpoint, newest first. When your server times out or
+        answers with a server error, we try again five times over about 45 minutes.
       </p>
     </div>
-    <button type="button" class="btn btn-ghost btn-sm" [disabled]="loading()" (click)="refresh()">
-      {{ loading() ? 'Refreshing...' : 'Refresh' }}
-    </button>
+    <div class="dev-section__actions">
+      <button
+        type="button"
+        class="btn btn-secondary"
+        [disabled]="loading()"
+        [attr.aria-busy]="loading() ? 'true' : null"
+        (click)="refresh()"
+      >
+        <app-icon name="refresh-cw" /> {{ loading() ? 'Refreshing...' : 'Refresh' }}
+      </button>
+    </div>
   </div>
 
   <app-developer-error [error]="error()" [retryable]="true" (retry)="refresh()" />
 
   @if (deliveries(); as log) {
     @if (!log.available) {
-      <p class="alert alert--info" role="status">
-        The delivery log is temporarily unavailable. Your webhooks are still being delivered; try
-        refreshing again in a few minutes.
-      </p>
+      <div class="alert alert--info" role="status">
+        <p>
+          The delivery log is temporarily unavailable. Your events are still being sent; refresh in a
+          few minutes to see them.
+        </p>
+      </div>
     } @else if (log.content.length === 0) {
       <app-empty-state
+        icon="webhook"
         heading="No deliveries yet"
-        message="Deliveries appear here as soon as SwiftDrop sends an event to your endpoint. Use Send test event to try it."
+        message="Events appear here as soon as we send one to your endpoint. Send a test event to see the first."
       />
     } @else {
-      <div class="table-wrap">
-        <table class="table table--stacked">
+      <div class="table-wrap" role="region" aria-labelledby="deliveries-heading" tabindex="0">
+        <table class="table table--stacked log">
           <caption class="visually-hidden">
-            Webhook deliveries
+            Webhook deliveries, newest first
           </caption>
           <thead>
             <tr>
               <th scope="col">Event</th>
-              <th scope="col">Status</th>
-              <th scope="col">Attempts</th>
-              <th scope="col">Last HTTP status</th>
-              <th scope="col">Duration</th>
-              <th scope="col">Created</th>
-              <th scope="col">Error</th>
+              <th scope="col">Sent</th>
+              <th scope="col">Outcome</th>
+              <th scope="col" class="num">Attempts</th>
+              <th scope="col">Last answer</th>
             </tr>
           </thead>
           <tbody>
-            @for (delivery of log.content; track delivery.id) {
+            @for (row of rows(); track row.delivery.id) {
               <tr>
                 <th scope="row">
-                  <code>{{ delivery.eventType }}</code>
+                  <span class="log-event">
+                    <span>{{ row.event }}</span>
+                    <code data-technical>{{ row.delivery.eventType }}</code>
+                  </span>
                 </th>
-                <td data-label="Status"><app-status-badge [status]="delivery.status" /></td>
-                <td data-label="Attempts">{{ delivery.attempts }}</td>
-                <td data-label="Last HTTP status">{{ delivery.lastHttpStatus ?? 'None' }}</td>
-                <td data-label="Duration">
-                  {{ delivery.durationMs === null ? 'None' : delivery.durationMs + ' ms' }}
+                <td data-label="Sent">{{ row.delivery.createdAt | when }}</td>
+                <td data-label="Outcome">
+                  <span class="log-outcome">
+                    <span class="badge badge--{{ row.outcome.tone }}"
+                      ><span class="log-symbol" aria-hidden="true">{{ row.outcome.symbol }}</span
+                      >{{ row.outcome.label }}</span
+                    >
+                    @if (row.why) {
+                      <span class="log-outcome__why">{{ row.why }}</span>
+                    }
+                  </span>
                 </td>
-                <td data-label="Created">
-                  <time [attr.datetime]="delivery.createdAt">{{
-                    delivery.createdAt | date: 'medium'
-                  }}</time>
+                <td data-label="Attempts" class="num">{{ row.delivery.attempts }}</td>
+                <td data-label="Last answer">
+                  @if (row.delivery.lastHttpStatus !== null) {
+                    <span
+                      ><span data-technical>HTTP {{ row.delivery.lastHttpStatus }}</span>
+                      @if (row.duration) {
+                        <span class="muted"> in {{ row.duration }}</span>
+                      }
+                    </span>
+                  } @else {
+                    <span class="muted">No answer</span>
+                  }
                 </td>
-                <td data-label="Error">{{ delivery.error ?? 'None' }}</td>
               </tr>
             }
           </tbody>

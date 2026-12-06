@@ -1,0 +1,118 @@
+/* Landing page layout. Components (hero, tabcard, photo-card, feature, steps, accordion, lk-map) come from the shared sheet. */
+
+:host {
+  display: block;
+}
+
+/* Tracking number field and its button side by side; stacked on a narrow phone. */
+.track-form__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.track-form__row > .input {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.track-form__row > .btn {
+  flex: 0 0 auto;
+}
+
+@media (max-width: 35.99rem) {
+  .track-form__row > .btn {
+    flex-basis: 100%;
+  }
+
+  .tabcard__tab {
+    flex: 1 1 0;
+    justify-content: center;
+    padding-inline: var(--space-3);
+  }
+}
+
+.price-grid {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 40rem) {
+  .price-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.photo-card .icon--lg {
+  margin-bottom: var(--space-2);
+}
+
+/* What you get: the heading on the left, two columns of features on the right. */
+.features {
+  display: grid;
+  gap: var(--space-7);
+}
+
+.features__list {
+  display: grid;
+  gap: var(--space-7) var(--space-6);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 40rem) {
+  .features__list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 64rem) {
+  .features {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: var(--space-9);
+  }
+
+  .features__intro {
+    position: sticky;
+    top: calc(var(--header-height) + var(--header-gap) * 2 + var(--space-5));
+    align-self: start;
+  }
+}
+
+.cities-map {
+  justify-self: center;
+  margin-inline: auto;
+}
+
+.city-grid {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: var(--space-8) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 64rem) {
+  .city-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.city-card {
+  min-height: 15rem;
+  padding: var(--space-4);
+}
+
+@media (max-width: 35.99rem) {
+  .city-card {
+    min-height: 11rem;
+  }
+}
+
+.cta-photo {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  background: var(--sd-paper-2);
+}

@@ -1,560 +1,575 @@
-<div class="reports-container stack">
-  <!-- Header -->
-  <header class="reports-header">
+<div class="page reports">
+  <header class="page-head">
     <div>
-      <p class="rb-eyebrow">Analytics</p>
-      <h1>Reports Dashboard</h1>
-      <p class="page__lead">Performance, delivery completion rates and operational throughput.</p>
+      <h1>Reports</h1>
+      <p class="page-head__lead">
+        How many parcels were booked and delivered, how the riders did and where the work came from, for the dates you
+        pick.
+      </p>
+      <p class="page-head__count" aria-live="polite">
+        {{ rangeLabel() }}
+        @if (updatedLabel()) {
+          <span class="reports__updated">Figures updated {{ updatedLabel() }}</span>
+        }
+      </p>
     </div>
-
-    @if (summary()?.lastUpdatedAt; as updated) {
-      <div class="reports-updated badge">
-        <span class="muted">Data updated at:</span>
-        <strong>{{ updated | date: 'medium' }}</strong>
-      </div>
-    }
+    <div class="page-head__actions">
+      <button
+        type="button"
+        class="btn btn-secondary"
+        [disabled]="loading()"
+        [attr.aria-busy]="loading() ? 'true' : null"
+        (click)="loadData()"
+      >
+        @if (!loading()) {
+          <app-icon name="refresh-cw" />
+        }
+        {{ loading() ? 'Refreshing' : 'Refresh' }}
+      </button>
+      <button
+        type="button"
+        class="btn btn-primary"
+        [disabled]="exporting()"
+        [attr.aria-busy]="exporting() ? 'true' : null"
+        (click)="exportCsv()"
+      >
+        <app-icon name="download" />
+        {{ exporting() ? 'Preparing file' : 'Download CSV' }}
+      </button>
+    </div>
   </header>
 
-  <!-- Filter Bar -->
-  <section class="card filter-bar" aria-label="Report Filters">
-    <div class="filter-group">
-      <span class="filter-label">Range:</span>
-      <div class="btn-group" role="group" aria-label="Date presets">
+  <section class="filters range" aria-labelledby="range-title">
+    <h2 id="range-title" class="visually-hidden">Report period</h2>
+    <div class="range__presets" role="group" aria-label="Quick periods">
+      @for (option of presets; track option.id) {
         <button
           type="button"
-          class="btn btn-sm"
-          [class.btn-primary]="preset() === 'today'"
-          (click)="applyPreset('today')"
+          class="chip range__preset"
+          [attr.aria-pressed]="preset() === option.id"
+          (click)="applyPreset(option.id)"
         >
-          Today
+          {{ option.label }}
         </button>
-        <button
-          type="button"
-          class="btn btn-sm"
-          [class.btn-primary]="preset() === '7d'"
-          (click)="applyPreset('7d')"
-        >
-          7 days
-        </button>
-        <button
-          type="button"
-          class="btn btn-sm"
-          [class.btn-primary]="preset() === '30d'"
-          (click)="applyPreset('30d')"
-        >
-          30 days
-        </button>
-        <button
-          type="button"
-          class="btn btn-sm"
-          [class.btn-primary]="preset() === 'custom'"
-          (click)="preset.set('custom')"
-        >
-          Custom
-        </button>
-      </div>
-
-      @if (preset() === 'custom') {
-        <div class="custom-dates">
-          <label>
-            <span class="sr-only">From date</span>
-            <input
-              type="date"
-              class="form-control"
-              [ngModel]="from()"
-              (ngModelChange)="from.set($event); onCustomDateChange()"
-            />
-          </label>
-          <span class="date-sep">to</span>
-          <label>
-            <span class="sr-only">To date</span>
-            <input
-              type="date"
-              class="form-control"
-              [ngModel]="to()"
-              (ngModelChange)="to.set($event); onCustomDateChange()"
-            />
-          </label>
-        </div>
       }
     </div>
 
-    <div class="filter-group">
-      <label for="zone-select" class="filter-label">Zone:</label>
-      <select
-        id="zone-select"
-        class="form-control"
-        [ngModel]="selectedZone()"
-        (ngModelChange)="onZoneChange($event)"
-      >
-        <option value="">All Zones</option>
-        @for (z of zones(); track z.zoneId) {
-          <option [value]="z.zoneId">{{ z.zoneName }}</option>
-        }
-      </select>
-    </div>
-
-    <div class="filter-actions">
-      <label class="auto-refresh-toggle" title="Toggle automatic 60-second dashboard refresh">
+    <div class="range__fields">
+      <div class="filter">
+        <label class="field__label" for="rp-from">From</label>
         <input
-          type="checkbox"
-          [checked]="autoRefresh()"
-          (change)="toggleAutoRefresh()"
+          id="rp-from"
+          class="input"
+          type="date"
+          [value]="from()"
+          [attr.max]="to() || today()"
+          [attr.aria-invalid]="preset() === 'custom' && rangeError() ? 'true' : null"
+          [attr.aria-describedby]="preset() === 'custom' && rangeError() ? 'rp-range-error' : null"
+          (change)="setFrom($any($event.target).value)"
         />
-        <span>Auto-refresh (60s)</span>
+      </div>
+      <div class="filter">
+        <label class="field__label" for="rp-to">To</label>
+        <input
+          id="rp-to"
+          class="input"
+          type="date"
+          [value]="to()"
+          [attr.min]="from() || null"
+          [attr.max]="today()"
+          [attr.aria-invalid]="preset() === 'custom' && rangeError() ? 'true' : null"
+          [attr.aria-describedby]="preset() === 'custom' && rangeError() ? 'rp-range-error' : null"
+          (change)="setTo($any($event.target).value)"
+        />
+      </div>
+      <div class="filter">
+        <label class="field__label" for="zone-select">Zone</label>
+        <select
+          id="zone-select"
+          class="input"
+          aria-describedby="zone-hint"
+          [value]="selectedZone()"
+          (change)="onZoneChange($any($event.target).value)"
+        >
+          <option value="">All zones</option>
+          @for (z of zoneOptions(); track z.zoneId) {
+            <option [value]="z.zoneId" [selected]="z.zoneId === selectedZone()">{{ z.name }}</option>
+          }
+        </select>
+        <p class="field__hint" id="zone-hint">Narrows the two daily charts.</p>
+      </div>
+      <label class="checkbox range__auto">
+        <input type="checkbox" [checked]="autoRefresh()" (change)="toggleAutoRefresh()" />
+        <span>Refresh every minute</span>
       </label>
-
-      <button
-        type="button"
-        class="btn btn-sm"
-        [disabled]="loading()"
-        (click)="loadData()"
-        title="Refresh data manually"
-      >
-        @if (loading()) {
-          <span class="spinner-inline" aria-hidden="true"></span>
-        } @else {
-          <span aria-hidden="true">↻</span>
-        }
-        Refresh
-      </button>
-
-      <button
-        type="button"
-        class="btn btn-primary btn-sm"
-        [disabled]="exporting()"
-        (click)="exportCsv()"
-        title="Export current summary metrics to CSV"
-      >
-        @if (exporting()) {
-          Exporting...
-        } @else {
-          ↓ Export CSV
-        }
-      </button>
     </div>
+
+    @if (preset() === 'custom' && rangeError(); as problem) {
+      <p class="field__error" id="rp-range-error" role="alert">{{ problem }}</p>
+    }
   </section>
 
-  <!-- Error Alert -->
-  @if (error()) {
-    <app-error-alert [error]="error()" [retryable]="true" (retry)="loadData()" />
-  }
+  <app-error-alert heading="We could not prepare the CSV file" [error]="exportError()" />
 
-  <!-- Loading Skeleton -->
-  @if (loading() && !summary()) {
-    <div class="skeleton-grid" aria-busy="true" aria-label="Loading reports data">
-      <div class="card skeleton skeleton-card"></div>
-      <div class="card skeleton skeleton-card"></div>
-      <div class="card skeleton skeleton-card"></div>
-      <div class="card skeleton skeleton-card"></div>
-    </div>
-    <div class="card skeleton skeleton-chart" aria-busy="true"></div>
-  }
-
-  <!-- Main Content -->
-  @if (summary(); as s) {
-    <!-- Reconciliation Warning Banner -->
-    @if (s.reconciliationMismatch) {
-      <div class="alert alert--danger" role="alert">
-        <strong>Warning:</strong> Nightly reconciliation flagged a discrepancy between Reporting and
-        Parcel service stats.
+  @if (summary()?.reconciliationMismatch) {
+    <div class="alert alert--warning" role="alert">
+      <app-icon name="triangle-alert" />
+      <div>
+        <strong>These figures may be incomplete.</strong>
+        Last night's check found that the report totals do not match the booking records. Tell the team that runs the
+        servers before you share these numbers.
       </div>
-    }
+    </div>
+  }
 
-    @if (isEmpty()) {
-      <app-empty-state
-        heading="No delivery data recorded"
-        message="No events or parcels found for the selected time window and zone filters."
+  <!-- Summary figures -->
+  <section class="reports__block" aria-labelledby="kpi-title" [attr.aria-busy]="summaryPanel.loading() ? 'true' : null">
+    <h2 id="kpi-title" class="visually-hidden">Summary</h2>
+    @if (summaryPanel.error()) {
+      <app-error-alert
+        heading="We could not load the summary"
+        [error]="summaryPanel.error()"
+        [retryable]="true"
+        (retry)="loadSummary()"
       />
-    } @else {
-      <!-- KPI Cards -->
-      <section class="kpi-grid" aria-label="Key Performance Indicators">
-        <!-- Card 1: Created -->
-        <div class="card kpi-card">
-          <p class="kpi-eyebrow">Created</p>
-          <p class="kpi-value">{{ s.created | number }}</p>
-          <p class="kpi-sub">Total parcels created in period</p>
-        </div>
-
-        <!-- Card 2: Delivered + Attempt Rate -->
-        <div class="card kpi-card">
-          <p class="kpi-eyebrow">Delivered</p>
-          <p class="kpi-value text-lagoon">{{ s.delivered | number }}</p>
-          <div class="rate-badge">
-            <span class="rate-value">
-              @if (s.attemptRate !== null && s.attemptRate !== undefined) {
-                {{ s.attemptRate * 100 | number: '1.1-1' }}%
-              } @else {
-                —
-              }
-            </span>
-            <span class="rate-label">Attempt Rate</span>
-            <span
-              class="rate-tooltip-icon"
-              tabindex="0"
-              title="Attempt Rate = Delivered / (Delivered + Failed Attempts). Reflects driver run efficiency."
-              aria-label="Attempt Rate explanation"
-              >?</span
-            >
-          </div>
-        </div>
-
-        <!-- Card 3: Failed + Final-Outcome Rate -->
-        <div class="card kpi-card">
-          <p class="kpi-eyebrow">Failed / Returned</p>
-          <p class="kpi-value text-chilli">{{ s.failed | number }}</p>
-          <div class="rate-badge">
-            <span class="rate-value">
-              @if (s.finalOutcomeRate !== null && s.finalOutcomeRate !== undefined) {
-                {{ s.finalOutcomeRate * 100 | number: '1.1-1' }}%
-              } @else {
-                —
-              }
-            </span>
-            <span class="rate-label">Outcome Rate</span>
-            <span
-              class="rate-tooltip-icon"
-              tabindex="0"
-              title="Final Outcome Rate = Delivered / (Delivered + Returned). Reflects true delivery resolution."
-              aria-label="Final Outcome Rate explanation"
-              >?</span
-            >
-          </div>
-        </div>
-
-        <!-- Card 4: Active Couriers -->
-        <div class="card kpi-card">
-          <p class="kpi-eyebrow">Active Couriers</p>
-          <p class="kpi-value">{{ s.activeCouriers | number }}</p>
-          <p class="kpi-sub">Couriers with activity in period</p>
-        </div>
-      </section>
-
-      <!-- SVG Charts Grid -->
-      <section class="charts-grid" aria-label="Trend Charts">
-        <!-- Chart 1: Line Chart (Created vs Delivered per Day) -->
-        <div class="card chart-card">
-          <div class="chart-header">
-            <div>
-              <h3>Daily Deliveries Trend</h3>
-              <p class="muted small">Created vs Delivered daily progression</p>
-            </div>
-            <div class="chart-legend">
-              <span class="legend-item"><span class="legend-color legend-hivis"></span> Created</span>
-              <span class="legend-item"><span class="legend-color legend-lagoon"></span> Delivered</span>
-            </div>
-          </div>
-
-          @if (lineChart(); as c) {
-            <div class="chart-svg-wrap">
-              <svg
-                [attr.viewBox]="'0 0 ' + c.width + ' ' + c.height"
-                preserveAspectRatio="xMidYMid meet"
-                class="chart-svg"
-                role="img"
-                aria-label="Daily created versus delivered trend line chart"
-              >
-                <!-- Grid Lines -->
-                @for (grid of c.gridLines; track grid.y) {
-                  <line
-                    x1="40"
-                    [attr.y1]="grid.y"
-                    x2="560"
-                    [attr.y2]="grid.y"
-                    class="grid-line"
-                  />
-                  <text x="35" [attr.y]="grid.y + 4" class="axis-label-y" text-anchor="end">
-                    {{ grid.label }}
-                  </text>
-                }
-
-                <!-- Created Line (Hi-vis gold, dashed) -->
-                <polyline
-                  [attr.points]="c.createdPath"
-                  class="chart-line line-created"
-                />
-
-                <!-- Delivered Line (Lagoon green, solid) -->
-                <polyline
-                  [attr.points]="c.deliveredPath"
-                  class="chart-line line-delivered"
-                />
-
-                <!-- Created Dots -->
-                @for (pt of c.createdPoints; track pt.date) {
-                  <circle
-                    [attr.cx]="pt.x"
-                    [attr.cy]="pt.y"
-                    r="4.5"
-                    class="dot-created"
-                  >
-                    <title>{{ pt.date }}: Created {{ pt.val }}</title>
-                  </circle>
-                  <text [attr.x]="pt.x" y="232" class="axis-label-x" text-anchor="middle">
-                    {{ pt.date | slice: 5 }}
-                  </text>
-                }
-
-                <!-- Delivered Dots -->
-                @for (pt of c.deliveredPoints; track pt.date) {
-                  <circle
-                    [attr.cx]="pt.x"
-                    [attr.cy]="pt.y"
-                    r="4.5"
-                    class="dot-delivered"
-                  >
-                    <title>{{ pt.date }}: Delivered {{ pt.val }}</title>
-                  </circle>
-                }
-              </svg>
-            </div>
-          } @else {
-            <p class="muted p-4">No daily data available for this range.</p>
-          }
-        </div>
-
-        <!-- Chart 2: Stacked Bar Chart (Delivered vs Failed per Day) -->
-        <div class="card chart-card">
-          <div class="chart-header">
-            <div>
-              <h3>Outcome Breakdown per Day</h3>
-              <p class="muted small">Delivered volume stacked with failed attempts</p>
-            </div>
-            <div class="chart-legend">
-              <span class="legend-item"><span class="legend-color legend-lagoon"></span> Delivered</span>
-              <span class="legend-item"><span class="legend-color legend-chilli"></span> Failed</span>
-            </div>
-          </div>
-
-          @if (stackedBarChart(); as sb) {
-            <div class="chart-svg-wrap">
-              <svg
-                [attr.viewBox]="'0 0 ' + sb.width + ' ' + sb.height"
-                preserveAspectRatio="xMidYMid meet"
-                class="chart-svg"
-                role="img"
-                aria-label="Delivered versus failed daily stacked bar chart"
-              >
-                <!-- Grid Lines -->
-                @for (grid of sb.gridLines; track grid.y) {
-                  <line
-                    x1="40"
-                    [attr.y1]="grid.y"
-                    x2="560"
-                    [attr.y2]="grid.y"
-                    class="grid-line"
-                  />
-                  <text x="35" [attr.y]="grid.y + 4" class="axis-label-y" text-anchor="end">
-                    {{ grid.label }}
-                  </text>
-                }
-
-                <!-- Stacked Bars -->
-                @for (b of sb.bars; track b.date) {
-                  <!-- Failed Segment (top) -->
-                  @if (b.failed > 0) {
-                    <rect
-                      [attr.x]="b.x"
-                      [attr.y]="b.failY"
-                      [attr.width]="b.barW"
-                      [attr.height]="b.failH"
-                      class="bar-failed"
-                      rx="2"
-                    >
-                      <title>{{ b.date }}: Failed {{ b.failed }}</title>
-                    </rect>
-                  }
-
-                  <!-- Delivered Segment (bottom) -->
-                  @if (b.delivered > 0) {
-                    <rect
-                      [attr.x]="b.x"
-                      [attr.y]="b.delY"
-                      [attr.width]="b.barW"
-                      [attr.height]="b.delH"
-                      class="bar-delivered"
-                      rx="2"
-                    >
-                      <title>{{ b.date }}: Delivered {{ b.delivered }}</title>
-                    </rect>
-                  }
-
-                  <text
-                    [attr.x]="b.x + b.barW / 2"
-                    y="232"
-                    class="axis-label-x"
-                    text-anchor="middle"
-                  >
-                    {{ b.date | slice: 5 }}
-                  </text>
-                }
-              </svg>
-            </div>
-          } @else {
-            <p class="muted p-4">No daily outcome breakdown available.</p>
-          }
-        </div>
-      </section>
-
-      <!-- Chart 3: Zone Volume Bar Chart -->
-      <section class="card chart-card" aria-label="Zone Distribution">
-        <div class="chart-header">
-          <div>
-            <h3>Volume per Delivery Zone</h3>
-            <p class="muted small">Created and delivered parcel distribution across zones</p>
-          </div>
-          <div class="chart-legend">
-            <span class="legend-item"><span class="legend-color legend-hivis"></span> Created</span>
-            <span class="legend-item"><span class="legend-color legend-lagoon"></span> Delivered</span>
-          </div>
-        </div>
-
-        @if (zoneChart(); as zc) {
-          <div class="chart-svg-wrap">
-            <svg
-              [attr.viewBox]="'0 0 ' + zc.width + ' ' + zc.height"
-              preserveAspectRatio="xMidYMid meet"
-              class="chart-svg"
-              role="img"
-              aria-label="Zone volume bar chart"
-            >
-              <!-- Grid Lines -->
-              @for (grid of zc.gridLines; track grid.y) {
-                <line
-                  x1="45"
-                  [attr.y1]="grid.y"
-                  x2="560"
-                  [attr.y2]="grid.y"
-                  class="grid-line"
-                />
-                <text x="40" [attr.y]="grid.y + 4" class="axis-label-y" text-anchor="end">
-                  {{ grid.label }}
-                </text>
-              }
-
-              <!-- Zone Pair Bars -->
-              @for (zb of zc.bars; track zb.zoneName) {
-                <!-- Created bar -->
-                <rect
-                  [attr.x]="zb.createdX"
-                  [attr.y]="zb.createdY"
-                  [attr.width]="zb.barW"
-                  [attr.height]="zb.createdH"
-                  class="bar-created"
-                  rx="2"
-                >
-                  <title>{{ zb.zoneName }}: Created {{ zb.createdCount }}</title>
-                </rect>
-
-                <!-- Delivered bar -->
-                <rect
-                  [attr.x]="zb.delX"
-                  [attr.y]="zb.delY"
-                  [attr.width]="zb.barW"
-                  [attr.height]="zb.delH"
-                  class="bar-delivered"
-                  rx="2"
-                >
-                  <title>{{ zb.zoneName }}: Delivered {{ zb.deliveredCount }}</title>
-                </rect>
-
-                <text
-                  [attr.x]="(zb.createdX + zb.delX + zb.barW) / 2"
-                  y="232"
-                  class="axis-label-x"
-                  text-anchor="middle"
-                >
-                  {{ zb.zoneName }}
-                </text>
-              }
-            </svg>
-          </div>
-        } @else {
-          <p class="muted p-4">No zone data available for this range.</p>
+    } @else if (summaryPanel.loading() && !summary()) {
+      <div class="kpi-grid" aria-hidden="true">
+        @for (i of [1, 2, 3, 4, 5, 6, 7, 8]; track i) {
+          <div class="kpi kpi--skeleton"><span class="skeleton"></span><span class="skeleton"></span></div>
         }
-      </section>
-
-      <!-- Courier Performance Table -->
-      <section class="card table-wrap stack" aria-label="Courier Performance Table">
-        <div class="table-header-bar">
-          <div>
-            <h3>Courier Performance</h3>
-            <p class="muted small">Throughput, attempt failures and turnaround times per courier</p>
+      </div>
+      <span class="visually-hidden" role="status">Loading the summary</span>
+    } @else if (isEmpty()) {
+      <app-empty-state
+        icon="package-open"
+        heading="No deliveries in this period."
+        message="Nothing was booked, delivered or returned between these dates. Try a longer period."
+      >
+        <button type="button" class="btn btn-secondary" (click)="applyPreset('30d')">Show the last 30 days</button>
+      </app-empty-state>
+    } @else if (summary()) {
+      <dl class="kpi-grid">
+        @for (k of kpis(); track k.label) {
+          <div class="kpi">
+            <dt class="kpi__label">{{ k.label }}</dt>
+            <dd class="kpi__value">
+              @if (k.value) {
+                {{ k.value }}
+              } @else {
+                <span class="kpi__none">No data yet</span>
+              }
+            </dd>
+            <dd class="kpi__note">{{ k.note }}</dd>
           </div>
+        }
+        <div class="kpi">
+          <dt class="kpi__label">Delivery fees</dt>
+          <dd class="kpi__value">
+            @if (zonePanel.loading() && !zonePanel.data()) {
+              <span class="skeleton kpi__value-skeleton" aria-hidden="true"></span>
+              <span class="visually-hidden">Loading</span>
+            } @else if (zonePanel.error()) {
+              <span class="kpi__none">Not available</span>
+            } @else {
+              {{ feeTotal() | money }}
+            }
+          </dd>
+          <dd class="kpi__note">Fees on parcels booked, all zones</dd>
         </div>
+      </dl>
+    }
+  </section>
 
-        <div class="table-responsive">
+  <div class="reports__charts">
+    <!-- Booked and delivered per day -->
+    <section class="panel" aria-labelledby="trend-title">
+      <header class="panel__head">
+        <div>
+          <h2 id="trend-title" class="panel__title">Booked and delivered each day</h2>
+          <p class="panel__lead">
+            @if (selectedZoneName()) {
+              {{ selectedZoneName() }} only.
+            } @else {
+              All zones.
+            }
+            Hover a point for the exact figure.
+          </p>
+        </div>
+        <ul class="legend" aria-label="Legend">
+          <li>
+            <svg class="legend__key" width="28" height="12" aria-hidden="true">
+              <line x1="1" y1="6" x2="27" y2="6" class="series-created series-line" />
+              <rect x="10" y="2" width="8" height="8" class="series-created series-marker" />
+            </svg>
+            Booked (dashed, squares)
+          </li>
+          <li>
+            <svg class="legend__key" width="28" height="12" aria-hidden="true">
+              <line x1="1" y1="6" x2="27" y2="6" class="series-delivered series-line" />
+              <circle cx="14" cy="6" r="4" class="series-delivered series-marker" />
+            </svg>
+            Delivered (solid, circles)
+          </li>
+        </ul>
+      </header>
+
+      @if (dailyPanel.error()) {
+        <app-error-alert
+          heading="We could not load the daily figures"
+          [error]="dailyPanel.error()"
+          [retryable]="true"
+          (retry)="loadDaily()"
+        />
+      } @else if (dailyPanel.loading() && !dailyPanel.data()) {
+        <div class="chart-skeleton skeleton" aria-hidden="true"></div>
+        <span class="visually-hidden" role="status">Loading the daily figures</span>
+      } @else if (dailyEmpty()) {
+        <app-empty-state icon="chart-column" heading="No deliveries in this period." />
+      } @else if (lineChart(); as c) {
+        <div class="chart__box" (appMeasureWidth)="trendWidth.set($event)">
+          <svg
+            class="chart"
+            role="img"
+            [attr.aria-label]="trendLabel()"
+            [attr.width]="c.width"
+            [attr.height]="c.height"
+            [attr.viewBox]="'0 0 ' + c.width + ' ' + c.height"
+          >
+            <line class="axis-base" [attr.x1]="c.left" [attr.x2]="c.right" [attr.y1]="c.bottom" [attr.y2]="c.bottom" />
+            <line class="axis-top" [attr.x1]="c.left" [attr.x2]="c.right" [attr.y1]="c.top" [attr.y2]="c.top" />
+            <text class="axis-text" [attr.x]="c.left - 8" [attr.y]="c.top + 4" text-anchor="end">{{ c.max }}</text>
+            <text class="axis-text" [attr.x]="c.left - 8" [attr.y]="c.bottom + 4" text-anchor="end">0</text>
+            @for (t of c.ticks; track t.x) {
+              <text class="axis-text" [attr.x]="t.x" [attr.y]="c.bottom + 20" text-anchor="middle">{{ t.label }}</text>
+            }
+            <polyline class="series-created series-line" [attr.points]="c.created.points" />
+            <polyline class="series-delivered series-line" [attr.points]="c.delivered.points" />
+            @for (m of c.created.markers; track m.day) {
+              <rect
+                class="series-created series-marker"
+                [attr.x]="m.x - c.marker"
+                [attr.y]="m.y - c.marker"
+                [attr.width]="c.marker * 2"
+                [attr.height]="c.marker * 2"
+              >
+                <title>{{ day(m.day) }}: {{ m.value }} booked</title>
+              </rect>
+            }
+            @for (m of c.delivered.markers; track m.day) {
+              <circle class="series-delivered series-marker" [attr.cx]="m.x" [attr.cy]="m.y" [attr.r]="c.marker">
+                <title>{{ day(m.day) }}: {{ m.value }} delivered</title>
+              </circle>
+            }
+            <text class="series-label" [attr.x]="c.created.label.x" [attr.y]="c.created.label.y + 4">
+              {{ c.created.label.text }}
+            </text>
+            <text class="series-label series-label--strong" [attr.x]="c.delivered.label.x" [attr.y]="c.delivered.label.y + 4">
+              {{ c.delivered.label.text }}
+            </text>
+          </svg>
+        </div>
+      }
+
+      @if (!dailyPanel.error() && dailyPanel.data() && !dailyEmpty()) {
+        <button
+          type="button"
+          class="link-button panel__toggle"
+          aria-controls="trend-table"
+          [attr.aria-expanded]="openTables().has('trend')"
+          (click)="toggleTable('trend')"
+        >
+          {{ openTables().has('trend') ? 'Hide the figures' : 'Show the figures as a table' }}
+        </button>
+        <div id="trend-table" class="table-wrap chart-table" [class.visually-hidden]="!openTables().has('trend')">
           <table class="table">
+            <caption class="visually-hidden">Parcels booked and delivered each day, {{ rangeLabel() }}</caption>
             <thead>
               <tr>
-                <th scope="col" (click)="setSorting('courierName')" class="sortable-th">
-                  Courier Name
-                  @if (sortField() === 'courierName') {
-                    <span>{{ sortDirection() === 'asc' ? '▲' : '▼' }}</span>
-                  }
-                </th>
-                <th scope="col" (click)="setSorting('assignedCount')" class="sortable-th text-right">
-                  Assigned
-                  @if (sortField() === 'assignedCount') {
-                    <span>{{ sortDirection() === 'asc' ? '▲' : '▼' }}</span>
-                  }
-                </th>
-                <th scope="col" (click)="setSorting('reassignedAwayCount')" class="sortable-th text-right">
-                  Reassigned
-                  @if (sortField() === 'reassignedAwayCount') {
-                    <span>{{ sortDirection() === 'asc' ? '▲' : '▼' }}</span>
-                  }
-                </th>
-                <th scope="col" (click)="setSorting('deliveredCount')" class="sortable-th text-right">
-                  Delivered
-                  @if (sortField() === 'deliveredCount') {
-                    <span>{{ sortDirection() === 'asc' ? '▲' : '▼' }}</span>
-                  }
-                </th>
-                <th scope="col" (click)="setSorting('failedAttempts')" class="sortable-th text-right">
-                  Failed Attempts
-                  @if (sortField() === 'failedAttempts') {
-                    <span>{{ sortDirection() === 'asc' ? '▲' : '▼' }}</span>
-                  }
-                </th>
-                <th scope="col" (click)="setSorting('averageDeliveryMinutes')" class="sortable-th text-right">
-                  Avg Delivery Time
-                  @if (sortField() === 'averageDeliveryMinutes') {
-                    <span>{{ sortDirection() === 'asc' ? '▲' : '▼' }}</span>
-                  }
-                </th>
+                <th scope="col">Day</th>
+                <th scope="col" class="num">Booked</th>
+                <th scope="col" class="num">Delivered</th>
               </tr>
             </thead>
             <tbody>
-              @for (c of sortedCouriers(); track c.courierId) {
+              @for (p of days(); track p.date) {
                 <tr>
-                  <td>
-                    <strong>{{ c.courierName }}</strong>
-                    <div class="muted small mono">{{ c.courierId }}</div>
-                  </td>
-                  <td class="text-right">{{ c.assignedCount | number }}</td>
-                  <td class="text-right">{{ c.reassignedAwayCount | number }}</td>
-                  <td class="text-right font-bold text-lagoon">{{ c.deliveredCount | number }}</td>
-                  <td class="text-right text-chilli">{{ c.failedAttempts | number }}</td>
-                  <td class="text-right mono">
-                    @if (c.averageDeliveryMinutes !== null && c.averageDeliveryMinutes !== undefined) {
-                      {{ c.averageDeliveryMinutes | number: '1.1-1' }} min
-                    } @else {
-                      <span class="muted">—</span>
-                    }
-                  </td>
-                </tr>
-              } @empty {
-                <tr>
-                  <td colspan="6" class="text-center muted p-4">
-                    No active courier records for this period.
-                  </td>
+                  <th scope="row">{{ day(p.date) }}</th>
+                  <td class="num">{{ p.created }}</td>
+                  <td class="num">{{ p.delivered }}</td>
                 </tr>
               }
             </tbody>
           </table>
         </div>
-      </section>
+      }
+    </section>
+
+    <!-- Delivered and failed per day -->
+    <section class="panel" aria-labelledby="outcome-title">
+      <header class="panel__head">
+        <div>
+          <h2 id="outcome-title" class="panel__title">Delivery outcomes each day</h2>
+          <p class="panel__lead">Delivered parcels with failed attempts stacked on top. The number above a bar is the day's total.</p>
+        </div>
+        <ul class="legend" aria-label="Legend">
+          <li>
+            <svg class="legend__key" width="14" height="14" aria-hidden="true">
+              <rect x="1" y="1" width="12" height="12" class="series-delivered series-fill" />
+            </svg>
+            Delivered (solid)
+          </li>
+          <li>
+            <svg class="legend__key" width="14" height="14" aria-hidden="true">
+              <defs>
+                <pattern id="rp-hatch-key" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                  <rect width="4" height="4" class="hatch-bg" />
+                  <line x1="0" y1="0" x2="0" y2="4" class="hatch-line" />
+                </pattern>
+              </defs>
+              <rect x="1" y="1" width="12" height="12" fill="url(#rp-hatch-key)" class="series-failed" />
+            </svg>
+            Failed attempts (striped)
+          </li>
+        </ul>
+      </header>
+
+      @if (dailyPanel.error()) {
+        <app-error-alert
+          heading="We could not load the daily figures"
+          [error]="dailyPanel.error()"
+          [retryable]="true"
+          (retry)="loadDaily()"
+        />
+      } @else if (dailyPanel.loading() && !dailyPanel.data()) {
+        <div class="chart-skeleton skeleton" aria-hidden="true"></div>
+      } @else if (dailyEmpty()) {
+        <app-empty-state icon="chart-column" heading="No deliveries in this period." />
+      } @else if (stackedBarChart(); as sb) {
+        <div class="chart__box" (appMeasureWidth)="outcomeWidth.set($event)">
+          <svg
+            class="chart"
+            role="img"
+            [attr.aria-label]="outcomeLabel()"
+            [attr.width]="sb.width"
+            [attr.height]="sb.height"
+            [attr.viewBox]="'0 0 ' + sb.width + ' ' + sb.height"
+          >
+            <defs>
+              <pattern id="rp-hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                <rect width="5" height="5" class="hatch-bg" />
+                <line x1="0" y1="0" x2="0" y2="5" class="hatch-line" />
+              </pattern>
+            </defs>
+            <line class="axis-top" [attr.x1]="sb.left" [attr.x2]="sb.right" [attr.y1]="sb.top" [attr.y2]="sb.top" />
+            <text class="axis-text" [attr.x]="sb.left - 8" [attr.y]="sb.top + 4" text-anchor="end">{{ sb.max }}</text>
+            <text class="axis-text" [attr.x]="sb.left - 8" [attr.y]="sb.bottom + 4" text-anchor="end">0</text>
+            @for (b of sb.bars; track b.day) {
+              @if (b.delivered > 0) {
+                <rect class="series-delivered series-fill" [attr.x]="b.x" [attr.y]="b.deliveredY" [attr.width]="b.width" [attr.height]="b.deliveredH">
+                  <title>{{ day(b.day) }}: {{ b.delivered }} delivered</title>
+                </rect>
+              }
+              @if (b.failed > 0) {
+                <rect class="series-failed" fill="url(#rp-hatch)" [attr.x]="b.x" [attr.y]="b.failedY" [attr.width]="b.width" [attr.height]="b.failedH">
+                  <title>{{ day(b.day) }}: {{ b.failed }} failed attempts</title>
+                </rect>
+              }
+              @if (b.total; as total) {
+                <text class="bar-total" [attr.x]="total.x" [attr.y]="total.y" text-anchor="middle">{{ total.text }}</text>
+              }
+            }
+            <line class="axis-base" [attr.x1]="sb.left" [attr.x2]="sb.right" [attr.y1]="sb.bottom" [attr.y2]="sb.bottom" />
+            @for (t of sb.ticks; track t.x) {
+              <text class="axis-text" [attr.x]="t.x" [attr.y]="sb.bottom + 20" text-anchor="middle">{{ t.label }}</text>
+            }
+          </svg>
+        </div>
+      }
+
+      @if (!dailyPanel.error() && dailyPanel.data() && !dailyEmpty()) {
+        <button
+          type="button"
+          class="link-button panel__toggle"
+          aria-controls="outcome-table"
+          [attr.aria-expanded]="openTables().has('outcome')"
+          (click)="toggleTable('outcome')"
+        >
+          {{ openTables().has('outcome') ? 'Hide the figures' : 'Show the figures as a table' }}
+        </button>
+        <div id="outcome-table" class="table-wrap chart-table" [class.visually-hidden]="!openTables().has('outcome')">
+          <table class="table">
+            <caption class="visually-hidden">Delivered parcels and failed attempts each day, {{ rangeLabel() }}</caption>
+            <thead>
+              <tr>
+                <th scope="col">Day</th>
+                <th scope="col" class="num">Delivered</th>
+                <th scope="col" class="num">Failed attempts</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (p of days(); track p.date) {
+                <tr>
+                  <th scope="row">{{ day(p.date) }}</th>
+                  <td class="num">{{ p.delivered }}</td>
+                  <td class="num">{{ p.failed }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </section>
+  </div>
+
+  <!-- Zones -->
+  <section class="panel" aria-labelledby="zones-title">
+    <header class="panel__head">
+      <div>
+        <h2 id="zones-title" class="panel__title">Parcels by zone</h2>
+        <p class="panel__lead">Where parcels were booked and how many of them were delivered, busiest zone first.</p>
+      </div>
+      <ul class="legend" aria-label="Legend">
+        <li><span class="legend__swatch legend__swatch--created" aria-hidden="true"></span>Booked (light bar)</li>
+        <li><span class="legend__swatch legend__swatch--delivered" aria-hidden="true"></span>Delivered (dark bar)</li>
+      </ul>
+    </header>
+
+    @if (zonePanel.error()) {
+      <app-error-alert
+        heading="We could not load the zone figures"
+        [error]="zonePanel.error()"
+        [retryable]="true"
+        (retry)="loadZones()"
+      />
+    } @else if (zonePanel.loading() && !zonePanel.data()) {
+      <div class="zone-skeleton" aria-hidden="true">
+        @for (i of [1, 2, 3]; track i) {
+          <span class="skeleton"></span>
+        }
+      </div>
+      <span class="visually-hidden" role="status">Loading the zone figures</span>
+    } @else if (zoneRows().length === 0) {
+      <app-empty-state icon="map-pin" heading="No deliveries in this period." message="Zones appear here once parcels are booked in them." />
+    } @else {
+      <div class="zones" role="img" [attr.aria-label]="zoneLabel()">
+        @for (z of zoneRows(); track z.zoneId) {
+          <div class="zone">
+            <p class="zone__head">
+              <span class="zone__name">{{ z.name }}</span>
+              <span class="zone__fee">{{ z.feeTotal | money }} in fees</span>
+            </p>
+            <div class="zone__bars">
+              <div class="zone__bar">
+                <span class="zone__track"><span class="zone__fill zone__fill--created" [style.width]="barWidth(z.createdCount)"></span></span>
+                <span class="zone__value">{{ z.createdCount }} booked</span>
+              </div>
+              <div class="zone__bar">
+                <span class="zone__track"><span class="zone__fill zone__fill--delivered" [style.width]="barWidth(z.deliveredCount)"></span></span>
+                <span class="zone__value">{{ z.deliveredCount }} delivered</span>
+              </div>
+            </div>
+            @if (z.failedCount > 0) {
+              <p class="zone__note">{{ z.failedCount }} failed {{ z.failedCount === 1 ? 'attempt' : 'attempts' }}</p>
+            }
+          </div>
+        }
+      </div>
+      <button
+        type="button"
+        class="link-button panel__toggle"
+        aria-controls="zones-table"
+        [attr.aria-expanded]="openTables().has('zones')"
+        (click)="toggleTable('zones')"
+      >
+        {{ openTables().has('zones') ? 'Hide the figures' : 'Show the figures as a table' }}
+      </button>
+      <div id="zones-table" class="table-wrap chart-table" [class.visually-hidden]="!openTables().has('zones')">
+        <table class="table table--stacked">
+          <caption class="visually-hidden">Parcels by zone, {{ rangeLabel() }}</caption>
+          <thead>
+            <tr>
+              <th scope="col">Zone</th>
+              <th scope="col" class="num">Booked</th>
+              <th scope="col" class="num">Delivered</th>
+              <th scope="col" class="num">Failed attempts</th>
+              <th scope="col" class="num">Fees</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (z of zoneRows(); track z.zoneId) {
+              <tr>
+                <th scope="row">{{ z.name }}</th>
+                <td class="num" data-label="Booked">{{ z.createdCount }}</td>
+                <td class="num" data-label="Delivered">{{ z.deliveredCount }}</td>
+                <td class="num" data-label="Failed attempts">{{ z.failedCount }}</td>
+                <td class="num" data-label="Fees">{{ z.feeTotal | money }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
     }
-  }
+  </section>
+
+  <!-- Riders -->
+  <section class="panel" aria-labelledby="riders-title">
+    <header class="panel__head">
+      <div>
+        <h2 id="riders-title" class="panel__title">Riders</h2>
+        <p class="panel__lead">Jobs, drop-offs and the average time from pick-up to drop-off. Select a column name to sort.</p>
+      </div>
+    </header>
+
+    @if (courierPanel.error()) {
+      <app-error-alert
+        heading="We could not load the rider figures"
+        [error]="courierPanel.error()"
+        [retryable]="true"
+        (retry)="loadCouriers()"
+      />
+    } @else if (courierPanel.loading() && !courierPanel.data()) {
+      <app-table-skeleton label="Loading the rider figures" [columns]="6" [rows]="3" />
+    } @else if (sortedCouriers().length === 0) {
+      <app-empty-state icon="bike" heading="No rider activity in this period." message="Riders appear here once they are given a job." />
+    } @else {
+      <div class="table-wrap" role="region" aria-label="Rider figures" tabindex="0">
+        <table class="table table--stacked riders-table">
+          <caption class="visually-hidden">Rider figures, {{ rangeLabel() }}</caption>
+          <thead>
+            <tr>
+              @for (col of courierColumns; track col.field) {
+                <th scope="col" [class.num]="col.numeric" [attr.aria-sort]="ariaSort(col.field)">
+                  <button type="button" class="sort-button" (click)="setSorting(col.field)">
+                    {{ col.label }}
+                    @if (sortField() === col.field) {
+                      <app-icon [name]="sortDirection() === 'asc' ? 'arrow-up' : 'arrow-down'" />
+                    }
+                  </button>
+                </th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @for (c of sortedCouriers(); track c.courierId) {
+              <tr>
+                <th scope="row">{{ c.courierName }}</th>
+                <td class="num" data-label="Assigned">{{ c.assignedCount }}</td>
+                <td class="num" data-label="Passed on">{{ c.reassignedAwayCount }}</td>
+                <td class="num" data-label="Delivered">{{ c.deliveredCount }}</td>
+                <td class="num" data-label="Failed attempts">{{ c.failedAttempts }}</td>
+                <td class="num" data-label="Average delivery time">
+                  @if (minutes(c.averageDeliveryMinutes); as time) {
+                    {{ time }}
+                  } @else {
+                    <span class="quiet">No timed drop-offs</span>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <p class="list-note">"Passed on" counts jobs moved to another rider.</p>
+    }
+  </section>
 </div>

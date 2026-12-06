@@ -1,104 +1,151 @@
 <div class="page">
-  <header class="page__header">
+  <header class="page-head">
     <div>
-      <p class="rb-eyebrow">Administration</p>
-      <h1>Merchant Management</h1>
-      <p class="page__lead">
-        Review merchant applications and control who may send orders. Rejecting or suspending a merchant needs a
-        written reason.
+      <h1>Merchants</h1>
+      <p class="page-head__lead">
+        Businesses that send parcels through SwiftDrop. Review new applications and decide who may send orders.
+        Rejecting or suspending a merchant needs a reason they can read.
       </p>
+      <p class="page-head__count" aria-live="polite">{{ countLabel() }}</p>
     </div>
-    <button type="button" class="btn btn-ghost btn-sm" [disabled]="loading()" (click)="load()">
-      {{ loading() ? 'Refreshing…' : 'Refresh' }}
-    </button>
+    <div class="page-head__actions">
+      <button
+        type="button"
+        class="btn btn-secondary"
+        [disabled]="loading()"
+        [attr.aria-busy]="loading() ? 'true' : null"
+        (click)="load()"
+      >
+        @if (!loading()) {
+          <svg class="icon" aria-hidden="true"><use href="img/icons.svg#refresh-cw" /></svg>
+        }
+        {{ loading() ? 'Refreshing' : 'Refresh' }}
+      </button>
+    </div>
   </header>
 
   <form
-    class="toolbar card"
+    class="toolbar filters"
+    role="search"
+    aria-label="Filter merchants"
     [formGroup]="filters"
     (ngSubmit)="applyFilters()"
-    aria-label="Filter merchants"
     novalidate
   >
+    <div class="filter toolbar__search">
+      <label class="field__label" for="merchant-search">Business name or email</label>
+      <input
+        id="merchant-search"
+        class="input"
+        type="search"
+        formControlName="search"
+        placeholder="e.g. Lanka Crafts or owner@lankacrafts.lk"
+        autocomplete="off"
+        spellcheck="false"
+        enterkeyhint="search"
+      />
+    </div>
     <div class="filter">
-      <label for="merchant-status">Status</label>
-      <select id="merchant-status" formControlName="status">
-        <option value="">Any status</option>
+      <label class="field__label" for="merchant-status">Status</label>
+      <select id="merchant-status" class="input" formControlName="status">
+        <option value="">All statuses</option>
         @for (status of statuses; track status) {
-          <option [value]="status">{{ status }}</option>
+          <option [value]="status">{{ statusLabels[status] }}</option>
         }
       </select>
     </div>
-    <div class="filter">
-      <label for="merchant-search">Search</label>
-      <input
-        id="merchant-search"
-        type="search"
-        formControlName="search"
-        placeholder="Business name or contact email"
-        autocomplete="off"
-        spellcheck="false"
-      />
-    </div>
-    <div class="toolbar__actions cluster">
-      <button type="submit" class="btn btn-primary">Apply filters</button>
-      <button type="button" class="btn btn-ghost" (click)="resetFilters()">Reset</button>
+    <div class="toolbar__actions">
+      <button type="submit" class="btn btn-dark">Apply filters</button>
+      @if (hasFilters()) {
+        <button type="button" class="btn btn-ghost" (click)="resetFilters()">Clear filters</button>
+      }
     </div>
   </form>
 
-  <app-error-alert [error]="error()" [retryable]="true" (retry)="load()" />
+  <app-error-alert
+    heading="We could not load the merchants"
+    [error]="error()"
+    [retryable]="true"
+    (retry)="load()"
+  />
 
   @if (result(); as page) {
     @if (page.content.length === 0) {
-      <app-empty-state
-        heading="No merchants found"
-        message="Nothing matches these filters. Merchants appear here after they register in the merchant portal."
-      />
+      @if (hasFilters()) {
+        <app-empty-state
+          icon="store"
+          heading="No merchants match"
+          message="Try another name or email, or show every status."
+        >
+          <button type="button" class="btn btn-secondary" (click)="resetFilters()">Clear filters</button>
+        </app-empty-state>
+      } @else {
+        <app-empty-state
+          icon="store"
+          heading="No merchants yet"
+          message="Businesses appear here as soon as they apply in the merchant portal."
+        />
+      }
     } @else {
-      <div class="table-wrap" [attr.aria-busy]="loading()">
+      <div
+        class="table-wrap"
+        role="region"
+        aria-label="Merchants"
+        tabindex="0"
+        [attr.aria-busy]="loading() ? 'true' : null"
+      >
         <table class="table table--stacked">
           <caption class="visually-hidden">
-            Merchants, newest first
+            Merchants, newest first. Choose a business name to see all its details.
           </caption>
           <thead>
             <tr>
               <th scope="col">Business</th>
               <th scope="col">Contact</th>
-              <th scope="col">City</th>
               <th scope="col">Status</th>
-              <th scope="col">Registered</th>
-              <th scope="col">Decision</th>
+              <th scope="col">Applied</th>
               <th scope="col"><span class="visually-hidden">Actions</span></th>
             </tr>
           </thead>
           <tbody>
             @for (merchant of page.content; track merchant.id) {
               <tr [attr.data-id]="merchant.id">
-                <td data-label="Business">
-                  <strong>{{ merchant.businessName }}</strong>
-                  @if (merchant.businessRegNo) {
-                    <span class="mono small"> {{ merchant.businessRegNo }}</span>
-                  }
-                </td>
+                <th scope="row">
+                  <div class="entity__text">
+                    <button
+                      #nameButton
+                      type="button"
+                      class="link-button entity__name merchant-name"
+                      (click)="openDetail(merchant, nameButton)"
+                    >
+                      {{ merchant.businessName }}
+                    </button>
+                    <span class="entity__sub">
+                      {{ merchant.city || 'City not given' }}
+                      @if (merchant.businessRegNo) {
+                        <span aria-hidden="true">&middot;</span> Reg. {{ merchant.businessRegNo }}
+                      }
+                    </span>
+                  </div>
+                </th>
                 <td data-label="Contact">
-                  {{ merchant.contactEmail }}
-                  @if (merchant.contactPhone) {
-                    <span class="muted small"> {{ merchant.contactPhone }}</span>
-                  }
+                  <span class="entity__text">
+                    <span class="contact-email">{{ merchant.contactEmail }}</span>
+                    @if (merchant.contactPhone) {
+                      <span class="entity__sub">{{ phone(merchant.contactPhone) }}</span>
+                    }
+                  </span>
                 </td>
-                <td data-label="City">{{ merchant.city ?? '—' }}</td>
-                <td data-label="Status"><app-status-badge [status]="merchant.status" /></td>
-                <td data-label="Registered">
-                  <time [attr.datetime]="merchant.createdAt">{{
-                    merchant.createdAt | date: 'mediumDate'
-                  }}</time>
+                <td data-label="Status">
+                  <span class="entity__text">
+                    <span><app-status-badge [status]="merchant.status" /></span>
+                    @if (merchant.decisionReason) {
+                      <span class="entity__sub decision-reason">{{ merchant.decisionReason }}</span>
+                    }
+                  </span>
                 </td>
-                <td data-label="Decision">
-                  @if (merchant.decisionReason) {
-                    {{ merchant.decisionReason }}
-                  } @else {
-                    —
-                  }
+                <td data-label="Applied">
+                  <time class="nowrap" [attr.datetime]="merchant.createdAt">{{ date(merchant.createdAt) }}</time>
                 </td>
                 <td data-label="Actions">
                   <div class="table__actions">
@@ -106,7 +153,7 @@
                       @case ('PENDING') {
                         <button
                           type="button"
-                          class="btn btn-sm btn-primary"
+                          class="btn btn-sm btn-dark"
                           [disabled]="deciding().has(merchant.id)"
                           (click)="approve(merchant)"
                         >
@@ -114,7 +161,7 @@
                         </button>
                         <button
                           type="button"
-                          class="btn btn-sm btn-danger"
+                          class="btn btn-sm btn-ghost"
                           [disabled]="deciding().has(merchant.id)"
                           (click)="reject(merchant)"
                         >
@@ -124,7 +171,7 @@
                       @case ('REJECTED') {
                         <button
                           type="button"
-                          class="btn btn-sm btn-primary"
+                          class="btn btn-sm btn-secondary"
                           [disabled]="deciding().has(merchant.id)"
                           (click)="approve(merchant)"
                         >
@@ -134,7 +181,7 @@
                       @case ('APPROVED') {
                         <button
                           type="button"
-                          class="btn btn-sm btn-danger"
+                          class="btn btn-sm btn-ghost"
                           [disabled]="deciding().has(merchant.id)"
                           (click)="suspend(merchant)"
                         >
@@ -144,7 +191,7 @@
                       @case ('SUSPENDED') {
                         <button
                           type="button"
-                          class="btn btn-sm btn-primary"
+                          class="btn btn-sm btn-secondary"
                           [disabled]="deciding().has(merchant.id)"
                           (click)="reinstate(merchant)"
                         >
@@ -159,12 +206,13 @@
           </tbody>
         </table>
       </div>
-      <app-pagination [info]="page" (pageChange)="goToPage($event)" />
+      <app-pagination class="list-foot" [info]="page" (pageChange)="goToPage($event)" />
     }
   } @else if (loading()) {
-    <app-spinner label="Loading merchants" />
+    <app-table-skeleton label="Loading merchants" [columns]="5" />
   }
 </div>
 
+<app-merchant-detail-dialog [busy]="detailBusy()" (decide)="onDetailDecision($event)" />
 <app-confirm-dialog />
 <app-reason-dialog />

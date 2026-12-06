@@ -1,152 +1,323 @@
+/*
+ * Admin shell. The frame (.app-shell, .app-sidebar, .app-topbar, .app-scrim, .app-content) and the sidebar pieces
+ * (.sidebar-brand, .sidebar-group, .sidebar-link, .sidebar-foot) come from the shared layout sheet; this file only
+ * adds the parts specific to this console.
+ */
+
 :host {
-  display: flex;
-  flex-direction: column;
-  min-height: 100vh;
+  display: block;
 }
 
-.topbar {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-height: var(--header-height);
-  padding: var(--space-2) var(--space-4);
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-surface);
+.brand-mark__fold {
+  stroke: var(--sd-ink);
 }
 
-.topbar__brand {
-  color: var(--color-text);
-  font-size: var(--text-lg);
-  font-weight: 800;
-  text-decoration: none;
-}
+/* ---------- Sidebar ---------- */
 
-.topbar__brand span {
-  color: var(--color-primary);
-}
-
-.topbar__brand small {
-  margin-left: var(--space-1);
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-
-.topbar__user {
+.sidebar-head {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  margin-left: auto;
-}
-
-.topbar__name {
-  display: none;
-}
-
-.layout {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-}
-
-.sidenav {
-  display: none;
-  flex-direction: column;
+  justify-content: space-between;
   gap: var(--space-2);
-  padding: var(--space-4);
-  border-right: 1px solid var(--color-border);
-  background: var(--color-surface);
+  padding-right: var(--space-3);
+  border-bottom: 1px solid var(--sd-on-dark-line);
 }
 
-.sidenav--open {
-  display: flex;
-  position: fixed;
-  inset: var(--header-height) 0 0 0;
-  z-index: 9;
+.sidebar-brand {
+  padding-bottom: var(--space-5);
+}
+
+.sidebar-brand__tag {
+  align-self: center;
+  margin-left: var(--space-1);
+  padding: 0.15rem 0.45rem;
+  border: 1px solid var(--sd-on-dark-line);
+  color: var(--sd-on-dark-muted);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  line-height: 1.3;
+}
+
+.sidebar-close {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 0;
+  background: transparent;
+  color: var(--sd-on-dark-muted);
+}
+
+.sidebar-close:hover {
+  color: var(--sd-white);
+}
+
+/*
+ * The links scroll on their own so the signed-in person and Sign out stay in view on short windows. The two soft
+ * edges (the classic "scroll shadows") only show while there is more to scroll to, so a link is never hidden
+ * without a hint.
+ */
+.sidebar-nav {
+  flex: 1 1 auto;
+  gap: 0;
+  min-height: 0;
+  padding-top: var(--space-1);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 28%) transparent;
+  background:
+    linear-gradient(var(--sd-ink) 30%, transparent) top / 100% 1.5rem no-repeat local,
+    linear-gradient(transparent, var(--sd-ink) 70%) bottom / 100% 1.5rem no-repeat local,
+    radial-gradient(farthest-side at 50% 0, rgb(255 255 255 / 16%), transparent) top / 100% 0.5rem no-repeat scroll,
+    radial-gradient(farthest-side at 50% 100%, rgb(255 255 255 / 16%), transparent) bottom / 100% 0.5rem no-repeat scroll;
 }
 
-.sidenav__heading {
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+.sidebar-foot {
+  flex: none;
 }
 
-.sidenav__list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  margin: 0 0 var(--space-3);
+.sidebar-group {
+  margin-top: var(--space-4);
+}
+
+.sidebar-section + .sidebar-section {
+  margin-top: var(--space-1);
+}
+
+.sidebar-group {
+  font-family: var(--font-sans);
+  line-height: 1.3;
+}
+
+.sidebar-list {
+  display: grid;
+  gap: 0.125rem;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.sidenav__link {
-  display: block;
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-sm);
-  color: var(--color-text);
+.sidebar-link {
+  min-height: 2.75rem;
+  font-size: 0.9375rem;
+}
+
+.sidebar-link app-icon {
+  color: var(--sd-on-dark-muted);
+}
+
+.sidebar-link:hover app-icon,
+.sidebar-link.is-active app-icon {
+  color: var(--sd-white);
+}
+
+.sidebar-link.is-active app-icon {
+  color: var(--sd-red);
+}
+
+/* ---------- Signed-in person ---------- */
+
+/* One row: who is signed in, and a square Sign out button beside them (it keeps a text label for screen readers). */
+.sidebar-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-block: var(--space-3);
+}
+
+.sidebar-user {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.sidebar-user__text {
+  display: grid;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.sidebar-user__name {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-user__role {
+  color: var(--sd-on-dark-muted);
+  font-size: var(--text-sm);
+}
+
+.sidebar-signout {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 1px solid var(--sd-on-dark-line);
+  background: transparent;
+  color: var(--sd-white);
+}
+
+.sidebar-signout:hover {
+  border-color: var(--sd-white);
+}
+
+/* ---------- Top bar (below 64rem) ---------- */
+
+.app-topbar {
+  min-height: 3.75rem;
+  padding-left: var(--space-2);
+}
+
+.topbar-menu {
+  display: inline-grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: var(--sd-white);
+}
+
+.topbar-menu .icon {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.topbar-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  margin-right: auto;
+  color: var(--sd-white);
   text-decoration: none;
 }
 
-.sidenav__link:hover {
-  background: var(--color-surface-alt);
+.topbar-brand .brand-word {
+  font-size: 1.25rem;
 }
 
-.sidenav__link--active {
-  background: var(--tone-info-bg);
-  color: var(--tone-info-fg);
-  font-weight: 700;
-}
-
-.content {
-  flex: 1;
+.topbar-user {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
   min-width: 0;
-  padding-inline: var(--space-4);
 }
 
-.content:focus {
+.topbar-user .avatar {
+  width: 2.25rem;
+  height: 2.25rem;
+}
+
+.topbar-user__text {
+  display: none;
+  min-width: 0;
+  line-height: 1.25;
+  text-align: right;
+}
+
+.topbar-user__name {
+  overflow: hidden;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topbar-user__role {
+  color: var(--sd-on-dark-muted);
+  font-size: var(--text-xs);
+}
+
+@media (min-width: 30rem) {
+  .topbar-user__text {
+    display: grid;
+  }
+}
+
+@media (min-width: 64rem) {
+  .sidebar-close {
+    display: none;
+  }
+
+  .sidebar-head {
+    padding-right: 0;
+  }
+
+  /*
+   * From here the sidebar is always on screen, so every link has to fit a laptop-height window without scrolling
+   * (about 800px with the comfortable spacing, about 740px with the tight spacing below). Touch sizes (44px) are
+   * kept for the drawer on phones and tablets.
+   */
+  .sidebar-brand {
+    padding-block: var(--space-4);
+  }
+
+  .sidebar-nav {
+    padding-bottom: var(--space-3);
+  }
+
+  .sidebar-group {
+    margin-top: var(--space-3);
+  }
+
+  .sidebar-link {
+    min-height: 2.5rem;
+    padding-block: 0.4rem;
+  }
+}
+
+@media (min-width: 64rem) and (max-height: 52rem) {
+  .sidebar-group {
+    margin-top: var(--space-2);
+  }
+
+  .sidebar-link {
+    min-height: 2.25rem;
+    padding-block: 0.3rem;
+  }
+}
+
+/* ---------- Page area ---------- */
+
+.app-content {
+  display: block;
+  min-height: calc(100vh - 3.75rem);
+}
+
+.app-content:focus {
   outline: none;
+}
+
+@media (min-width: 64rem) {
+  .app-content {
+    min-height: 100vh;
+    padding-top: var(--space-7);
+  }
 }
 
 .skip-link {
   position: absolute;
   top: var(--space-2);
   left: var(--space-2);
-  z-index: 100;
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-sm);
-  background: var(--color-primary);
-  color: var(--color-on-primary);
-  font-weight: 600;
+  z-index: var(--z-toast);
+  padding: var(--space-3) var(--space-4);
+  background: var(--sd-red);
+  color: var(--sd-white);
+  font-weight: 500;
   transform: translateY(-200%);
 }
 
 .skip-link:focus {
   transform: translateY(0);
-}
-
-@media (min-width: 48rem) {
-  .topbar__menu {
-    display: none;
-  }
-
-  .topbar__name {
-    display: inline;
-  }
-
-  .sidenav,
-  .sidenav--open {
-    display: flex;
-    position: static;
-    flex: 0 0 15rem;
-  }
-
-  .content {
-    padding-inline: var(--space-5);
-  }
 }

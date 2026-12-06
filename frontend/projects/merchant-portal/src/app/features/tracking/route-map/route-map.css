@@ -16,9 +16,8 @@ app-route-map {
   z-index: 0;
   isolation: isolate;
   height: 22rem;
-  border-radius: 6px;
-  background: #e8ece9;
-  font-family: var(--rb-body, system-ui, sans-serif);
+  background: var(--sd-paper);
+  font-family: var(--font-sans);
 }
 
 .rb-map .leaflet-control-attribution {
@@ -26,19 +25,22 @@ app-route-map {
 }
 
 .rb-map .leaflet-control-zoom a {
-  color: var(--rb-ink, #0e1513);
+  width: 2.75rem;
+  height: 2.75rem;
+  color: var(--sd-ink);
+  font-size: 1.25rem;
+  line-height: 2.75rem;
 }
 
 .rb-map .rb-map-label {
   padding: 0.1rem 0.4rem;
-  border: 2px solid var(--rb-ink, #0e1513);
-  border-radius: 4px;
-  background: #ffffff;
+  border: 1px solid var(--sd-ink);
+  border-radius: var(--radius-sm);
+  background: var(--sd-white);
   box-shadow: none;
-  color: var(--rb-ink, #0e1513);
-  font-family: var(--rb-heading, 'IBM Plex Sans Condensed', 'Arial Narrow', sans-serif);
-  font-size: 0.85rem;
-  font-weight: 700;
+  color: var(--sd-ink);
+  font-size: 0.8125rem;
+  font-weight: 500;
 }
 
 .rb-map .rb-map-label::before {
@@ -58,14 +60,14 @@ app-route-map {
 
 .rb-map-courier-dot {
   inset: 3px;
-  border: 3px solid var(--rb-ink, #0e1513);
-  background: var(--rb-hivis, #ffc72c);
-  box-shadow: 0 1px 4px rgb(0 0 0 / 35%);
+  border: 3px solid var(--sd-white);
+  background: var(--sd-red);
+  box-shadow: var(--shadow-sm);
 }
 
 .rb-map-courier-pulse {
   display: none;
-  background: var(--rb-hivis, #ffc72c);
+  background: var(--sd-red);
   opacity: 0.55;
 }
 
@@ -82,9 +84,9 @@ app-route-map {
   left: 0.75rem;
   margin: 0;
   padding: 0.5rem 0.75rem;
-  border-radius: 6px;
-  background: rgb(255 255 255 / 92%);
-  color: #4f5d57;
+  background: var(--sd-white);
+  box-shadow: var(--shadow-sm);
+  color: var(--color-text-muted);
   font-size: 0.85rem;
   text-align: center;
 }

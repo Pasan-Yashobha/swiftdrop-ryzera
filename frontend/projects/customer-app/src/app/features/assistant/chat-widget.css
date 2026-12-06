@@ -1,0 +1,333 @@
+/*
+ * Floating assistant: a launcher in the bottom-right corner and a non-modal panel above it (24rem wide from 40rem),
+ * a full-height sheet on phones. Pages keep 5rem free at the bottom, so the launcher never covers content.
+ */
+:host {
+  position: fixed;
+  right: var(--gutter);
+  bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+  z-index: var(--z-drawer);
+}
+
+.chat-launcher {
+  border: 1px solid var(--sd-on-dark-line);
+  box-shadow: var(--shadow-lg);
+}
+
+.chat {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  background: var(--sd-white);
+  color: var(--sd-ink);
+  box-shadow: var(--shadow-lg);
+}
+
+.chat[hidden] {
+  display: none;
+}
+
+@media (min-width: 40rem) {
+  .chat {
+    position: absolute;
+    inset: auto 0 calc(100% + var(--space-3)) auto;
+    width: min(24rem, calc(100vw - 2 * var(--gutter)));
+    height: min(38rem, calc(100vh - 8rem));
+    height: min(38rem, calc(100dvh - 8rem));
+    border: 1px solid var(--sd-ink);
+  }
+}
+
+/* ---------- Head ---------- */
+
+.chat__head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-2) var(--space-3) var(--space-5);
+  padding-top: calc(var(--space-3) + env(safe-area-inset-top, 0px));
+  background: var(--sd-ink);
+  color: var(--sd-white);
+}
+
+.chat__heading {
+  flex: 1;
+  min-width: 0;
+}
+
+.chat__title {
+  margin: 0;
+  color: inherit;
+  font-size: var(--text-lg);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.chat__sub {
+  margin: 0.1rem 0 0;
+  color: var(--sd-on-dark-muted);
+  font-size: var(--text-xs);
+}
+
+.chat__new {
+  flex: none;
+  min-height: 2.75rem;
+}
+
+.chat__close {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 0;
+  background: transparent;
+  color: var(--sd-white);
+  cursor: pointer;
+}
+
+.chat__close:hover {
+  background: var(--sd-ink-3);
+}
+
+.chat__head :focus-visible {
+  outline-color: var(--sd-white);
+  box-shadow: none;
+}
+
+/* ---------- Thread ---------- */
+
+.chat__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-5);
+  background: var(--sd-paper);
+}
+
+.chat__intro {
+  display: grid;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.chat__intro p {
+  margin: 0;
+}
+
+.chat__try {
+  color: var(--color-text-muted);
+}
+
+.chat__suggestions {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chat__suggestion {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--sd-line-strong);
+  background: var(--sd-white);
+  color: var(--sd-ink);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--dur-1) var(--ease);
+}
+
+.chat__suggestion:hover:not(:disabled) {
+  border-color: var(--sd-ink);
+}
+
+.chat__suggestion:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.chat__log {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.bubble {
+  max-width: 88%;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--sd-line);
+  background: var(--sd-white);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.bubble__text {
+  margin: 0;
+  white-space: pre-line;
+}
+
+.bubble--mine {
+  align-self: flex-end;
+  border-color: var(--sd-ink);
+  background: var(--sd-ink);
+  color: var(--sd-white);
+}
+
+.bubble__note {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: var(--space-2) 0 0;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--sd-line);
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.bubble__note .icon {
+  width: 0.875rem;
+  height: 0.875rem;
+  flex: none;
+  color: var(--tone-success-fg);
+}
+
+/* ---------- Typing indicator ---------- */
+
+.bubble--typing {
+  align-self: flex-start;
+  padding-block: var(--space-4);
+}
+
+.typing {
+  display: inline-flex;
+  gap: 0.3rem;
+}
+
+.typing span {
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: var(--radius-pill);
+  background: var(--sd-muted);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .typing span {
+    animation: chat-dot 1.2s var(--ease) infinite;
+  }
+
+  .typing span:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+
+  .typing span:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+}
+
+@keyframes chat-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+
+  30% {
+    opacity: 1;
+    transform: translateY(-0.2rem);
+  }
+}
+
+/* ---------- Alert and composer ---------- */
+
+.chat__alert {
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  margin: var(--space-3) var(--space-4) 0;
+}
+
+.chat__alert p {
+  flex: 1 1 12rem;
+  margin: 0;
+}
+
+.chat__retry {
+  min-height: 2.75rem;
+}
+
+.chat__form {
+  display: grid;
+  flex: none;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--sd-line);
+  background: var(--sd-white);
+}
+
+.chat__input {
+  min-height: 4.5rem;
+  max-height: 10rem;
+  resize: none;
+}
+
+.chat__hint {
+  margin: 0;
+}
+
+.chat__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.chat__meta {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.chat__count:empty {
+  display: none;
+}
+
+.chat__send {
+  flex: none;
+}
+
+.chat__send .spinner {
+  width: 1rem;
+  height: 1rem;
+}
+
+/* Touch keyboards have no Shift+Enter; the hint is only useful with a physical keyboard. */
+@media (pointer: coarse) {
+  .chat__keys {
+    display: none;
+  }
+}
+
+/* On a phone the open sheet covers the launcher; the sheet has its own close button. */
+@media (max-width: 39.99rem) {
+  .chat-launcher--open {
+    display: none;
+  }
+}

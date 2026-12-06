@@ -26,6 +26,8 @@ describe('SignupPage', () => {
     spyOn(router, 'navigateByUrl').and.resolveTo(true);
     fixture = TestBed.createComponent(SignupPage);
     fixture.detectChanges();
+    http.expectOne('/api/v1/auth/providers').flush({ google: true });
+    fixture.detectChanges();
   });
 
   afterEach(() => {
@@ -44,7 +46,7 @@ describe('SignupPage', () => {
   ): void {
     type(inputByLabel(fixture, 'Full name'), values.name ?? 'Nimali Perera');
     type(inputByLabel(fixture, 'Email'), values.email ?? 'owner@lankacrafts.example');
-    type(inputByLabel(fixture, 'Phone'), values.phone ?? '+94 77 123 4567');
+    type(inputByLabel(fixture, 'Phone number'), values.phone ?? '+94 77 123 4567');
     type(inputByLabel(fixture, 'Password'), values.password ?? 'Abcdef12');
     type(
       inputByLabel(fixture, 'Confirm password'),
@@ -57,6 +59,18 @@ describe('SignupPage', () => {
     query<HTMLFormElement>(fixture, 'form').dispatchEvent(new Event('submit'));
     fixture.detectChanges();
   }
+
+  it('explains each kind of account in plain words', () => {
+    const options = Array.from(element(fixture).querySelectorAll('.option')).map((option) =>
+      option.textContent?.replace(/\s+/g, ' ').trim(),
+    );
+
+    expect(options.length).toBe(3);
+    expect(options[0]).toContain('A business');
+    expect(options[1]).toContain('Just me');
+    expect(options[2]).toContain('A courier');
+    expect(query<HTMLInputElement>(fixture, 'input[type="radio"][value="MERCHANT"]').checked).toBeTrue();
+  });
 
   it('shows the password rules and ticks them off as the user types', () => {
     const rules = () => Array.from(element(fixture).querySelectorAll('.rules li'));
@@ -85,7 +99,7 @@ describe('SignupPage', () => {
     const text = element(fixture).textContent ?? '';
     expect(text).toContain('Full name is required.');
     expect(text).toContain('Email is required.');
-    expect(text).toContain('Phone is required.');
+    expect(text).toContain('Phone number is required.');
     expect(text).toContain('Password is required.');
   });
 
@@ -159,24 +173,25 @@ describe('SignupPage', () => {
 
   it('updates the Google signup link when the selected account type changes', () => {
     const googleLink = query<HTMLAnchorElement>(fixture, 'a.btn-google');
-    expect(googleLink.getAttribute('href')).toBe('/api/v1/auth/google?role=MERCHANT');
+    expect(googleLink.textContent?.trim()).toBe('Sign up with Google');
+    expect(googleLink.getAttribute('href')).toBe('/api/v1/auth/google?app=merchant&role=MERCHANT');
 
     fixture.componentInstance['form'].controls.role.setValue('COURIER');
     fixture.detectChanges();
 
-    expect(googleLink.getAttribute('href')).toBe('/api/v1/auth/google?role=COURIER');
+    expect(googleLink.getAttribute('href')).toBe('/api/v1/auth/google?app=merchant&role=COURIER');
 
     fixture.componentInstance['form'].controls.role.setValue('CUSTOMER');
     fixture.detectChanges();
 
-    expect(googleLink.getAttribute('href')).toBe('/api/v1/auth/google?role=CUSTOMER');
+    expect(googleLink.getAttribute('href')).toBe('/api/v1/auth/google?app=merchant&role=CUSTOMER');
   });
 
   it('opens the public tracking page for a quick track number', () => {
     const navigate = spyOn(router, 'navigate').and.resolveTo(true);
     const trackInput = query<HTMLInputElement>(fixture, '#quickTrackInputSignup');
     trackInput.value = ' sd-8888-5678 ';
-    buttonByText(fixture, 'Go').click();
+    buttonByText(fixture, 'Track').click();
     fixture.detectChanges();
 
     expect(navigate).toHaveBeenCalledWith(['/track', 'SD-8888-5678']);
@@ -185,10 +200,10 @@ describe('SignupPage', () => {
   it('asks for a real tracking number in quick track', () => {
     const navigate = spyOn(router, 'navigate');
     query<HTMLInputElement>(fixture, '#quickTrackInputSignup').value = 'hello';
-    buttonByText(fixture, 'Go').click();
+    buttonByText(fixture, 'Track').click();
     fixture.detectChanges();
 
     expect(navigate).not.toHaveBeenCalled();
-    expect(element(fixture).textContent).toContain('Enter a tracking number such as SD-2641-7788.');
+    expect(element(fixture).textContent).toContain('Enter a tracking number such as SD260916RNB0E.');
   });
 });

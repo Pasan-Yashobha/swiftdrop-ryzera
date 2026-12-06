@@ -22,10 +22,19 @@ export function stopsAt(current: number): TrackingStop[] {
   });
 }
 
+/**
+ * An arrival window that is always on today's date. The page says "Arriving today" or "Arriving tomorrow" from the
+ * date alone, so a window of "now plus 30 minutes" would flip to tomorrow when the specs run after 23:30.
+ */
+function laterToday(): { from: string; to: string } {
+  const from = new Date();
+  from.setHours(12, 0, 0, 0);
+  const to = new Date(from.getTime() + 30 * 60_000);
+  return { from: from.toISOString(), to: to.toISOString() };
+}
+
 /** A parcel out for delivery from Colombo to Kandy with a live courier. Override what a spec cares about. */
 export function aTracking(overrides: Partial<PublicTracking> = {}): PublicTracking {
-  const in30Minutes = new Date(Date.now() + 30 * 60_000).toISOString();
-  const in60Minutes = new Date(Date.now() + 60 * 60_000).toISOString();
   return {
     trackingNo: 'SD-2641-7788',
     status: 'OUT_FOR_DELIVERY',
@@ -44,7 +53,7 @@ export function aTracking(overrides: Partial<PublicTracking> = {}): PublicTracki
       { status: 'PICKED_UP', label: 'Picked up', at: '2026-11-13T04:00:00Z', location: 'Colombo', note: null },
       { status: 'CREATED', label: 'Created', at: '2026-11-13T03:00:00Z', location: null, note: null },
     ],
-    eta: { from: in30Minutes, to: in60Minutes, basis: 'GPS' },
+    eta: { ...laterToday(), basis: 'GPS' },
     deliveredAt: null,
     failure: null,
     courier: {

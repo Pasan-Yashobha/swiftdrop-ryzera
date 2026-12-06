@@ -29,6 +29,11 @@
               {
                 "glob": "**/*",
                 "input": "projects/merchant-portal/public"
+              },
+              {
+                "glob": "**/*",
+                "input": "projects/shared/assets/img",
+                "output": "img"
               }
             ],
             "styles": [
@@ -104,6 +109,11 @@
               {
                 "glob": "**/*",
                 "input": "projects/merchant-portal/public"
+              },
+              {
+                "glob": "**/*",
+                "input": "projects/shared/assets/img",
+                "output": "img"
               }
             ],
             "styles": [
@@ -143,6 +153,11 @@
               {
                 "glob": "**/*",
                 "input": "projects/admin-console/public"
+              },
+              {
+                "glob": "**/*",
+                "input": "projects/shared/assets/img",
+                "output": "img"
               }
             ],
             "styles": [
@@ -215,6 +230,11 @@
               {
                 "glob": "**/*",
                 "input": "projects/admin-console/public"
+              },
+              {
+                "glob": "**/*",
+                "input": "projects/shared/assets/img",
+                "output": "img"
               }
             ],
             "styles": [
@@ -254,6 +274,11 @@
               {
                 "glob": "**/*",
                 "input": "projects/customer-app/public"
+              },
+              {
+                "glob": "**/*",
+                "input": "projects/shared/assets/img",
+                "output": "img"
               }
             ],
             "styles": [
@@ -329,6 +354,11 @@
               {
                 "glob": "**/*",
                 "input": "projects/customer-app/public"
+              },
+              {
+                "glob": "**/*",
+                "input": "projects/shared/assets/img",
+                "output": "img"
               }
             ],
             "styles": [

@@ -26,22 +26,22 @@ describe('ForgotPasswordPage', () => {
 
   afterEach(() => http.verify());
 
-  it('renders email input and dispatch button', () => {
-    expect(inputByLabel(fixture, 'EMAIL')).toBeTruthy();
-    expect(buttonByText(fixture, 'DISPATCH RECOVERY LINK')).toBeTruthy();
+  it('renders the email field and the send button', () => {
+    expect(inputByLabel(fixture, 'Email')).toBeTruthy();
+    expect(buttonByText(fixture, 'Send reset link')).toBeTruthy();
   });
 
   it('validates email before calling the server', () => {
-    buttonByText(fixture, 'DISPATCH RECOVERY LINK').click();
+    buttonByText(fixture, 'Send reset link').click();
     fixture.detectChanges();
 
     http.expectNone('/api/v1/auth/forgot-password');
     expect(element(fixture).textContent).toContain('Email is required.');
   });
 
-  it('dispatches recovery request and renders success confirmation state', () => {
-    type(inputByLabel(fixture, 'EMAIL'), 'merchant@swiftdrop.com');
-    buttonByText(fixture, 'DISPATCH RECOVERY LINK').click();
+  it('sends the reset link and confirms it without echoing server text', () => {
+    type(inputByLabel(fixture, 'Email'), 'merchant@swiftdrop.com');
+    buttonByText(fixture, 'Send reset link').click();
     fixture.detectChanges();
 
     const req = http.expectOne('/api/v1/auth/forgot-password');
@@ -49,15 +49,15 @@ describe('ForgotPasswordPage', () => {
     req.flush({ message: 'If an account with that email exists, we have sent a password reset link.' });
     fixture.detectChanges();
 
-    expect(element(fixture).textContent).toContain('If an account with that email exists');
-    expect(element(fixture).textContent).toContain('Return to Log in');
+    expect(element(fixture).textContent).toContain('If an account with merchant@swiftdrop.com exists');
+    expect(element(fixture).textContent).toContain('Back to sign in');
   });
 
   it('opens the public tracking page for a quick track number', () => {
     const navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
     const trackInput = query<HTMLInputElement>(fixture, '#quickTrackInputForgot');
     trackInput.value = ' sd-7777-9999 ';
-    buttonByText(fixture, 'GO').click();
+    buttonByText(fixture, 'Track').click();
     fixture.detectChanges();
 
     expect(navigate).toHaveBeenCalledWith(['/track', 'SD-7777-9999']);
@@ -66,11 +66,11 @@ describe('ForgotPasswordPage', () => {
   it('asks for a real tracking number in quick track', () => {
     const navigate = spyOn(TestBed.inject(Router), 'navigate');
     query<HTMLInputElement>(fixture, '#quickTrackInputForgot').value = 'hello';
-    buttonByText(fixture, 'GO').click();
+    buttonByText(fixture, 'Track').click();
     fixture.detectChanges();
 
     expect(navigate).not.toHaveBeenCalled();
-    expect(element(fixture).textContent).toContain('Enter a tracking number such as SD-2641-7788.');
+    expect(element(fixture).textContent).toContain('Enter a tracking number such as SD260916RNB0E.');
   });
 });
 

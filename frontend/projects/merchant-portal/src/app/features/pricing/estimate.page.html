@@ -1,168 +1,217 @@
-<div class="page">
-  <div class="page__header">
+<div class="page estimate">
+  <header class="page-head">
     <div>
-      <p class="rb-eyebrow">Delivery fee estimate</p>
-      <h1>Where is it going?</h1>
-      <p class="page__lead">See the exact price of a delivery before you book it.</p>
+      <p class="eyebrow">Fee estimate</p>
+      <h1>What will this delivery cost?</h1>
+      <p class="page-head__lead">
+        Choose the two cities, the parcel and the speed. You see every part of the price before you book.
+      </p>
     </div>
-  </div>
+  </header>
 
-  <div class="estimate-layout">
-    <form class="stack" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+  <div class="estimate__layout">
+    <form class="estimate__form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
       @if (zonesLoading()) {
-        <app-spinner label="Loading delivery zones" />
+        <div class="estimate__zones-loading" role="status">
+          <span class="skeleton skeleton__line" aria-hidden="true"></span>
+          <span class="skeleton skeleton__line" aria-hidden="true"></span>
+          <span class="visually-hidden">Loading the cities we deliver to</span>
+        </div>
       } @else if (zonesError(); as zonesError) {
         <app-error-alert [error]="zonesError" [retryable]="true" (retry)="loadZones()" />
       } @else if (zones().length === 0) {
-        <p class="alert alert--info">No delivery zones are open yet. Please try again later.</p>
+        <div class="alert alert--info">
+          <p>We are not delivering to any city yet, so there is no price to show. Please try again later.</p>
+        </div>
       }
 
-      <!-- Route: stop A to stop B, like a bus route board -->
-      <div class="card route-card">
-        <div class="stop-row">
-          <b class="stop" aria-hidden="true">A</b>
-          <app-form-field label="Pick up from" [control]="form.controls.originZone">
-            <select appFieldControl [formControl]="form.controls.originZone">
-              <option value="">Choose a zone</option>
+      <fieldset class="form-section">
+        <legend>Route</legend>
+        <div class="form-grid">
+          <app-form-field
+            label="From"
+            hint="The city where we pick the parcel up."
+            [control]="form.controls.originZone"
+            [messages]="{ required: 'Choose the city we pick up from.' }"
+          >
+            <select appFieldControl class="input" [formControl]="form.controls.originZone">
+              <option value="">Choose a city</option>
               @for (zone of zones(); track zone.id) {
                 <option [value]="zone.code">{{ zone.name }}</option>
               }
             </select>
           </app-form-field>
-        </div>
-        <p class="route-caption">
-          {{ form.controls.originZone.value || 'ORIGIN' }} ZONE →
-          {{ form.controls.destinationZone.value || 'DESTINATION' }} ZONE ·
-          {{ form.controls.deliveryType.value === 'EXPRESS' ? 'EXPRESS' : 'ISLAND' }} RATE
-        </p>
-        <div class="stop-row">
-          <b class="stop stop--yellow" aria-hidden="true">B</b>
-          <app-form-field label="Deliver to" [control]="form.controls.destinationZone">
-            <select appFieldControl [formControl]="form.controls.destinationZone">
-              <option value="">Choose a zone</option>
+          <app-form-field
+            label="To"
+            hint="The city where we deliver it."
+            [control]="form.controls.destinationZone"
+            [messages]="{ required: 'Choose the city we deliver to.' }"
+          >
+            <select appFieldControl class="input" [formControl]="form.controls.destinationZone">
+              <option value="">Choose a city</option>
               @for (zone of zones(); track zone.id) {
                 <option [value]="zone.code">{{ zone.name }}</option>
               }
             </select>
           </app-form-field>
-        </div>
-      </div>
-
-      <!-- Parcel size cards -->
-      <fieldset class="size-set">
-        <legend class="rb-eyebrow">What are you sending?</legend>
-        <div class="size-options">
-          @for (size of sizes; track size) {
-            <label
-              class="size-card"
-              [class.size-card--selected]="form.controls.sizeClass.value === size"
-            >
-              <input type="radio" [value]="size" [formControl]="form.controls.sizeClass" />
-              <strong>{{ sizeLabel(size) }}</strong>
-              <span>{{ sizeHint(size) }}</span>
-            </label>
-          }
         </div>
       </fieldset>
 
-      <div class="grid-3">
-        <app-form-field
-          label="Weight (kg)"
-          [control]="form.controls.weightKg"
-          [hint]="'Up to ' + maxWeight + ' kg'"
-        >
-          <input
-            appFieldControl
-            type="number"
-            inputmode="decimal"
-            min="0.001"
-            [max]="maxWeight"
-            step="0.001"
-            [formControl]="form.controls.weightKg"
-          />
-        </app-form-field>
-        <app-form-field label="Delivery speed" [control]="form.controls.deliveryType">
-          <select appFieldControl [formControl]="form.controls.deliveryType">
-            <option value="STANDARD">Standard</option>
-            <option value="EXPRESS">Express</option>
-          </select>
-        </app-form-field>
-        <app-form-field
-          label="Promo code"
-          [control]="form.controls.promoCode"
-          [messages]="{ pattern: 'Use letters, numbers, - or _ only.' }"
-        >
-          <input
-            appFieldControl
-            type="text"
-            autocomplete="off"
-            placeholder="SAVE10"
-            [formControl]="form.controls.promoCode"
-          />
-        </app-form-field>
-      </div>
+      <fieldset class="form-section">
+        <legend>Parcel</legend>
+        <div class="stack stack-5">
+          <app-form-field
+            label="Weight"
+            [hint]="'From 0.001 kg up to ' + maxWeight + ' kg. Round up if you are not sure.'"
+            [control]="form.controls.weightKg"
+            [messages]="weightMessages"
+          >
+            <div class="input-group estimate__weight">
+              <input
+                appFieldControl
+                class="input"
+                type="number"
+                inputmode="decimal"
+                min="0.001"
+                [max]="maxWeight"
+                step="0.001"
+                placeholder="e.g. 1.5"
+                [formControl]="form.controls.weightKg"
+              />
+              <span class="input-group__affix" aria-hidden="true">kg</span>
+            </div>
+          </app-form-field>
+
+          <fieldset class="estimate__choice">
+            <legend class="field__label">Size</legend>
+            <div class="option-grid">
+              @for (size of sizes; track size) {
+                <label class="option">
+                  <input type="radio" name="sizeClass" [value]="size" [formControl]="form.controls.sizeClass" />
+                  <span class="option__body">
+                    <span class="option__title">{{ sizeLabel(size) }}</span>
+                    <span class="option__text">{{ sizeHint(size) }}</span>
+                  </span>
+                </label>
+              }
+            </div>
+          </fieldset>
+        </div>
+      </fieldset>
+
+      <fieldset class="form-section">
+        <legend>Speed</legend>
+        <div class="stack stack-5">
+          <div class="option-grid" role="radiogroup" aria-label="Delivery speed">
+            <label class="option">
+              <input type="radio" name="deliveryType" value="STANDARD" [formControl]="form.controls.deliveryType" />
+              <span class="option__body">
+                <span class="option__title">Standard</span>
+                <span class="option__text">Our everyday island-wide rate</span>
+              </span>
+            </label>
+            <label class="option">
+              <input type="radio" name="deliveryType" value="EXPRESS" [formControl]="form.controls.deliveryType" />
+              <span class="option__body">
+                <span class="option__title">Express</span>
+                <span class="option__text">Goes first, at a higher rate</span>
+              </span>
+            </label>
+          </div>
+
+          <app-form-field
+            label="Promo code"
+            hint="If you have one. Letters, numbers, - and _ only."
+            [control]="form.controls.promoCode"
+            [messages]="{
+              pattern: 'Use letters, numbers, - or _ only.',
+              maxlength: 'A promo code has at most 30 characters.',
+            }"
+          >
+            <input
+              appFieldControl
+              class="input estimate__promo"
+              type="text"
+              autocomplete="off"
+              autocapitalize="characters"
+              spellcheck="false"
+              placeholder="e.g. SAVE10"
+              [formControl]="form.controls.promoCode"
+            />
+          </app-form-field>
+        </div>
+      </fieldset>
 
       <app-error-alert [error]="error()" />
 
       <div class="form-actions">
         <button
-          class="btn btn-primary btn-lg"
+          class="btn btn-primary btn--arrow"
           type="submit"
           [disabled]="submitting() || zonesLoading()"
+          [attr.aria-busy]="submitting() ? 'true' : null"
         >
-          {{ submitting() ? 'Calculating…' : 'Calculate delivery fee' }}
+          {{ submitting() ? 'Working out the price…' : 'Show the price' }}
         </button>
       </div>
     </form>
 
-    <!-- Waybill: the itemised estimate -->
-    <aside class="waybill" aria-live="polite" aria-label="Fee breakdown">
-      <div class="waybill__top">
-        <p class="rb-eyebrow">Waybill · estimate</p>
+    <aside class="estimate__result" aria-labelledby="price-heading">
+      <div class="price-card" aria-live="polite">
+        <div class="price-card__head">
+          <h2 id="price-heading" class="price-card__title">Your price</h2>
+          @if (quote(); as quote) {
+            <p class="price-card__route">
+              {{ zoneName(quote.originZone) }}
+              <span aria-hidden="true">→</span><span class="visually-hidden">to</span>
+              {{ zoneName(quote.destinationZone) }}
+            </p>
+            <p class="price-card__meta">
+              {{ sizeLabel(form.controls.sizeClass.value) }} parcel, {{ form.controls.weightKg.value }} kg,
+              {{ quote.strategyUsed === 'EXPRESS' ? 'Express' : 'Standard' }}
+            </p>
+          }
+        </div>
+
         @if (quote(); as quote) {
-          <p class="waybill__route mono">{{ quote.originZone }} → {{ quote.destinationZone }}</p>
-          <dl class="waybill__lines">
+          <dl class="price-card__lines">
             <div>
               <dt>Base fare</dt>
               <dd>{{ quote.amounts.baseAmount | money: quote.currency }}</dd>
             </div>
             <div>
-              <dt>Weight {{ form.controls.weightKg.value }} kg</dt>
+              <dt>Weight</dt>
               <dd>{{ quote.amounts.weightAmount | money: quote.currency }}</dd>
             </div>
             <div>
-              <dt>Parcel size</dt>
+              <dt>Size</dt>
               <dd>{{ quote.amounts.sizeAmount | money: quote.currency }}</dd>
             </div>
             @if (quote.amounts.expressAmount > 0) {
               <div>
-                <dt>Express surcharge</dt>
+                <dt>Express</dt>
                 <dd>{{ quote.amounts.expressAmount | money: quote.currency }}</dd>
               </div>
             }
             @if (quote.amounts.discountAmount > 0) {
-              <div class="discount">
-                <dt>Promo · {{ quote.promoCode }}</dt>
+              <div class="price-card__discount">
+                <dt>Promo {{ quote.promoCode }}</dt>
                 <dd>− {{ quote.amounts.discountAmount | money: quote.currency }}</dd>
               </div>
             }
           </dl>
+          <div class="price-card__total">
+            <span>Total</span>
+            <strong>{{ quote.amounts.totalAmount | money: quote.currency }}</strong>
+          </div>
+          <p class="price-card__foot">
+            Valid until {{ quote.expiresAt | when: 'time' }}. We check the price again when you book.
+          </p>
         } @else {
-          <p class="muted">Choose your route and parcel details to see the fare breakdown.</p>
-        }
-      </div>
-      <div class="waybill__total">
-        <div class="total-line">
-          <span class="rb-eyebrow">Total ({{ quote()?.currency ?? 'LKR' }})</span>
-          <strong>{{
-            quote() ? (quote()!.amounts.totalAmount | money: quote()!.currency) : '—'
-          }}</strong>
-        </div>
-        @if (quote(); as quote) {
-          <p>Valid until {{ quote.expiresAt | date: 'shortTime' }} · re-checked when booking.</p>
-          <p class="mono small">Quote {{ quote.quoteId }}</p>
-        } @else {
-          <p>Your estimate will appear here.</p>
+          <div class="price-card__empty">
+            <app-icon name="receipt" size="lg" />
+            <p>Fill in the route and the parcel, then choose “Show the price”. The breakdown appears here.</p>
+          </div>
         }
       </div>
     </aside>

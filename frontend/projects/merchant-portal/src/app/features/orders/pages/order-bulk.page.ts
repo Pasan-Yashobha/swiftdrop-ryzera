@@ -15,6 +15,7 @@ import { OrderApi } from '../../../core/api/order.api';
 import { AppError, toAppError } from '../../../core/http/app-error';
 import { BulkResult } from '../../../core/models/order.model';
 import { ErrorAlert } from '../../../shared/ui/error-alert/error-alert';
+import { Icon } from '../../../shared/ui/icon/icon';
 import { Spinner } from '../../../shared/ui/spinner/spinner';
 import { downloadBlob } from '../../../shared/util/download-file';
 import { focusAfterRender } from '../../../shared/util/focus';
@@ -25,10 +26,10 @@ import { failedRowsCsv } from '../util/bulk-report';
 const TEMPLATE_FILE_NAME = 'swiftdrop-bulk-orders-template.csv';
 const FAILED_ROWS_FILE_NAME = 'swiftdrop-bulk-failed-rows.csv';
 
-/** Create many orders from a CSV file and review, row by row, what happened. */
+/** Create many orders from a CSV file in three steps (template, upload, result) and review each row. */
 @Component({
   selector: 'app-order-bulk-page',
-  imports: [RouterLink, BulkResultTable, ErrorAlert, Spinner],
+  imports: [RouterLink, BulkResultTable, ErrorAlert, Icon, Spinner],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './order-bulk.page.html',
   styleUrl: './order-bulk.page.css',

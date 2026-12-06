@@ -3,6 +3,7 @@ import {
   Component,
   computed,
   DestroyRef,
+  ElementRef,
   inject,
   signal,
 } from '@angular/core';
@@ -11,81 +12,47 @@ import { NavigationEnd, Router, RouterLink, RouterLinkActive } from '@angular/ro
 import { filter } from 'rxjs';
 import { AuthService } from '../core/auth/auth.service';
 import { MerchantStore } from '../core/merchant/merchant.store';
-import { UserRole } from '../core/models/auth.model';
+import { firstName, initials, roleLabel } from '../shared/util/present';
 import { StatusBadge } from '../shared/ui/status-badge/status-badge';
+import { BrandMark } from './brand-mark';
+import { homePathFor, navLinksFor } from './nav-links';
 
-interface NavLink {
-  path: string;
-  label: string;
-}
-
-const GUEST_LINKS: readonly NavLink[] = [
-  { path: '/login', label: 'Sign in' },
-  { path: '/signup', label: 'Create account' },
-];
-
-const APPROVED_LINKS: readonly NavLink[] = [
-  { path: '/dashboard', label: 'Dashboard' },
-  { path: '/orders', label: 'Orders' },
-  { path: '/estimate', label: 'Fee estimate' },
-  { path: '/invoices', label: 'Invoices' },
-  { path: '/developers/keys', label: 'API keys' },
-  { path: '/developers/webhooks', label: 'Webhooks' },
-  { path: '/developers/docs', label: 'API docs' },
-  { path: '/profile', label: 'Profile' },
-];
-
-const UNAPPROVED_LINKS: readonly NavLink[] = [
-  { path: '/status', label: 'Application status' },
-  { path: '/profile', label: 'Profile' },
-];
-
-const ONBOARDING_LINKS: readonly NavLink[] = [
-  { path: '/onboarding', label: 'Register your business' },
-];
-
-const HOME_LINK: NavLink = { path: '/welcome', label: 'Home' };
-
-/** Navigation for accounts that are not merchants; merchants use the status-based lists above. */
-const ROLE_LINKS: Readonly<Record<Exclude<UserRole, 'MERCHANT'>, readonly NavLink[]>> = {
-  CUSTOMER: [
-    HOME_LINK,
-    { path: '/estimate', label: 'Fee estimate' },
-    { path: '/receipts', label: 'Receipts' },
-  ],
-  ADMIN: [HOME_LINK, { path: '/admin/dispatch', label: 'Dispatch' }],
-  DISPATCHER: [HOME_LINK, { path: '/admin/dispatch', label: 'Dispatch' }],
-  COURIER: [HOME_LINK],
-};
-
-/** Brand, role / merchant-status chip and the navigation, which collapses behind a menu button on phones. */
+/**
+ * The floating site header: white logo tile and red bar with the role-aware navigation, which collapses behind a
+ * menu button below 64rem, plus the account menu (name, role in words, merchant application status, sign out).
+ * Both panels close on navigation, on Escape and on a click elsewhere.
+ */
 @Component({
   selector: 'app-header',
-  imports: [RouterLink, RouterLinkActive, StatusBadge],
+  imports: [RouterLink, RouterLinkActive, StatusBadge, BrandMark],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './app-header.html',
   styleUrl: './app-header.css',
+  host: {
+    '(document:keydown.escape)': 'closeAll(true)',
+    '(document:click)': 'onDocumentClick($event)',
+  },
 })
 export class AppHeader {
   protected readonly auth = inject(AuthService);
   protected readonly store = inject(MerchantStore);
 
   protected readonly menuOpen = signal(false);
+  protected readonly accountOpen = signal(false);
 
-  protected readonly links = computed<readonly NavLink[]>(() => {
-    if (!this.auth.isAuthenticated()) {
-      return GUEST_LINKS;
-    }
-    const role = this.auth.role();
-    if (role && role !== 'MERCHANT') {
-      return ROLE_LINKS[role];
-    }
-    const status = this.store.status();
-    if (status === null) {
-      return ONBOARDING_LINKS;
-    }
-    return status === 'APPROVED' ? APPROVED_LINKS : UNAPPROVED_LINKS;
-  });
+  protected readonly links = computed(() =>
+    navLinksFor(this.auth.isAuthenticated() ? this.auth.role() : null, this.store.status()),
+  );
+  protected readonly homePath = computed(() =>
+    homePathFor(this.auth.isAuthenticated() ? this.auth.role() : null, this.store.status()),
+  );
+  protected readonly roleText = computed(() => roleLabel(this.auth.role()));
+  protected readonly firstName = computed(() => firstName(this.auth.user()?.fullName));
+  protected readonly initials = computed(() => initials(this.auth.user()?.fullName) || '?');
+  protected readonly isMerchant = computed(() => this.auth.role() === 'MERCHANT');
+  protected readonly hasBusiness = computed(() => this.isMerchant() && this.store.status() !== null);
+
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   constructor() {
     inject(Router)
@@ -93,14 +60,37 @@ export class AppHeader {
         filter((event) => event instanceof NavigationEnd),
         takeUntilDestroyed(inject(DestroyRef)),
       )
-      .subscribe(() => this.menuOpen.set(false));
+      .subscribe(() => this.closeAll(false));
   }
 
   protected toggleMenu(): void {
+    this.accountOpen.set(false);
     this.menuOpen.update((open) => !open);
   }
 
+  protected toggleAccount(): void {
+    this.menuOpen.set(false);
+    this.accountOpen.update((open) => !open);
+  }
+
+  protected closeAll(restoreFocus: boolean): void {
+    const wasOpen = this.menuOpen() || this.accountOpen();
+    const toggle = this.accountOpen() ? '.menu__trigger' : '.site-header__toggle';
+    this.menuOpen.set(false);
+    this.accountOpen.set(false);
+    if (restoreFocus && wasOpen) {
+      this.host.nativeElement.querySelector<HTMLElement>(toggle)?.focus();
+    }
+  }
+
+  protected onDocumentClick(event: MouseEvent): void {
+    if (!this.host.nativeElement.contains(event.target as Node)) {
+      this.closeAll(false);
+    }
+  }
+
   protected logout(): void {
+    this.closeAll(false);
     this.auth.logout();
   }
 }

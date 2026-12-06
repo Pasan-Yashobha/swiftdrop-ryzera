@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
@@ -20,9 +19,10 @@ import { AppError, toAppError } from '../../../core/http/app-error';
 import { Order, SandboxFilter } from '../../../core/models/order.model';
 import { PageResponse } from '../../../core/models/page.model';
 import { MoneyPipe } from '../../../shared/pipes/money.pipe';
-import { RelativeTimePipe } from '../../../shared/pipes/relative-time.pipe';
+import { WhenPipe } from '../../../shared/pipes/when.pipe';
 import { EmptyState } from '../../../shared/ui/empty-state/empty-state';
 import { ErrorAlert } from '../../../shared/ui/error-alert/error-alert';
+import { Icon } from '../../../shared/ui/icon/icon';
 import { Pagination } from '../../../shared/ui/pagination/pagination';
 import { Skeleton } from '../../../shared/ui/spinner/skeleton';
 import { StatusBadge, statusPresentation } from '../../../shared/ui/status-badge/status-badge';
@@ -32,12 +32,16 @@ import {
   OrderFilters,
   OrdersListState,
   SANDBOX_FILTERS,
+  activeFilterCount,
   hasActiveFilters,
+  resultsSummary,
   paramsFromState,
   sameFilters,
   stateFromParams,
   toOrderQuery,
+  todayInColombo,
 } from '../util/order-list-query';
+import { orderTypeLabel } from '../util/order-labels';
 
 /** Wait for the typing to pause before searching. */
 export const SEARCH_DEBOUNCE_MS = 300;
@@ -49,14 +53,14 @@ export const SEARCH_DEBOUNCE_MS = 300;
 @Component({
   selector: 'app-orders-list-page',
   imports: [
-    DatePipe,
     ReactiveFormsModule,
     RouterLink,
     MoneyPipe,
-    RelativeTimePipe,
+    WhenPipe,
     EmptyState,
     ErrorAlert,
     Pagination,
+    Icon,
     Skeleton,
     StatusBadge,
   ],
@@ -84,6 +88,19 @@ export class OrdersListPage {
   protected readonly loading = signal(true);
   protected readonly error = signal<AppError | null>(null);
   protected readonly filtered = computed(() => hasActiveFilters(this.state().filters));
+  /** Filters other than the search box, which stays visible on a phone; shown on the "Filters" button. */
+  protected readonly hiddenFilterCount = computed(() =>
+    activeFilterCount(this.state().filters, false),
+  );
+  /** Below 40rem the filters fold away behind a "Filters" button. */
+  protected readonly filtersOpen = signal(false);
+  protected readonly summary = computed(() => {
+    const page = this.results();
+    return page ? resultsSummary({ ...page, numberOfItems: page.content.length }) : '';
+  });
+  /** Latest selectable day for the date filters. */
+  protected readonly today = todayInColombo();
+  protected readonly orderType = orderTypeLabel;
 
   private readonly api = inject(OrderApi);
   private readonly route = inject(ActivatedRoute);

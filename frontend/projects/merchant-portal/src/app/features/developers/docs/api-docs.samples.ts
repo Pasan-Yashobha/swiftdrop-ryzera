@@ -41,6 +41,69 @@ export const CREATE_ORDER_RESPONSE = `{
   "updatedAt": "2026-11-01T08:30:12Z"
 }`;
 
+const CREATE_ORDER_JAVASCRIPT = `// Node.js 20 or later, in an ES module. Reuse the same key if you retry this order after a timeout.
+const idempotencyKey = crypto.randomUUID();
+
+const response = await fetch('${BASE_URL}/merchant-api/orders', {
+  method: 'POST',
+  headers: {
+    'X-API-Key': process.env.SWIFTDROP_API_KEY,
+    'Content-Type': 'application/json',
+    'Idempotency-Key': idempotencyKey,
+  },
+  body: JSON.stringify({
+    externalRef: 'ORDER-1001',
+    recipient: { name: 'Nimali Perera', phone: '+94771234567' },
+    pickup: { addressLine: '12 Galle Rd', city: 'Colombo', postalCode: '00300' },
+    dropoff: { addressLine: '45 Temple St', city: 'Kandy', postalCode: '20000' },
+    parcel: { weightKg: 2.5, size: 'SMALL', description: 'Phone case' },
+    notes: 'Call on arrival',
+  }),
+});
+
+const order = await response.json();
+if (!response.ok) {
+  throw new Error(\`\${order.code}: \${order.message}\`);
+}
+console.log(order.trackingNo, order.trackingUrl);`;
+
+const CREATE_ORDER_PYTHON = `import os
+import uuid
+
+import requests
+
+# Reuse the same key if you retry this order after a timeout.
+idempotency_key = str(uuid.uuid4())
+
+response = requests.post(
+    "${BASE_URL}/merchant-api/orders",
+    headers={
+        "X-API-Key": os.environ["SWIFTDROP_API_KEY"],
+        "Idempotency-Key": idempotency_key,
+    },
+    json={
+        "externalRef": "ORDER-1001",
+        "recipient": {"name": "Nimali Perera", "phone": "+94771234567"},
+        "pickup": {"addressLine": "12 Galle Rd", "city": "Colombo", "postalCode": "00300"},
+        "dropoff": {"addressLine": "45 Temple St", "city": "Kandy", "postalCode": "20000"},
+        "parcel": {"weightKg": 2.5, "size": "SMALL", "description": "Phone case"},
+        "notes": "Call on arrival",
+    },
+    timeout=10,
+)
+
+order = response.json()
+if not response.ok:
+    raise RuntimeError(f"{order['code']}: {order['message']}")
+print(order["trackingNo"], order["trackingUrl"])`;
+
+/** Creating an order, one sample per language. The base URL placeholder is filled in by the page. */
+export const CREATE_ORDER_SAMPLES: readonly CodeSample[] = [
+  { id: 'curl', label: 'cURL', code: CREATE_ORDER_CURL },
+  { id: 'javascript', label: 'JavaScript', code: CREATE_ORDER_JAVASCRIPT },
+  { id: 'python', label: 'Python', code: CREATE_ORDER_PYTHON },
+];
+
 export const GET_ORDER_CURL = `curl ${BASE_URL}/merchant-api/orders/SD24000123 \\
   -H "X-API-Key: YOUR_API_KEY"`;
 

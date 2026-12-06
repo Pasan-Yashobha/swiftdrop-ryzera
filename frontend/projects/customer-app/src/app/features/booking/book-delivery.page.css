@@ -1,0 +1,159 @@
+:host {
+  display: block;
+}
+
+/* Form on the left, the price beside it (sticky) from 64rem; below the form on a phone. */
+.booking {
+  display: grid;
+  gap: var(--space-7);
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+
+.booking__main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+@media (min-width: 64rem) {
+  .booking {
+    grid-template-columns: minmax(0, 1fr) 22rem;
+    gap: var(--space-8);
+  }
+
+  .booking__aside {
+    position: sticky;
+    top: calc(var(--header-height) + var(--header-gap) * 2 + var(--space-4));
+  }
+}
+
+.promo {
+  max-width: 20rem;
+}
+
+/* Receipt-style price summary. */
+.receipt {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.receipt__route {
+  display: grid;
+  gap: 0.15rem;
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.receipt__rows {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-bottom: var(--space-4);
+  border-bottom: 1px dashed var(--sd-line-strong);
+}
+
+.receipt__rows > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  font-size: var(--text-sm);
+}
+
+.receipt__rows dt {
+  color: var(--color-text-muted);
+}
+
+.receipt__rows dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.receipt__discount dd {
+  color: var(--tone-success-fg);
+}
+
+.receipt__total {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  font-size: var(--text-2xl);
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.receipt__small {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.receipt__small--warn {
+  color: var(--tone-warning-fg);
+  font-weight: 500;
+}
+
+.skeleton--rows {
+  height: 7rem;
+}
+
+.review-actions .btn-primary {
+  flex: 1 1 14rem;
+}
+
+#review-title:focus {
+  outline: none;
+}
+
+.alert:focus {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+
+/* Booking confirmed. */
+.success {
+  display: grid;
+  gap: var(--space-6);
+  max-width: 40rem;
+  margin-inline: auto;
+  padding-block: var(--space-6);
+}
+
+.success__body {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+}
+
+.success__icon {
+  width: 3rem;
+  height: 3rem;
+  color: var(--tone-success-fg);
+  stroke-width: 1.5;
+}
+
+.success__ref {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-3xl);
+  line-height: 1.1;
+}
+
+.success__ref .icon-btn {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+
+.success__facts {
+  padding-block: var(--space-5);
+  border-block: 1px solid var(--color-border);
+}
+
+@media (max-width: 39.99rem) {
+  .form-actions > .btn {
+    flex: 1 1 100%;
+  }
+}

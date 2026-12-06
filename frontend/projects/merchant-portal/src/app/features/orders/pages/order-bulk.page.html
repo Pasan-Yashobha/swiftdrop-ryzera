@@ -1,131 +1,177 @@
-<div class="page">
-  <div class="page__header">
-    <h1>Bulk upload</h1>
-    <a class="btn btn-ghost" routerLink="/orders">Back to orders</a>
-  </div>
+<div class="page bulk">
+  <a class="bulk__back" routerLink="/orders"><app-icon name="arrow-left" /> All orders</a>
 
-  @if (result(); as summary) {
-    <section class="card stack" aria-labelledby="result-heading">
-      <h2 id="result-heading" tabindex="-1" #resultHeading>Upload result</h2>
-      <ul class="counts">
-        <li>
-          <span class="counts__value">{{ summary.totalRows }}</span>
-          <span class="muted small">Rows</span>
-        </li>
-        <li>
-          <span class="counts__value counts__value--success">{{ summary.created }}</span>
-          <span class="muted small">Created</span>
-        </li>
-        <li>
-          <span class="counts__value counts__value--danger">{{ summary.failed }}</span>
-          <span class="muted small">Failed</span>
-        </li>
-      </ul>
+  <header class="page-head">
+    <div>
+      <h1>Bulk upload</h1>
+      <p class="page-head__lead">
+        Create many orders from one spreadsheet. Every row becomes a live order; rows with a problem are
+        listed with the reason, so you can fix them and send only those again.
+      </p>
+    </div>
+  </header>
 
-      @if (summary.failed === 0) {
-        <p class="alert alert--success" role="status">
-          All {{ summary.created }} orders were created.
-        </p>
-      } @else {
-        <p class="alert alert--warning" role="status">
-          {{ summary.failed }} of {{ summary.totalRows }} rows could not be created. Fix them and
-          upload a file with only those rows, so the orders that were created are not duplicated.
-        </p>
-      }
-
-      <div class="form-actions">
-        @if (summary.failed > 0) {
-          <button type="button" class="btn" (click)="downloadFailedRows()">
-            Download failed rows (CSV)
-          </button>
-        }
-        <button type="button" class="btn" (click)="uploadAnother()">Upload another file</button>
-        <a class="btn btn-ghost" routerLink="/orders">View orders</a>
+  <ol class="bulk-steps">
+    <li class="bulk-step" [class.bulk-step--done]="result()">
+      <div class="bulk-step__head">
+        <span class="bulk-step__number" aria-hidden="true">1</span>
+        <h2 id="template-heading" class="bulk-step__title">Download the template</h2>
       </div>
-
-      <app-bulk-result-table [results]="summary.results" />
-    </section>
-  } @else {
-    <div class="steps">
-      <section class="card stack" aria-labelledby="template-heading">
-        <h2 id="template-heading">1. Get the template</h2>
+      <div class="bulk-step__body">
         <p class="muted">
-          Start from the CSV template so the columns match. A file can have up to
-          {{ maxRows }} rows and be 1 MiB in size. Orders are created as live orders.
+          A CSV file with the right columns and one example row. Fill in one parcel per row in Excel, Numbers
+          or Google Sheets, then save it as CSV. Up to {{ maxRows }} rows and 1 MiB per file.
         </p>
         <div>
           <button
             type="button"
-            class="btn"
+            class="btn btn-secondary"
             [disabled]="templateBusy()"
+            [attr.aria-busy]="templateBusy() ? 'true' : null"
             (click)="downloadTemplate()"
           >
-            {{ templateBusy() ? 'Preparing template...' : 'Download template' }}
+            <app-icon name="download" />
+            {{ templateBusy() ? 'Preparing template…' : 'Download template' }}
           </button>
         </div>
         <app-error-alert [error]="templateError()" />
-      </section>
+      </div>
+    </li>
 
-      <section class="card stack" aria-labelledby="upload-heading">
-        <h2 id="upload-heading">2. Upload your file</h2>
-        <input
-          id="bulk-file"
-          class="visually-hidden"
-          type="file"
-          accept=".csv,text/csv"
-          [disabled]="uploading()"
-          (change)="onFilePicked($event)"
-        />
-        <label
-          class="dropzone"
-          for="bulk-file"
-          [class.dropzone--active]="dragging()"
-          (dragover)="onDragOver($event)"
-          (dragleave)="onDragLeave()"
-          (drop)="onDrop($event)"
-        >
-          <span class="dropzone__title">Drop a CSV file here</span>
-          <span class="muted">or press to choose a file</span>
-        </label>
+    <li class="bulk-step" [class.bulk-step--done]="result()">
+      <div class="bulk-step__head">
+        <span class="bulk-step__number" aria-hidden="true">2</span>
+        <h2 id="upload-heading" class="bulk-step__title">Choose your file and upload it</h2>
+      </div>
+      <div class="bulk-step__body">
+        @if (result()) {
+          <p class="muted">
+            Uploaded. To send another spreadsheet, choose “Upload another file” below.
+          </p>
+        } @else {
+          <input
+            id="bulk-file"
+            class="visually-hidden"
+            type="file"
+            accept=".csv,text/csv"
+            aria-describedby="bulk-file-hint"
+            [disabled]="uploading()"
+            (change)="onFilePicked($event)"
+          />
+          <label
+            class="dropzone"
+            for="bulk-file"
+            [class.dropzone--active]="dragging()"
+            (dragover)="onDragOver($event)"
+            (dragleave)="onDragLeave()"
+            (drop)="onDrop($event)"
+          >
+            <app-icon name="cloud-upload" size="lg" />
+            <span class="dropzone__title">Drop your CSV file here</span>
+            <span class="muted">or <span class="dropzone__pick">choose a file</span></span>
+          </label>
+          <p class="field__hint" id="bulk-file-hint">
+            A .csv file with the template’s header row. Orders are created as live orders.
+          </p>
 
-        @if (fileProblem(); as problem) {
-          <p class="alert alert--danger" role="alert">{{ problem }}</p>
-        }
-        @if (file(); as selected) {
-          <p class="selected">
-            <span role="status"
-              >Selected file: <strong>{{ selected.name }}</strong> ({{ fileSize() }})</span
-            >
+          @if (fileProblem(); as problem) {
+            <p class="alert alert--danger" role="alert">{{ problem }}</p>
+          }
+          @if (file(); as selected) {
+            <p class="bulk__selected">
+              <app-icon name="file-text" />
+              <span role="status"
+                >Selected file: <strong>{{ selected.name }}</strong> ({{ fileSize() }})</span
+              >
+              <button
+                type="button"
+                class="btn btn-ghost"
+                [disabled]="uploading()"
+                (click)="removeFile()"
+              >
+                Remove
+              </button>
+            </p>
+          }
+
+          <app-error-alert [error]="uploadError()" [showDetails]="true" />
+          @if (uploadHint(); as hint) {
+            <p class="muted small bulk__hint">{{ hint }}</p>
+          }
+
+          <div class="form-actions bulk__actions">
             <button
               type="button"
-              class="link-button"
-              [disabled]="uploading()"
-              (click)="removeFile()"
+              class="btn btn-primary"
+              [disabled]="!file() || uploading()"
+              [attr.aria-busy]="uploading() ? 'true' : null"
+              (click)="upload()"
             >
-              Remove
+              {{ uploading() ? 'Uploading…' : 'Upload and create orders' }}
             </button>
+            @if (uploading()) {
+              <app-spinner label="Creating your orders. A large file can take a moment." />
+            }
+          </div>
+        }
+      </div>
+    </li>
+
+    <li class="bulk-step">
+      <div class="bulk-step__head">
+        <span class="bulk-step__number" aria-hidden="true">3</span>
+        <h2 id="result-heading" class="bulk-step__title" tabindex="-1" #resultHeading>Read the result</h2>
+      </div>
+      <div class="bulk-step__body">
+        @if (result(); as summary) {
+          <ul class="counts">
+            <li class="kpi">
+              <span class="kpi__label">Rows in the file</span>
+              <span class="kpi__value">{{ summary.totalRows }}</span>
+            </li>
+            <li class="kpi">
+              <span class="kpi__label">Orders created</span>
+              <span class="kpi__value">{{ summary.created }}</span>
+            </li>
+            <li class="kpi" [class.counts__bad]="summary.failed > 0">
+              <span class="kpi__label">Rows rejected</span>
+              <span class="kpi__value">{{ summary.failed }}</span>
+            </li>
+          </ul>
+
+          @if (summary.failed === 0) {
+            <p class="alert alert--success" role="status">
+              {{
+                summary.created === 1
+                  ? 'The order was created.'
+                  : 'All ' + summary.created + ' orders were created.'
+              }}
+            </p>
+          } @else {
+            <p class="alert alert--warning" role="status">
+              {{ summary.failed }} of {{ summary.totalRows }} rows could not be created. Fix them and upload a file
+              with only those rows, so the orders that were created are not made twice.
+            </p>
+          }
+
+          <div class="form-actions">
+            @if (summary.failed > 0) {
+              <button type="button" class="btn btn-secondary" (click)="downloadFailedRows()">
+                <app-icon name="download" /> Download rejected rows (CSV)
+              </button>
+            }
+            <button type="button" class="btn btn-secondary" (click)="uploadAnother()">Upload another file</button>
+            <a class="btn btn-ghost" routerLink="/orders">View orders</a>
+          </div>
+
+          <app-bulk-result-table [results]="summary.results" />
+        } @else {
+          <p class="muted">
+            After the upload, every row of your file is listed here: the tracking number of each order that was
+            created, and the reason for each row that was not.
           </p>
         }
-
-        <app-error-alert [error]="uploadError()" [showDetails]="true" />
-        @if (uploadHint(); as hint) {
-          <p class="muted small">{{ hint }}</p>
-        }
-
-        <div class="form-actions">
-          <button
-            type="button"
-            class="btn btn-primary"
-            [disabled]="!file() || uploading()"
-            (click)="upload()"
-          >
-            {{ uploading() ? 'Uploading...' : 'Upload and create orders' }}
-          </button>
-        </div>
-        @if (uploading()) {
-          <app-spinner label="Creating your orders. A large file can take a moment." />
-        }
-      </section>
-    </div>
-  }
+      </div>
+    </li>
+  </ol>
 </div>

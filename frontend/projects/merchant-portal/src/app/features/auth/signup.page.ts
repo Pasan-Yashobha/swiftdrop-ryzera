@@ -4,6 +4,7 @@ import {
   computed,
   ElementRef,
   inject,
+  Injector,
   signal,
   ViewEncapsulation,
 } from '@angular/core';
@@ -22,27 +23,45 @@ import {
   sameAsSibling,
 } from '../../shared/forms/validators';
 import { normalizePhone } from '../../shared/util/phone';
-import { openTrackingPage } from '../../core/tracking/quick-track';
+import { FieldControl, FormField } from '../../shared/ui/form-field/form-field';
+import { PasswordField } from '../../shared/ui/password-field/password-field';
+import { focusAfterRender } from '../../shared/util/focus';
+import { AuthShell } from './auth-shell';
+import { GoogleSignIn } from './google-sign-in';
 
 const EMAIL_TAKEN = new AppError(
   409,
   'EMAIL_TAKEN',
-  'An account with this email already exists. Try signing in instead.',
+  'An account with this email already exists. Sign in instead, or reset your password if you forgot it.',
 );
 
 @Component({
   selector: 'app-signup-page',
-  imports: [ReactiveFormsModule, RouterLink],
+  imports: [ReactiveFormsModule, RouterLink, AuthShell, FormField, FieldControl, PasswordField, GoogleSignIn],
   changeDetection: ChangeDetectionStrategy.OnPush,
   encapsulation: ViewEncapsulation.None,
   templateUrl: './signup.page.html',
   styleUrl: './auth.css',
 })
 export class SignupPage {
+  /** The kinds of account a person can open here, explained in plain words. */
   protected readonly availableRoles = [
-    { value: 'MERCHANT' as const, label: 'Merchant', description: 'Sell & ship business orders' },
-    { value: 'CUSTOMER' as const, label: 'Customer', description: 'Send & track personal packages' },
-    { value: 'COURIER' as const, label: 'Courier Driver', description: 'Deliver assigned parcels' },
+    {
+      value: 'MERCHANT' as const,
+      label: 'A business',
+      description:
+        'Ship your shop orders, upload them in bulk or connect by API. We review each business before its first order.',
+    },
+    {
+      value: 'CUSTOMER' as const,
+      label: 'Just me',
+      description: 'Check prices, follow your parcels and keep your delivery receipts.',
+    },
+    {
+      value: 'COURIER' as const,
+      label: 'A courier',
+      description: 'Ride for SwiftDrop and see the parcels assigned to you on your route board.',
+    },
   ];
 
   protected readonly form = new FormGroup({
@@ -70,28 +89,15 @@ export class SignupPage {
     agreeTerms: new FormControl(true, { nonNullable: true }),
   });
 
-  protected readonly showPassword = signal(false);
-  protected readonly showConfirmPassword = signal(false);
   protected readonly busy = signal(false);
   protected readonly error = signal<AppError | null>(null);
-  protected readonly quickTrackStatus = signal<string | null>(null);
-
-  protected quickTrack(code: string): void {
-    // Opens the public tracking page (Member 8); only an impossible number leaves a hint here.
-    this.quickTrackStatus.set(openTrackingPage(this.router, code));
-  }
 
   private readonly password = toSignal(this.form.controls.password.valueChanges, {
     initialValue: '',
   });
-  private readonly selectedRole = toSignal(this.form.controls.role.valueChanges, {
+  /** The account type picked above; the Google link asks for the same one. */
+  protected readonly selectedRole = toSignal(this.form.controls.role.valueChanges, {
     initialValue: this.form.controls.role.value,
-  });
-
-  /** Dynamic Google OAuth signup URL containing the selected account type. */
-  protected readonly googleSignupUrl = computed(() => {
-    const role = this.selectedRole();
-    return `/api/v1/auth/google?role=${encodeURIComponent(role)}`;
   });
 
   /** The password rules with whether the current input satisfies each, shown as a live checklist. */
@@ -103,6 +109,7 @@ export class SignupPage {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
 
   constructor() {
     this.form.controls.password.valueChanges
@@ -143,5 +150,8 @@ export class SignupPage {
     this.busy.set(false);
     applyServerErrors(this.form, error);
     this.error.set(error.status === 409 ? EMAIL_TAKEN : error);
+    focusAfterRender(this.injector, () =>
+      this.host.nativeElement.querySelector<HTMLElement>('#signup-error') ?? undefined,
+    );
   }
 }

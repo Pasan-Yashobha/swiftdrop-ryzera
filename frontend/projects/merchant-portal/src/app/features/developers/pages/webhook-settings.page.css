@@ -1,0 +1,120 @@
+/* Webhook page: settings on the left, the signature checklist beside them from 64rem. Tokens only. */
+
+.hooks {
+  display: grid;
+  gap: var(--space-6);
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+
+.hooks__main {
+  display: grid;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.hooks__panel {
+  padding: var(--space-5);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.hooks__panel + .hooks__panel {
+  border-top: 4px solid var(--sd-ink);
+}
+
+.hooks__symbol {
+  display: inline-grid;
+  place-items: center;
+  width: 0.9rem;
+  font-size: 0.8em;
+  line-height: 1;
+}
+
+.hooks__facts dd {
+  margin-bottom: var(--space-4);
+}
+
+.hooks__last {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.hooks__advice {
+  display: block;
+  margin-top: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.hooks__danger {
+  color: var(--tone-danger-fg);
+}
+
+/* The checklist: a dark panel, the one dark block of the page. */
+.hooks__aside {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  background: var(--sd-ink);
+  color: var(--sd-white);
+}
+
+.hooks__aside p {
+  margin: 0;
+  color: var(--sd-on-dark-muted);
+}
+
+.hooks__aside .dev-code {
+  background: var(--sd-ink-3);
+  color: var(--sd-white);
+}
+
+.hooks__steps {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding-left: 1.25rem;
+  color: var(--sd-on-dark-muted);
+  font-size: var(--text-sm);
+}
+
+.hooks__steps li::marker {
+  color: var(--sd-white);
+  font-weight: 500;
+}
+
+.hooks__aside .link-arrow {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--sd-white);
+}
+
+@media (min-width: 48rem) {
+  .hooks__panel,
+  .hooks__aside {
+    padding: var(--space-6);
+  }
+}
+
+@media (min-width: 64rem) {
+  .hooks {
+    grid-template-columns: minmax(0, 1fr) 21rem;
+    gap: var(--space-7);
+  }
+
+  .hooks__aside {
+    position: sticky;
+    top: calc(var(--header-height) + var(--header-gap) + var(--space-5));
+  }
+}
+
+@media (max-width: 35.99rem) {
+  .hooks__panel {
+    padding: var(--space-4);
+  }
+}

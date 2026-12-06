@@ -1,4 +1,4 @@
-import { DatePipe, DecimalPipe, formatDate } from '@angular/common';
+import { DecimalPipe, formatDate } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -11,9 +11,11 @@ import {
 } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { PublicTracking, TrackingHistoryEntry } from '../../core/models/tracking.model';
+import { PublicTracking } from '../../core/models/tracking.model';
 import { normalizeTrackingNo } from '../../core/tracking/tracking.api';
 import { injectTrackingStream, TrackingLiveState } from '../../core/tracking/tracking-stream';
+import { WhenPipe } from '../../shared/pipes/when.pipe';
+import { Icon } from '../../shared/ui/icon/icon';
 import { TransitLine } from '../../shared/ui/transit-line/transit-line';
 import { RouteMap } from './route-map/route-map';
 
@@ -31,18 +33,17 @@ interface HelpCard {
 const LIVE_BADGES: Partial<Record<TrackingLiveState, LiveBadge>> = {
   live: { text: 'Live', tone: 'live' },
   connecting: { text: 'Connecting', tone: 'waiting' },
-  polling: { text: 'Refreshing every 15 s', tone: 'waiting' },
+  polling: { text: 'Updates every 15 seconds', tone: 'waiting' },
   finished: { text: 'Final', tone: 'final' },
 };
 
 /**
- * Public tracking page (Member 8): /track and /track/:trackingNo, no sign-in.
- * Follows the "Route Board" UI design: hero board with the five-stop transit line and ETA, live map, history,
- * and side cards. Shows only what the public Tracking API returns, which never includes personal data.
+ * Public tracking page: /track and /track/:trackingNo, no sign-in. Inside the portal shell: a labelled search, then an
+ * ink status board with the five-stop transit line and ETA, the map, the history timeline and side cards. Shows only what the public Tracking API returns, which never includes personal data.
  */
 @Component({
   selector: 'app-track-page',
-  imports: [ReactiveFormsModule, RouterLink, DatePipe, DecimalPipe, TransitLine, RouteMap],
+  imports: [ReactiveFormsModule, RouterLink, DecimalPipe, WhenPipe, Icon, TransitLine, RouteMap],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './track.page.html',
   styleUrl: './track.page.css',
@@ -111,7 +112,7 @@ export class TrackPage implements OnChanges {
   protected search(): void {
     const trackingNo = normalizeTrackingNo(this.form.controls.trackingNo.value);
     if (trackingNo === null) {
-      this.searchError.set('Enter a tracking number such as SD-2641-7788.');
+      this.searchError.set('Enter a tracking number such as SD260916RNB0E. It has letters and numbers only.');
       return;
     }
     this.searchError.set(null);
@@ -125,13 +126,6 @@ export class TrackPage implements OnChanges {
 
   protected retry(): void {
     this.tracking.refresh();
-  }
-
-  /** History times: "14:20" today, "12 Nov 14:20" otherwise. */
-  protected historyTime(entry: TrackingHistoryEntry): string {
-    const at = new Date(entry.at);
-    const sameDay = at.toDateString() === new Date().toDateString();
-    return formatDate(at, sameDay ? 'HH:mm' : 'd MMM HH:mm', this.locale);
   }
 }
 
@@ -170,26 +164,26 @@ function helpFor(parcel: PublicTracking | null): HelpCard {
       return {
         title: 'Not home today?',
         text: 'Ask the courier to wait or reschedule from your account.',
-        action: 'Log in to manage',
+        action: 'Sign in to manage',
       };
     case 'FAILED':
     case 'RESCHEDULED':
       return {
         title: 'We missed you',
         text: 'Choose a new delivery day or update the delivery instructions from your account.',
-        action: 'Log in to reschedule',
+        action: 'Sign in to reschedule',
       };
     case 'DELIVERED':
       return {
         title: 'Something not right?',
         text: 'Download the receipt or report a problem with this delivery from your account.',
-        action: 'Log in to your account',
+        action: 'Sign in to your account',
       };
     default:
       return {
         title: 'Sent this parcel?',
         text: 'See every delivery, receipts and notifications in your account.',
-        action: 'Log in to manage',
+        action: 'Sign in to manage',
       };
   }
 }

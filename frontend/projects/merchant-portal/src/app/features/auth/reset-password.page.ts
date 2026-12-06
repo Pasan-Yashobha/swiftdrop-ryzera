@@ -19,11 +19,12 @@ import {
   passwordPolicy,
   sameAsSibling,
 } from '../../shared/forms/validators';
-import { openTrackingPage } from '../../core/tracking/quick-track';
+import { PasswordField } from '../../shared/ui/password-field/password-field';
+import { AuthShell } from './auth-shell';
 
 @Component({
   selector: 'app-reset-password-page',
-  imports: [ReactiveFormsModule, RouterLink],
+  imports: [ReactiveFormsModule, RouterLink, AuthShell, PasswordField],
   changeDetection: ChangeDetectionStrategy.OnPush,
   encapsulation: ViewEncapsulation.None,
   templateUrl: './reset-password.page.html',
@@ -48,12 +49,9 @@ export class ResetPasswordPage {
     }),
   });
 
-  protected readonly showPassword = signal(false);
-  protected readonly showConfirmPassword = signal(false);
   protected readonly busy = signal(false);
   protected readonly success = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
-  protected readonly quickTrackStatus = signal<string | null>(null);
 
   private readonly passwordValue = toSignal(this.form.controls.password.valueChanges, {
     initialValue: '',
@@ -63,21 +61,18 @@ export class ResetPasswordPage {
     PASSWORD_RULES.map((rule) => ({ label: rule.label, met: rule.test(this.passwordValue()) })),
   );
 
+  protected readonly confirmMessages = { mismatch: 'The passwords do not match.' };
+
   constructor() {
     this.form.controls.password.valueChanges
       .pipe(takeUntilDestroyed())
       .subscribe(() => this.form.controls.confirmPassword.updateValueAndValidity());
   }
 
-  protected quickTrack(code: string): void {
-    // Opens the public tracking page (Member 8); only an impossible number leaves a hint here.
-    this.quickTrackStatus.set(openTrackingPage(this.router, code));
-  }
-
   protected submit(): void {
     const tokenVal = (this.token() || '').trim();
     if (!tokenVal) {
-      this.errorMessage.set('Password reset token is missing from the link. Please request a new recovery link.');
+      this.errorMessage.set('This reset link is incomplete. Ask for a new link and open it straight from the email.');
       return;
     }
 
@@ -104,7 +99,7 @@ export class ResetPasswordPage {
         const appErr = toAppError(err);
         this.errorMessage.set(
           appErr.message ||
-            'The password reset link is invalid, expired, or has already been used. Please request a new link.',
+            'This reset link has expired or was already used. Ask for a new link and try again.',
         );
       },
     });

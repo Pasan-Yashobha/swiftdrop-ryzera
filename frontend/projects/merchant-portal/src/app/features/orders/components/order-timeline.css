@@ -1,55 +1,34 @@
-.timeline {
-  position: relative;
+:host {
+  display: block;
+}
+
+.timeline p {
   margin: 0;
-  padding: 0;
-  list-style: none;
 }
 
-.timeline__step {
-  position: relative;
+.order-step__title {
   display: flex;
-  gap: var(--space-4);
-  padding-bottom: var(--space-4);
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
 }
 
-/* The connecting line runs from each marker to the next one. */
-.timeline__step:not(:last-child)::before {
-  content: '';
-  position: absolute;
-  inset: 1.25rem auto 0 0.5rem;
-  width: 2px;
-  background: var(--color-border);
+.order-step__title strong {
+  font-weight: 500;
 }
 
-.timeline__marker {
-  flex: none;
-  width: 1.125rem;
-  height: 1.125rem;
-  margin-top: 0.25rem;
-  border: 2px solid var(--color-border-strong);
-  border-radius: 50%;
-  background: var(--color-surface);
-}
-
-.timeline__step--current .timeline__marker {
-  border-color: var(--color-primary);
-  background: var(--color-primary);
-  box-shadow: 0 0 0 4px var(--tone-info-bg);
-}
-
-.timeline__title {
-  font-weight: 600;
-}
-
-.timeline__step--current .timeline__title {
+.timeline__item--current .order-step__title strong {
   font-size: var(--text-lg);
+  letter-spacing: -0.02em;
 }
 
-.timeline__current {
-  margin-left: var(--space-2);
-  padding: 0.0625rem var(--space-2);
-  border-radius: 999px;
-  background: var(--tone-info-bg);
-  color: var(--tone-info-fg);
+.order-step__current {
+  color: var(--sd-red-deep);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.order-step__note {
+  margin-top: var(--space-1);
   font-size: var(--text-sm);
 }

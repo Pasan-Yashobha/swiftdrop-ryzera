@@ -13,7 +13,7 @@
         }
       </span>
       <span class="label">{{ stop.label }}</span>
-      <span class="time">{{ stop.at ? (stop.at | date: 'HH:mm') : '' }}</span>
+      <span class="time">{{ stop.at | when: 'time' }}</span>
       <span class="visually-hidden">, {{ stateText(stop.state) }}</span>
     </li>
   }

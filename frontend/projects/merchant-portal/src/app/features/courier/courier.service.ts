@@ -1,9 +1,11 @@
 import { HttpClient } from '@angular/common/http';
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { EMPTY, Observable, catchError, defer, finalize, map, of, switchMap, tap, timeout } from 'rxjs';
+import { EMPTY, Observable, catchError, defer, finalize, from, map, mergeMap, of, switchMap, tap, timeout } from 'rxjs';
 import { API_BASE_URL } from '../../core/config/app-config';
 import { toAppError } from '../../core/http/app-error';
+import { TrackingApi } from '../../core/tracking/tracking.api';
+import { fieldLabel } from '../../shared/util/present';
 import {
   AssignedDeliveryResponse,
   CourierProfileResponse,
@@ -13,6 +15,7 @@ import {
   DeliveryStatusUpdateRequest,
   NEXT_STATUSES,
   RouteStop,
+  StopRoute,
   statusLabel,
 } from './courier.models';
 
@@ -20,6 +23,7 @@ import {
 export class CourierService {
   private readonly http = inject(HttpClient);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly tracking = inject(TrackingApi);
   private readonly url = `${inject(API_BASE_URL)}/courier/deliveries`;
   private readonly profileUrl = `${inject(API_BASE_URL)}/courier/profile`;
   readonly available = signal<boolean | null>(null);
@@ -59,6 +63,9 @@ export class CourierService {
     this.stops().filter((s) => s.status === 'DELIVERED' || s.status === 'FAILED'),
   );
   readonly busy = computed(() => this.loading() || this.submitting());
+  /** Pick-up and drop-off city per tracking number, filled in as the lookups return. */
+  readonly routes = signal<Readonly<Record<string, StopRoute>>>({});
+  private readonly routeLookups = new Set<string>();
 
   selectStop(stopNumber: number): void {
     if (!this.busy()) {
@@ -111,7 +118,7 @@ export class CourierService {
         !NEXT_STATUSES[current.status]?.includes(request.status)
       ) {
         this.actionError.set(
-          'This action is unavailable for the selected assignment. Refresh deliveries.',
+          'That step is not possible for this parcel right now. Refresh your route.',
         );
         return EMPTY;
       }
@@ -139,8 +146,8 @@ export class CourierService {
             const result = response.body;
             this.notice.set(
               result
-                ? `Backend confirmed: ${statusLabel(result.status)}.`
-                : 'Backend accepted the update. Refreshing delivery state.',
+                ? `Saved: ${result.trackingNo ?? current.trackingNo ?? 'the parcel'} is now ${statusLabel(result.status).toLowerCase()}.`
+                : 'Saved. Your route is being updated.',
             );
             return this.http.get<AssignedDeliveryResponse[]>(`${this.url}/today`).pipe(
               tap((rows) => {
@@ -151,7 +158,7 @@ export class CourierService {
               catchError(() => {
                 this.needsRefresh.set(true);
                 this.actionError.set(
-                  'Update accepted, but delivery state could not be refreshed. Refresh before another action.',
+                  'The update was saved, but your route could not be reloaded. Refresh it before your next step.',
                 );
                 return of(result);
               }),
@@ -214,13 +221,13 @@ export class CourierService {
             tap((profile) => {
               this.acceptAvailability(profile);
               this.availabilityNotice.set(
-                `Courier profile refreshed: ${profile.isAvailable ? 'available' : 'unavailable'}.`,
+                profile.isAvailable ? 'You are on duty.' : 'You are off duty.',
               );
             }),
             catchError(() => {
               this.available.set(null);
               this.availabilityError.set(
-                'Availability update accepted, but the current value could not be refreshed. Reload availability before another change.',
+                'Your change was sent, but we could not confirm it. Reload to see whether you are on duty.',
               );
               return EMPTY;
             }),
@@ -257,44 +264,83 @@ export class CourierService {
   private availabilityMessage(error: unknown, mutation = false): string {
     const e = toAppError(error);
     if (e.status === 401) return 'Your session has expired. Please sign in again.';
-    if (e.status === 403) return 'You do not have permission to change this courier profile.';
+    if (e.status === 403) return 'Your account cannot change whether you are on duty.';
     if (e.status === 404)
-      return 'Courier profile not found. Contact your administrator to set up your profile.';
+      return 'Your courier profile is not set up yet. Ask your dispatcher or administrator.';
     if (e.status === 0 || e.status >= 500)
       return mutation
-        ? 'Availability could not be confirmed. Reload availability before retrying.'
-        : 'Could not load availability. Check your connection and retry.';
-    return [e.message, ...e.details.map((d) => `${d.field}: ${d.message}`)].join(' ');
+        ? 'We could not confirm the change. Reload before you try again.'
+        : 'Could not load whether you are on duty. Check your connection and try again.';
+    return this.plain(e.message, e.details);
   }
 
   private replaceStops(rows: AssignedDeliveryResponse[]): void {
     const stops = rows.map((row, index) => ({ ...row, stopNumber: index + 1 }));
     this.stops.set(stops);
     if (!stops.some((s) => s.assignmentId === this.selectedAssignmentId())) {
-      this.selectedAssignmentId.set(stops[0]?.assignmentId ?? null);
+      // Start with the first stop that still needs the rider, not a finished one.
+      const next = stops.find((s) => !['DELIVERED', 'FAILED', 'REASSIGNED'].includes(s.status));
+      this.selectedAssignmentId.set((next ?? stops[0])?.assignmentId ?? null);
     }
+    this.lookUpRoutes(stops);
   }
+
+  /**
+   * Reads where each parcel goes (pick-up and drop-off city) from the public tracking view, once per tracking
+   * number. Purely presentational: a failed lookup leaves the stop without a route line.
+   */
+  private lookUpRoutes(stops: RouteStop[]): void {
+    const known = this.routes();
+    const missing = [...new Set(stops.map((s) => s.trackingNo).filter((t): t is string => !!t))].filter(
+      (trackingNo) => !this.routeLookups.has(trackingNo) && !known[trackingNo],
+    );
+    if (missing.length === 0) return;
+    missing.forEach((trackingNo) => this.routeLookups.add(trackingNo));
+    from(missing)
+      .pipe(
+        mergeMap(
+          (trackingNo) =>
+            this.tracking.get(trackingNo).pipe(
+              map((view) => ({
+                trackingNo,
+                route: { from: view.origin?.city ?? null, to: view.destination?.city ?? null },
+              })),
+              catchError(() => EMPTY),
+            ),
+          3,
+        ),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe(({ trackingNo, route }) =>
+        this.routes.update((routes) => ({ ...routes, [trackingNo]: route })),
+      );
+  }
+
   private message(error: unknown, mutation = false): string {
     const e = toAppError(error);
     if (e.status === 401) return 'Your session has expired. Please sign in again.';
     if (e.status === 403)
-      return 'Access denied. You may no longer own this assignment. Refresh or contact Dispatch.';
+      return 'This parcel is no longer on your route. Refresh your route or ask your dispatcher.';
     if (e.status === 409 && e.code === 'COURIER_MISMATCH')
-      return 'Parcel assignment does not match your Courier account. Refresh deliveries and contact Dispatch.';
+      return 'This parcel is assigned to another rider. Refresh your route and ask your dispatcher.';
     if (e.status === 409 && e.code === 'IDEMPOTENCY_KEY_IN_USE')
-      return 'Parcel reports an operation in progress. Its outcome must be checked before another submission.';
+      return 'An earlier update for this parcel is still being saved. Refresh your route to see whether it went through before you try again.';
     if (e.status === 422 && e.code === 'IDEMPOTENCY_KEY_REUSED')
-      return 'Parcel rejected different data for an existing operation. Refresh deliveries and contact support; do not bypass it with another key.';
+      return 'This parcel already has a different update saved. Refresh your route and ask your dispatcher before you try again.';
     if (e.status === 409)
-      return 'The transition was rejected or the assignment changed. Refresh deliveries before retrying.';
+      return 'This step is no longer possible; the parcel may have changed. Refresh your route and try again.';
     if (e.status === 0)
       return mutation
-        ? 'Connection lost. The update outcome is unknown. Refresh before retrying.'
-        : 'Cannot reach Courier. Check your connection and retry.';
+        ? 'The connection dropped, so we do not know whether the update was saved. Refresh your route before you try again.'
+        : 'We could not reach SwiftDrop. Check your connection and try again.';
     if (e.status >= 500)
       return mutation
-        ? 'Courier or Parcel could not confirm this update. Refresh before retrying.'
-        : 'Courier is unavailable. Please retry shortly.';
-    return [e.message, ...e.details.map((d) => `${d.field}: ${d.message}`)].join(' ');
+        ? 'SwiftDrop could not confirm this update. Refresh your route before you try again.'
+        : 'Your route could not be loaded right now. Try again in a minute.';
+    return this.plain(e.message, e.details);
+  }
+
+  private plain(message: string, details: readonly { field: string; message: string }[]): string {
+    return [message, ...details.map((d) => `${fieldLabel(d.field)}: ${d.message}`)].join(' ');
   }
 }

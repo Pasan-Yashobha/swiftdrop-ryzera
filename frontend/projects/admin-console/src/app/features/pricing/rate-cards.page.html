@@ -1,152 +1,356 @@
 <div class="page">
-  <div class="page__header">
+  <header class="page-head">
     <div>
-      <p class="rb-eyebrow">Pricing administration</p>
       <h1>Rate cards</h1>
-      <p class="page__lead">
-        The price of one direction between two zones. Fee = base + per kg × weight + size surcharge;
-        Express multiplies that.
+      <p class="page-head__lead">
+        What a delivery costs in one direction between two zones: a base fare, a price per kg and a surcharge for
+        the parcel size. Express costs a set multiple of that.
       </p>
+      <p class="page-head__count" aria-live="polite">{{ countLabel() }}</p>
     </div>
-  </div>
+    <div class="page-head__actions">
+      <button
+        #addButton
+        type="button"
+        class="btn btn-primary"
+        [disabled]="loading() || !!loadError()"
+        (click)="openNew(addButton)"
+      >
+        <app-icon name="plus" />
+        Add rate card
+      </button>
+    </div>
+  </header>
 
-  <div class="admin-layout">
-    <form class="card stack" [formGroup]="form" (ngSubmit)="save()" novalidate>
-      <h2>{{ editing() ? 'Edit rate card' : 'Add a rate card' }}</h2>
-      <div class="form-grid">
-        <app-form-field label="From zone" [control]="form.controls.originZoneId">
-          <select appFieldControl [formControl]="form.controls.originZoneId">
-            <option value="">Choose a zone</option>
-            @for (zone of zoneOptions(); track zone.id) {
-              <option [value]="zone.id">
-                {{ zone.name }}{{ zone.active ? '' : ' (inactive)' }}
-              </option>
+  @if (loading()) {
+    <app-table-skeleton label="Loading rate cards" [rows]="5" [columns]="6" />
+  } @else if (loadError(); as error) {
+    <app-error-alert
+      heading="We could not load the rate cards"
+      [error]="error"
+      [retryable]="true"
+      (retry)="load()"
+    />
+  } @else if (cards().length === 0) {
+    @if (zones().length === 0) {
+      <app-empty-state
+        icon="map"
+        heading="No zones to price yet"
+        message="A rate card prices the trip between two delivery zones. Add the zones first."
+      >
+        <a class="btn btn-secondary" routerLink="/admin/pricing/zones">Go to delivery zones</a>
+      </app-empty-state>
+    } @else {
+      <app-empty-state
+        icon="tag"
+        heading="No rate cards yet"
+        message="Without a rate card customers cannot get a price. Add one for each route you deliver."
+      >
+        <button #emptyAdd type="button" class="btn btn-secondary" (click)="openNew(emptyAdd)">
+          Add rate card
+        </button>
+      </app-empty-state>
+    }
+  } @else {
+    <form class="toolbar filters" role="search" aria-label="Filter rate cards" [formGroup]="filters" novalidate>
+      <div class="filter">
+        <label class="field__label" for="card-zone-filter">Zone</label>
+        <select id="card-zone-filter" class="input" formControlName="zone">
+          <option value="">All zones</option>
+          @for (zone of sortedZones(); track zone.id) {
+            <option [value]="zone.id">{{ zone.name }}</option>
+          }
+        </select>
+      </div>
+      <div class="filter">
+        <label class="field__label" for="card-status-filter">Status</label>
+        <select id="card-status-filter" class="input" formControlName="status">
+          <option value="">Any status</option>
+          @for (option of statusOptions; track option.value) {
+            <option [value]="option.value">{{ option.label }}</option>
+          }
+        </select>
+      </div>
+      @if (hasFilters()) {
+        <div class="toolbar__actions">
+          <button type="button" class="btn btn-ghost" (click)="clearFilters()">Clear filters</button>
+        </div>
+      }
+    </form>
+
+    @if (visibleRows().length === 0) {
+      <app-empty-state
+        icon="funnel"
+        heading="No rate cards match"
+        message="Try another zone, or show cards with any status."
+      >
+        <button type="button" class="btn btn-secondary" (click)="clearFilters()">Clear filters</button>
+      </app-empty-state>
+    } @else {
+      <div class="table-wrap" role="region" aria-label="Rate cards" tabindex="0">
+        <table class="table table--stacked">
+          <caption class="visually-hidden">
+            Rate cards, by route
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Route</th>
+              <th scope="col">Fare</th>
+              <th scope="col">Size surcharge</th>
+              <th scope="col">Express</th>
+              <th scope="col">Valid</th>
+              <th scope="col">Status</th>
+              <th scope="col"><span class="visually-hidden">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of visibleRows(); track row.card.id) {
+              <tr [class.is-off]="row.status === 'off' || row.status === 'expired'">
+                <th scope="row">
+                  <span class="route">{{ row.route }}</span>
+                </th>
+                <td data-label="Fare">
+                  <span class="cell-lines">
+                    <span class="money">{{ lkr(row.card.baseFee) }}</span>
+                    <span class="money cell-lines__sub">+ {{ lkr(row.card.perKgFee) }} per kg</span>
+                  </span>
+                </td>
+                <td data-label="Size surcharge">
+                  <span class="cell-lines">
+                    <span class="money">Small {{ lkr(row.card.smallSurcharge) }}</span>
+                    <span class="money">Medium {{ lkr(row.card.mediumSurcharge) }}</span>
+                    <span class="money">Large {{ lkr(row.card.largeSurcharge) }}</span>
+                  </span>
+                </td>
+                <td data-label="Express">
+                  <span class="cell-lines">
+                    <span class="nowrap">{{ expressLabel(row.card.expressMultiplier).main }}</span>
+                    @if (expressLabel(row.card.expressMultiplier).sub; as sub) {
+                      <span class="cell-lines__sub nowrap">{{ sub }}</span>
+                    }
+                  </span>
+                </td>
+                <td data-label="Valid">
+                  <span class="cell-lines">
+                    <span class="nowrap">{{ validityLines(row.card.validFrom, row.card.validTo)[0] }}</span>
+                    <span class="cell-lines__sub nowrap">{{ validityLines(row.card.validFrom, row.card.validTo)[1] }}</span>
+                  </span>
+                </td>
+                <td data-label="Status">
+                  <span [class]="'badge badge--' + statusView(row.status).tone">
+                    <app-icon [name]="statusView(row.status).icon" />{{ statusView(row.status).label }}
+                  </span>
+                </td>
+                <td data-label="Actions">
+                  <div class="table__actions">
+                    <button
+                      #editButton
+                      type="button"
+                      class="btn btn-ghost btn-sm"
+                      (click)="edit(row.card, editButton)"
+                    >
+                      <app-icon name="pencil" />
+                      Edit <span class="visually-hidden">the {{ row.route }} card</span>
+                    </button>
+                    @if (row.card.active) {
+                      <button type="button" class="btn btn-ghost btn-sm is-danger" (click)="deactivate(row.card)">
+                        <app-icon name="power" />
+                        Deactivate <span class="visually-hidden">the {{ row.route }} card</span>
+                      </button>
+                    }
+                  </div>
+                </td>
+              </tr>
             }
-          </select>
-        </app-form-field>
-        <app-form-field label="To zone" [control]="form.controls.destinationZoneId">
-          <select appFieldControl [formControl]="form.controls.destinationZoneId">
-            <option value="">Choose a zone</option>
-            @for (zone of zoneOptions(); track zone.id) {
-              <option [value]="zone.id">
-                {{ zone.name }}{{ zone.active ? '' : ' (inactive)' }}
-              </option>
-            }
-          </select>
-        </app-form-field>
-        @for (fee of fees; track fee.name) {
-          <app-form-field [label]="fee.label" [control]="form.controls[fee.name]">
-            <input
-              appFieldControl
-              type="number"
-              min="0"
-              step="0.01"
-              [formControl]="form.controls[fee.name]"
-            />
+          </tbody>
+        </table>
+      </div>
+    }
+  }
+</div>
+
+<dialog
+  #formDialog
+  class="dialog dialog--wide dialog--sections form-dialog"
+  aria-labelledby="card-dialog-title"
+  (close)="onDialogClosed()"
+>
+  <form [formGroup]="form" (ngSubmit)="save()" novalidate>
+    <div class="dialog__head">
+      <div class="dialog__title-block">
+        <h2 id="card-dialog-title">{{ editing() ? 'Edit the ' + routeLabel(editing()!) + ' card' : 'Add a rate card' }}</h2>
+        <p class="dialog__eyebrow">Amounts in LKR. Fields marked * are required.</p>
+      </div>
+      <button type="button" class="icon-btn dialog__close" (click)="closeDialog()">
+        <app-icon name="x" />
+        <span class="visually-hidden">Close</span>
+      </button>
+    </div>
+
+    <div class="dialog__body">
+      @if (saveError(); as error) {
+        <div class="form-alert" tabindex="-1" data-form-alert>
+          <app-error-alert heading="The rate card was not saved" [error]="error" />
+        </div>
+      }
+
+      <fieldset class="form-section">
+        <legend>Route</legend>
+        <p class="form-note">A card prices one direction. Add a second card for the way back.</p>
+        <div class="form-grid">
+          <app-form-field label="From zone" [control]="form.controls.originZoneId" [messages]="zoneMessages">
+            <select appFieldControl class="input" [formControl]="form.controls.originZoneId">
+              <option value="">Choose a zone</option>
+              @for (zone of zoneOptions(); track zone.id) {
+                <option [value]="zone.id">{{ zone.name }}{{ zone.active === false ? ' (inactive)' : '' }}</option>
+              }
+            </select>
           </app-form-field>
-        }
+          <app-form-field
+            label="To zone"
+            [control]="form.controls.destinationZoneId"
+            hint="Pick the same zone for deliveries inside it."
+            [messages]="zoneMessages"
+          >
+            <select appFieldControl class="input" [formControl]="form.controls.destinationZoneId">
+              <option value="">Choose a zone</option>
+              @for (zone of zoneOptions(); track zone.id) {
+                <option [value]="zone.id">{{ zone.name }}{{ zone.active === false ? ' (inactive)' : '' }}</option>
+              }
+            </select>
+          </app-form-field>
+        </div>
+      </fieldset>
+
+      <fieldset class="form-section">
+        <legend>Fare</legend>
+        <div class="form-grid">
+          @for (fee of fees; track fee.name) {
+            <app-form-field
+              [label]="fee.label"
+              [control]="form.controls[fee.name]"
+              [hint]="fee.hint"
+              [messages]="feeMessages"
+            >
+              <div class="input-group">
+                <span class="input-group__affix">LKR</span>
+                <input
+                  appFieldControl
+                  class="input"
+                  type="number"
+                  inputmode="decimal"
+                  min="0"
+                  step="0.01"
+                  [placeholder]="fee.placeholder"
+                  [formControl]="form.controls[fee.name]"
+                />
+                @if (fee.name === 'perKgFee') {
+                  <span class="input-group__affix">per kg</span>
+                }
+              </div>
+            </app-form-field>
+          }
+        </div>
+      </fieldset>
+
+      <fieldset class="form-section">
+        <legend>Size surcharges</legend>
+        <p class="form-note">Added to the fare by parcel size. Use 0 for no surcharge.</p>
+        <div class="form-grid form-grid--3">
+          @for (fee of surcharges; track fee.name) {
+            <app-form-field [label]="fee.label" [control]="form.controls[fee.name]" [messages]="feeMessages">
+              <div class="input-group">
+                <span class="input-group__affix">LKR</span>
+                <input
+                  appFieldControl
+                  class="input"
+                  type="number"
+                  inputmode="decimal"
+                  min="0"
+                  step="0.01"
+                  [placeholder]="fee.placeholder"
+                  [formControl]="form.controls[fee.name]"
+                />
+              </div>
+            </app-form-field>
+          }
+        </div>
+      </fieldset>
+
+      <fieldset class="form-section">
+        <legend>Express</legend>
         <app-form-field
           label="Express multiplier"
           [control]="form.controls.expressMultiplier"
-          hint="For example 1.25. Leave empty if Express is not offered."
+          hint="Express costs this many times the Standard price: 1.25 means 25% more. Leave empty if Express is not offered on this route."
+          [messages]="expressMessages"
         >
-          <input
-            appFieldControl
-            type="number"
-            min="1"
-            step="0.01"
-            [formControl]="form.controls.expressMultiplier"
-          />
+          <div class="input-group express-input">
+            <input
+              appFieldControl
+              class="input"
+              type="number"
+              inputmode="decimal"
+              min="1"
+              step="0.01"
+              placeholder="e.g. 1.25"
+              [formControl]="form.controls.expressMultiplier"
+            />
+            <span class="input-group__affix">× Standard</span>
+          </div>
         </app-form-field>
-        <app-form-field label="Valid from" [control]="form.controls.validFrom">
-          <input appFieldControl type="date" [formControl]="form.controls.validFrom" />
-        </app-form-field>
-        <app-form-field
-          label="Valid until (not included)"
-          [control]="form.controls.validTo"
-          hint="Leave empty for no end date."
-        >
-          <input appFieldControl type="date" [formControl]="form.controls.validTo" />
-        </app-form-field>
-      </div>
-      @if (form.hasError('endBeforeStart') && form.controls.validTo.touched) {
-        <p class="alert alert--danger small" role="alert">
-          The end date must be after the start date.
-        </p>
-      }
-      <app-error-alert [error]="saveError()" />
-      <div class="form-actions">
-        <button class="btn btn-primary" type="submit" [disabled]="saving()">
-          {{ saving() ? 'Saving…' : editing() ? 'Save changes' : 'Add rate card' }}
-        </button>
-        @if (editing()) {
-          <button class="btn" type="button" (click)="cancelEdit()">Cancel</button>
-        }
-      </div>
-    </form>
+      </fieldset>
 
-    <section class="stack" aria-label="Rate cards">
-      @if (loading()) {
-        <app-spinner label="Loading rate cards" />
-      } @else if (loadError(); as error) {
-        <app-error-alert [error]="error" [retryable]="true" (retry)="load()" />
-      } @else if (cards().length === 0) {
-        <app-empty-state
-          heading="No rate cards yet"
-          message="Add zones first, then price the routes between them."
-        />
-      } @else {
-        <div class="table-wrap">
-          <table class="table">
-            <caption class="visually-hidden">
-              Rate cards
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">Route</th>
-                <th scope="col">Fees</th>
-                <th scope="col">Period</th>
-                <th scope="col">Status</th>
-                <th scope="col"><span class="visually-hidden">Actions</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (card of cards(); track card.id) {
-                <tr [class.inactive-row]="!card.active">
-                  <td>
-                    {{ zoneName(card.originZoneId) }} → {{ zoneName(card.destinationZoneId) }}
-                  </td>
-                  <td>
-                    {{ card.baseFee | money }} + {{ card.perKgFee | money }}/kg
-                    <div class="muted small">
-                      S {{ card.smallSurcharge }} · M {{ card.mediumSurcharge }} · L
-                      {{ card.largeSurcharge }} · Express
-                      {{ card.expressMultiplier ? '×' + card.expressMultiplier : 'off' }}
-                    </div>
-                  </td>
-                  <td class="small">{{ card.validFrom }} → {{ card.validTo || 'open' }}</td>
-                  <td><app-status-badge [status]="card.active ? 'ACTIVE' : 'INACTIVE'" /></td>
-                  <td>
-                    <div class="row-actions">
-                      <button type="button" class="btn btn-sm" (click)="edit(card)">Edit</button>
-                      @if (card.active) {
-                        <button
-                          type="button"
-                          class="btn btn-sm btn-danger"
-                          (click)="deactivate(card)"
-                        >
-                          Deactivate
-                        </button>
-                      }
-                    </div>
-                  </td>
-                </tr>
-              }
-            </tbody>
-          </table>
+      <fieldset class="form-section">
+        <legend>Validity</legend>
+        <div class="form-grid">
+          <app-form-field label="Starts on" [control]="form.controls.validFrom" [messages]="startMessages">
+            <input appFieldControl class="input" type="date" [formControl]="form.controls.validFrom" />
+          </app-form-field>
+          <div>
+            <app-form-field
+              label="Ends on"
+              [control]="form.controls.validTo"
+              hint="The card stops applying at the start of this day. Leave empty to keep it running."
+            >
+              <input appFieldControl class="input" type="date" [formControl]="form.controls.validTo" />
+            </app-form-field>
+            @if (rangeError(); as message) {
+              <p class="field__error range-error" role="alert">{{ message }}</p>
+            }
+          </div>
         </div>
-      }
-    </section>
-  </div>
-  <app-confirm-dialog />
-</div>
+      </fieldset>
+
+      <section class="effect" aria-labelledby="card-effect-title" aria-live="polite">
+        <h3 class="effect__title" id="card-effect-title">What customers pay on this card</h3>
+        @if (examples().length > 0) {
+          <dl class="effect__rows">
+            @for (example of examples(); track example.label) {
+              <div class="effect__row">
+                <dt>A {{ example.label }}</dt>
+                <dd>{{ example.text }}</dd>
+              </div>
+            }
+          </dl>
+        } @else {
+          <p class="form-note">Enter the base fare and the price per kg to see example prices.</p>
+        }
+      </section>
+    </div>
+
+    <div class="dialog__foot">
+      <button type="button" class="btn btn-ghost" (click)="closeDialog()">Cancel</button>
+      <button
+        class="btn btn-primary"
+        type="submit"
+        [disabled]="saving()"
+        [attr.aria-busy]="saving() ? 'true' : null"
+      >
+        {{ saving() ? 'Saving' : editing() ? 'Save changes' : 'Save rate card' }}
+      </button>
+    </div>
+  </form>
+</dialog>
+
+<app-confirm-dialog />

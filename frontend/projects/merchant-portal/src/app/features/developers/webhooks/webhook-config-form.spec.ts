@@ -26,6 +26,24 @@ describe('WebhookConfigForm', () => {
     return label.querySelector('input') as HTMLInputElement;
   }
 
+  const ALL = 'All events';
+  const CHOSEN = 'Only the events I choose';
+
+  function choice(fixture: ComponentFixture<unknown>, title: string): HTMLInputElement {
+    const option = Array.from(element(fixture).querySelectorAll('label.option')).find(
+      (candidate) => candidate.querySelector('.option__title')?.textContent?.trim() === title,
+    );
+    if (!option) {
+      throw new Error(`No option titled "${title}"`);
+    }
+    return option.querySelector('input') as HTMLInputElement;
+  }
+
+  function choose(fixture: ComponentFixture<unknown>, title: string): void {
+    choice(fixture, title).click();
+    fixture.detectChanges();
+  }
+
   function submit(fixture: ComponentFixture<unknown>): void {
     query<HTMLFormElement>(fixture, 'form').dispatchEvent(new Event('submit'));
     fixture.detectChanges();
@@ -38,16 +56,21 @@ describe('WebhookConfigForm', () => {
       const fixture = create();
 
       expect(inputByLabel(fixture, 'Endpoint URL').value).toBe('');
+      expect(inputByLabel(fixture, 'Endpoint URL').placeholder).toBe(
+        'e.g. https://shop.example.com/swiftdrop/webhook',
+      );
       expect(checkbox(fixture, 'Active').checked).toBeTrue();
-      expect(checkbox(fixture, 'All events').checked).toBeTrue();
-      expect(checkbox(fixture, 'parcel.created').disabled).toBeTrue();
+      expect(choice(fixture, ALL).checked).toBeTrue();
+      expect(choice(fixture, CHOSEN).checked).toBeFalse();
+      expect(element(fixture).querySelector('.events')).toBeNull();
       expect(query(fixture, 'button[type="submit"]').textContent).toContain(
         'Save and create signing secret',
       );
     });
 
-    it('lists exactly the events the backend allows', () => {
+    it('lists exactly the events the backend allows once the merchant wants to choose', () => {
       const fixture = create();
+      choose(fixture, CHOSEN);
 
       const types = Array.from(element(fixture).querySelectorAll('.events code')).map(
         (code) => code.textContent,
@@ -65,12 +88,27 @@ describe('WebhookConfigForm', () => {
       ]);
     });
 
+    it('says what each event means in a plain sentence', () => {
+      const fixture = create();
+      choose(fixture, CHOSEN);
+
+      const first = query(fixture, '.events label');
+      expect(first.textContent).toContain('Order booked');
+      expect(first.querySelector('small')?.textContent).toBe(
+        'A new order is accepted and gets its tracking number.',
+      );
+      const items = element(fixture).querySelectorAll('.events label');
+      items.forEach((item) => expect(item.querySelector('small')?.textContent).toMatch(/\.$/));
+    });
+
     it('requires a URL', () => {
       const fixture = create();
 
       submit(fixture);
 
-      expect(element(fixture).textContent).toContain('Enter the URL that should receive events.');
+      expect(element(fixture).textContent).toContain(
+        'Enter the address that should receive events, for example https://shop.example.com/swiftdrop/webhook.',
+      );
       expect(document.activeElement).toBe(inputByLabel(fixture, 'Endpoint URL'));
       expect(emitted).toEqual([]);
     });
@@ -82,6 +120,18 @@ describe('WebhookConfigForm', () => {
       submit(fixture);
 
       expect(element(fixture).textContent).toContain('Enter a full https:// address');
+      expect(emitted).toEqual([]);
+    });
+
+    it('rejects a plain http address', () => {
+      const fixture = create();
+
+      type(inputByLabel(fixture, 'Endpoint URL'), 'http://shop.example.com/hooks');
+      submit(fixture);
+
+      expect(element(fixture).textContent).toContain(
+        'for example https://shop.example.com/swiftdrop/webhook',
+      );
       expect(emitted).toEqual([]);
     });
 
@@ -130,8 +180,7 @@ describe('WebhookConfigForm', () => {
   describe('choosing events', () => {
     /** Turns "all events" off and ticks the given events, as a user would. */
     function pickEvents(fixture: ComponentFixture<WebhookConfigForm>, ...types: string[]): void {
-      checkbox(fixture, 'All events').click();
-      fixture.detectChanges();
+      choose(fixture, CHOSEN);
       for (const eventType of types) {
         checkbox(fixture, eventType).click();
       }
@@ -140,12 +189,12 @@ describe('WebhookConfigForm', () => {
     it('lets the user pick specific events once "all events" is off', () => {
       const fixture = create();
       type(inputByLabel(fixture, 'Endpoint URL'), 'https://shop.example.com/hooks');
-      expect(checkbox(fixture, 'parcel.created').disabled).toBeTrue();
+      expect(element(fixture).querySelector('.events')).toBeNull();
 
       pickEvents(fixture, 'parcel.status.delivered', 'parcel.created');
       submit(fixture);
 
-      expect(checkbox(fixture, 'parcel.created').disabled).toBeFalse();
+      expect(element(fixture).querySelector('.events')).not.toBeNull();
       expect(emitted[0].events).toEqual(['parcel.created', 'parcel.status.delivered']);
     });
 
@@ -154,7 +203,7 @@ describe('WebhookConfigForm', () => {
       type(inputByLabel(fixture, 'Endpoint URL'), 'https://shop.example.com/hooks');
       pickEvents(fixture, 'parcel.cancelled');
 
-      checkbox(fixture, 'All events').click();
+      choose(fixture, ALL);
       submit(fixture);
 
       expect(emitted[0].events).toEqual(['*']);
@@ -195,7 +244,7 @@ describe('WebhookConfigForm', () => {
 
       expect(inputByLabel(fixture, 'Endpoint URL').value).toBe('https://old.example.com/hook');
       expect(checkbox(fixture, 'Active').checked).toBeFalse();
-      expect(checkbox(fixture, 'All events').checked).toBeFalse();
+      expect(choice(fixture, CHOSEN).checked).toBeTrue();
       expect(checkbox(fixture, 'parcel.created').checked).toBeTrue();
       expect(checkbox(fixture, 'parcel.cancelled').checked).toBeTrue();
       expect(checkbox(fixture, 'parcel.status.delivered').checked).toBeFalse();
@@ -205,8 +254,8 @@ describe('WebhookConfigForm', () => {
     it('shows "all events" for a catch-all subscription', () => {
       const fixture = create(aConfiguredWebhook({ events: ['*'] }));
 
-      expect(checkbox(fixture, 'All events').checked).toBeTrue();
-      expect(checkbox(fixture, 'parcel.created').checked).toBeFalse();
+      expect(choice(fixture, ALL).checked).toBeTrue();
+      expect(element(fixture).querySelector('.events')).toBeNull();
     });
 
     it('ignores events it does not know about when saving', () => {

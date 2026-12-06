@@ -40,10 +40,10 @@ describe('OrderDetailPage', () => {
     return fixture;
   }
 
-  /** The text of the label/value pairs of the first `<dl>` of the section with the given heading. */
+  /** Label/value pairs of the `<dl>` inside the section with the given heading. */
   function pairs(fixture: ComponentFixture<OrderDetailPage>, heading: string): Map<string, string> {
     const section = Array.from(element(fixture).querySelectorAll('section')).find(
-      (candidate) => candidate.querySelector('h2')?.textContent === heading,
+      (candidate) => candidate.querySelector('h2')?.textContent?.trim() === heading,
     );
     const terms = Array.from(section?.querySelectorAll('dt') ?? []);
     return new Map(
@@ -53,6 +53,9 @@ describe('OrderDetailPage', () => {
       ]),
     );
   }
+
+  const text = (fixture: ComponentFixture<OrderDetailPage>) =>
+    (element(fixture).textContent ?? '').replace(/\s+/g, ' ');
 
   it('loads the order named by the route and shows a loading state meanwhile', () => {
     const fixture = create('abc');
@@ -76,64 +79,78 @@ describe('OrderDetailPage', () => {
     expect(element(fixture).querySelector('h1')?.textContent).toContain('SD24000999');
   });
 
-  it('shows the tracking number and status in the heading', () => {
+  it('makes the tracking number the heading, with the status and the order type beside it', () => {
     const fixture = show(anOrderDetail({ status: 'IN_TRANSIT' }));
 
-    const heading = element(fixture).querySelector('h1');
-    expect(heading?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Order SD24000123');
-    expect(element(fixture).querySelector('.page__header app-status-badge')?.textContent).toContain(
-      'In transit',
+    expect(element(fixture).querySelectorAll('h1').length).toBe(1);
+    expect(element(fixture).querySelector('h1')?.textContent?.trim()).toBe('SD24000123');
+    const badges = element(fixture).querySelector('.detail__badges')?.textContent ?? '';
+    expect(badges).toContain('In transit');
+    expect(badges).toContain('Live order');
+    expect(text(fixture)).not.toContain('IN_TRANSIT');
+  });
+
+  it('shows the fee, the reference, the order type, the source and the times in Sri Lanka format', () => {
+    const fixture = show();
+
+    expect(element(fixture).querySelector('.detail__fee')?.textContent?.trim()).toBe('LKR 450.00');
+    const facts = pairs(fixture, 'Delivery fee');
+    expect(facts.get('Your reference')).toContain('ORDER-1001');
+    expect(facts.get('Order type')).toBe('Live order');
+    expect(facts.get('Source')).toBe('Created in this portal');
+    expect(facts.get('Created')).toBe('30 Oct 2026, 1:30 pm');
+    expect(facts.get('Last updated')).toBe('30 Oct 2026, 2:30 pm');
+  });
+
+  it('says in words that an order came through the API', () => {
+    const fixture = show(anOrderDetail({ source: 'API' }));
+
+    expect(pairs(fixture, 'Delivery fee').get('Source')).toBe('Created through the API');
+  });
+
+  it('never prints the tracking URL, but copies it and opens the public tracking page', () => {
+    const fixture = show();
+
+    expect(text(fixture)).not.toContain('localhost');
+    expect(text(fixture)).not.toContain('http');
+    const open = Array.from(element(fixture).querySelectorAll<HTMLAnchorElement>('a')).find((a) =>
+      a.textContent?.includes('Open public tracking'),
     );
-    expect(element(fixture).querySelector('app-status-badge[status="SANDBOX"]')).toBeNull();
-  });
-
-  it('shows the summary with the fee, the source and the times', () => {
-    const fixture = show();
-
-    const summary = pairs(fixture, 'Summary');
-    expect(summary.get('Tracking number')).toContain('SD24000123');
-    expect(summary.get('Your reference')).toContain('ORDER-1001');
-    expect(summary.get('Environment')).toBe('Live');
-    expect(summary.get('Created through')).toBe('Merchant portal');
-    expect(summary.get('Delivery fee')).toBe('LKR 450.00');
-    expect(summary.get('Created')).toMatch(/Oct 30, 2026.*\(.+\)/);
-    expect(summary.get('Last updated')).toMatch(/Oct 30, 2026.*\(.+\)/);
-  });
-
-  it('links to the public tracking page and offers copy buttons for the identifiers', () => {
-    const fixture = show();
-
-    const link = element(fixture).querySelector<HTMLAnchorElement>('section dd a');
-    expect(link?.href).toBe('http://localhost:4200/track/SD24000123');
-    expect(link?.target).toBe('_blank');
-    expect(link?.rel).toContain('noopener');
+    expect(open?.getAttribute('href')).toBe('/track/SD24000123');
+    expect(open?.target).toBe('_blank');
+    expect(open?.rel).toContain('noopener');
     expect(
       Array.from(element(fixture).querySelectorAll('app-copy-button')).map((b) =>
         b.textContent?.trim(),
       ),
-    ).toEqual(['Copy number', 'Copy link', 'Copy reference']);
+    ).toEqual(['Copy tracking link', 'Copy', 'Copy order ID']);
   });
 
-  it('shows recipient, both addresses, parcel and notes', () => {
+  it('keeps the internal id in a closed Technical details disclosure, cut to 8 characters', () => {
     const fixture = show();
-    const text = (element(fixture).textContent ?? '').replace(/\s+/g, ' ');
 
-    expect(pairs(fixture, 'Recipient')).toEqual(
+    const tech = element(fixture).querySelector('details') as HTMLDetailsElement;
+    expect(tech.open).toBeFalse();
+    expect(tech.querySelector('summary')?.textContent).toBe('Technical details');
+    expect(tech.querySelector('.ref')?.textContent).toBe('A1B2C3D4');
+    expect(text(fixture)).not.toContain('a1b2c3d4-0000');
+  });
+
+  it('shows the route, the recipient and the parcel with the weight in kg', () => {
+    const fixture = show();
+
+    expect(pairs(fixture, 'Recipient and parcel')).toEqual(
       new Map([
-        ['Name', 'Nimali Perera'],
+        ['Recipient', 'Nimali Perera'],
         ['Phone', '+94771234567'],
-      ]),
-    );
-    expect(pairs(fixture, 'Parcel')).toEqual(
-      new Map([
         ['Weight', '2.5 kg'],
         ['Size', 'Small'],
-        ['Description', 'Phone case'],
-        ['Notes', 'Call on arrival'],
+        ['What is inside', 'Phone case'],
+        ['Note for the rider', 'Call on arrival'],
       ]),
     );
-    expect(text).toContain('12 Galle Rd Colombo 00300');
-    expect(text).toContain('45 Temple St Kandy 20000');
+    expect(text(fixture)).toContain('12 Galle Rd Colombo 00300');
+    expect(text(fixture)).toContain('45 Temple St Kandy 20000');
   });
 
   it('says so when optional details are missing', () => {
@@ -149,23 +166,21 @@ describe('OrderDetailPage', () => {
       }),
     );
 
-    expect(pairs(fixture, 'Summary').get('Tracking number')).toBe('Not assigned yet');
-    expect(pairs(fixture, 'Summary').get('Delivery fee')).toBe('Not priced yet');
-    expect(pairs(fixture, 'Summary').has('Your reference')).toBeFalse();
-    expect(pairs(fixture, 'Summary').has('Tracking link')).toBeFalse();
-    expect(pairs(fixture, 'Parcel').get('Description')).toBe('Not provided');
-    expect(pairs(fixture, 'Parcel').get('Notes')).toBe('None');
-    expect(pairs(fixture, 'Parcel').get('Size')).toBe('Large');
-    expect(element(fixture).querySelector('h1')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-      'Order',
-    );
+    expect(element(fixture).querySelector('h1')?.textContent?.trim()).toBe('Tracking number pending');
+    expect(element(fixture).querySelector('.detail__fee')?.textContent?.trim()).toBe('Not priced yet');
+    expect(pairs(fixture, 'Delivery fee').has('Your reference')).toBeFalse();
+    expect(pairs(fixture, 'Recipient and parcel').get('What is inside')).toBe('Not given');
+    expect(pairs(fixture, 'Recipient and parcel').get('Note for the rider')).toBe('None');
+    expect(pairs(fixture, 'Recipient and parcel').get('Size')).toBe('Large');
+    expect(text(fixture)).not.toContain('Open public tracking');
   });
 
-  it('marks a sandbox order', () => {
+  it('marks a test order in words', () => {
     const fixture = show(anOrderDetail({ sandbox: true }));
 
-    expect(element(fixture).querySelector('.page__header')?.textContent).toContain('Sandbox');
-    expect(pairs(fixture, 'Summary').get('Environment')).toBe('Sandbox (simulated)');
+    expect(element(fixture).querySelector('.detail__badges')?.textContent).toContain('Test order');
+    expect(pairs(fixture, 'Delivery fee').get('Order type')).toBe('Test order');
+    expect(element(fixture).querySelector('.alert--info')?.textContent).toContain('This is a test order');
   });
 
   it('shows the failure reason prominently', () => {
@@ -179,10 +194,10 @@ describe('OrderDetailPage', () => {
   });
 
   it('shows no failure notice for orders that have not failed', () => {
-    expect(element(show()).querySelector('.alert')).toBeNull();
+    expect(element(show()).querySelector('.alert--danger')).toBeNull();
   });
 
-  it('shows the status history as a timeline, oldest first, ending with the current status', () => {
+  it('shows the status history as a timeline, newest first, starting with the current status', () => {
     const fixture = show(
       anOrderDetail({
         status: 'IN_TRANSIT',
@@ -200,15 +215,15 @@ describe('OrderDetailPage', () => {
 
     const steps = Array.from(element(fixture).querySelectorAll('app-order-timeline li'));
     expect(steps.length).toBe(2);
-    expect(steps[0].textContent).toContain('Created');
-    expect(steps[1].textContent).toContain('In transit');
-    expect(steps[1].textContent).toContain('Current status');
+    expect(steps[0].textContent).toContain('In transit');
+    expect(steps[0].textContent).toContain('Current status');
+    expect(steps[1].textContent).toContain('Created');
   });
 
   it('links back to the orders list', () => {
     const fixture = show();
 
-    expect(element(fixture).querySelector('.back-link')?.getAttribute('href')).toBe('/orders');
+    expect(element(fixture).querySelector('.detail__back')?.getAttribute('href')).toBe('/orders');
   });
 
   it('shows a not-found state when the order does not exist or belongs to someone else', () => {

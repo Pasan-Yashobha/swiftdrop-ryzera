@@ -28,6 +28,29 @@ import { normalizePhone } from '../../shared/util/phone';
   imports: [ReactiveFormsModule, FormField, FieldControl, ErrorAlert],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './merchant-form.html',
+  styles: `
+    :host {
+      display: block;
+    }
+    .merchant-form {
+      display: grid;
+      gap: var(--space-7);
+    }
+    .merchant-form__note {
+      margin: 0 0 calc(-1 * var(--space-5));
+      color: var(--color-text-muted);
+      font-size: var(--text-sm);
+    }
+    .merchant-form__errors {
+      margin: 0;
+      padding-left: 1.1rem;
+    }
+    @media (max-width: 35.99rem) {
+      .form-actions > .btn {
+        flex: 1 1 100%;
+      }
+    }
+  `,
 })
 export class MerchantForm {
   /** Existing details to edit; leave null to start empty. */

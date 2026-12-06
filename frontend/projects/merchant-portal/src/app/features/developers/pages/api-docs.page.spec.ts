@@ -58,7 +58,7 @@ describe('ApiDocsPage', () => {
     it('links to every section, in reading order', async () => {
       const { root } = await open();
 
-      const links = Array.from(root.querySelectorAll<HTMLAnchorElement>('.toc a'));
+      const links = Array.from(root.querySelectorAll<HTMLAnchorElement>('.toc__list a'));
       expect(links.map((link) => link.textContent?.trim())).toEqual(
         DOC_SECTIONS.map((section) => section.title),
       );
@@ -103,7 +103,7 @@ describe('ApiDocsPage', () => {
       toggle.click();
       harness.detectChanges();
 
-      const link = Array.from(root.querySelectorAll<HTMLAnchorElement>('.toc a')).find(
+      const link = Array.from(root.querySelectorAll<HTMLAnchorElement>('.toc__list a')).find(
         (candidate) => candidate.textContent?.trim() === 'Errors',
       ) as HTMLAnchorElement;
       link.click();
@@ -113,6 +113,15 @@ describe('ApiDocsPage', () => {
       expect(toggle.getAttribute('aria-expanded')).toBe('false');
       expect(TestBed.inject(Router).url).toBe('/docs#errors');
       expect(document.activeElement?.id).toBe('errors');
+      expect(link.getAttribute('aria-current')).toBe('location');
+      expect(root.querySelectorAll('.toc__list a[aria-current]').length).toBe(1);
+    });
+
+    it('also links to the OpenAPI document from the contents', async () => {
+      const { root } = await open();
+
+      const link = root.querySelector<HTMLAnchorElement>('.toc .toc__openapi');
+      expect(link?.getAttribute('href')).toBe('/api/v1/merchant-api/openapi.yaml');
     });
 
     it('opens at the section named in the address', async () => {
@@ -242,6 +251,65 @@ describe('ApiDocsPage', () => {
       expect(section).toContain('more than 5 minutes');
       expect(section).toContain('X-SwiftDrop-Event-Id');
       expect(section).toContain('occurredAt');
+    });
+
+    it('offers the create-order example in cURL, JavaScript and Python', async () => {
+      const { root } = await open();
+
+      const tablist = Array.from(root.querySelectorAll('[role="tablist"]')).find(
+        (list) => list.getAttribute('aria-label') === 'Language of the create-order example',
+      ) as HTMLElement;
+      const labels = Array.from(tablist.querySelectorAll('[role="tab"]')).map((tab) =>
+        tab.textContent?.trim(),
+      );
+      expect(labels).toEqual(['cURL', 'JavaScript', 'Python']);
+      const panels = tablist.parentElement?.querySelectorAll('pre') ?? [];
+      const code = Array.from(panels).map((pre) => pre.textContent ?? '');
+      expect(code[1]).toContain(`fetch('${location.origin}/api/v1/merchant-api/orders'`);
+      expect(code[1]).toContain('Idempotency-Key');
+      expect(code[2]).toContain(`${location.origin}/api/v1/merchant-api/orders`);
+      expect(code[2]).toContain('requests.post');
+    });
+
+    it('marks the base URL and every code sample as technical, and nothing in the prose', async () => {
+      const { root } = await open();
+
+      for (const pre of Array.from(root.querySelectorAll('pre'))) {
+        expect(pre.closest('[data-technical]')).not.toBeNull();
+      }
+      const base = root.querySelector('.docs__facts [data-technical]');
+      expect(base?.textContent).toContain(`${location.origin}/api/v1`);
+      const prose = Array.from(root.querySelectorAll('.docs__content p:not(.docs__flow)'))
+        .map((paragraph) => {
+          const copy = paragraph.cloneNode(true) as HTMLElement;
+          copy.querySelectorAll('[data-technical]').forEach((node) => node.remove());
+          return copy.textContent ?? '';
+        })
+        .join(' ');
+      expect(prose).not.toMatch(/\b[A-Z]{2,}(?:_[A-Z0-9]+)+\b/);
+      expect(prose).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
+    });
+
+    it('uses stacking tables with a label on every cell', async () => {
+      const { root } = await open();
+
+      const tables = Array.from(root.querySelectorAll('.docs__content table'));
+      expect(tables.length).toBeGreaterThan(3);
+      for (const table of tables) {
+        expect(table.classList).toContain('table--stacked');
+        for (const cell of Array.from(table.querySelectorAll('tbody td'))) {
+          expect(cell.getAttribute('data-label')).toBeTruthy();
+        }
+      }
+    });
+
+    it('opens every section with a one-sentence introduction', async () => {
+      const { root } = await open();
+
+      for (const section of DOC_SECTIONS) {
+        const intro = root.querySelector(`h2#${section.id} + .docs__intro`);
+        expect(intro?.textContent?.trim()).toMatch(/^[A-Z].*\.$/);
+      }
     });
 
     it('offers verification samples for Node.js, Python and Java in tabs', async () => {

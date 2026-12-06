@@ -11,20 +11,19 @@ import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { distinctUntilChanged, filter, map, skip, startWith } from 'rxjs';
 import { AuthService } from './core/auth/auth.service';
 import { ChatWidget } from './features/assistant/chat-widget';
+import { AppFooter } from './layout/app-footer';
 import { AppHeader } from './layout/app-header';
 import { ToastOutlet } from './shared/ui/toast/toast-outlet';
 
 /** Application shell: skip link, header, routed page, footer, the AI assistant and the toast region. */
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, AppHeader, ToastOutlet, ChatWidget],
+  imports: [RouterOutlet, AppHeader, AppFooter, ToastOutlet, ChatWidget],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './app.html',
   styleUrl: './app.css',
 })
 export class App {
-  protected readonly year = new Date().getFullYear();
-
   private readonly main = viewChild<ElementRef<HTMLElement>>('main');
   private readonly router = inject(Router);
   private readonly auth = inject(AuthService);
@@ -36,8 +35,8 @@ export class App {
   });
 
   /**
-   * True for full-screen pages that bring their own layout, so the outer nav header & footer are hidden:
-   * the auth split screens (/login, /signup, ...) and the public tracking page (/track).
+   * True for full-screen pages that bring their own layout, so the outer nav header and footer are hidden:
+   * the auth split screens (/login, /signup, ...). The public tracking page sits inside the shell.
    */
   protected readonly isAuthRoute = toSignal(
     this.router.events.pipe(
@@ -48,6 +47,19 @@ export class App {
     { initialValue: this.checkIsAuth(this.router.url) },
   );
 
+  /** Pages that open with a full-width photo band (the home page) start under the floating header. */
+  protected readonly isFlush = toSignal(
+    this.router.events.pipe(
+      filter((event): event is NavigationEnd => event instanceof NavigationEnd),
+      map((event) => this.checkIsFlush(event.urlAfterRedirects)),
+    ),
+    { initialValue: this.checkIsFlush(this.router.url) },
+  );
+
+  private checkIsFlush(url: string): boolean {
+    return (url || '').split(/[?#]/)[0] === '/welcome';
+  }
+
   private checkIsAuth(url: string): boolean {
     const clean = (url || '').split(/[?#]/)[0];
     return (
@@ -55,8 +67,7 @@ export class App {
       clean === '/signup' ||
       clean === '/forgot-password' ||
       clean === '/reset-password' ||
-      clean === '/track' ||
-      clean.startsWith('/track/')
+      clean === '/auth/callback'
     );
   }
 

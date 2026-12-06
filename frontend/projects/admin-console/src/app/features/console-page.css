@@ -1,0 +1,125 @@
+/*
+ * Layout shared by the list pages of the console (users, merchants, audit log, webhook deliveries, system status).
+ * Everything else comes from the shared stylesheet (.page, .page-head, .toolbar, .table, .badge, .alert, .empty).
+ */
+
+:host {
+  display: block;
+}
+
+.page {
+  padding-top: 0;
+}
+
+.page-head h1 {
+  font-size: var(--text-3xl);
+}
+
+.page-head__count {
+  margin-top: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.page-head__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* Filters sit on a white panel, so they read as one control group above the list. */
+.filters {
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.filters .toolbar__search {
+  flex: 2 1 16rem;
+}
+
+.filters .toolbar__actions .btn {
+  min-height: 3rem;
+}
+
+.filters__error {
+  flex-basis: 100%;
+}
+
+/* A person or business in the first column: name on top, a quieter second line below. */
+.entity {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.entity .avatar {
+  width: 2.25rem;
+  height: 2.25rem;
+  font-size: var(--text-xs);
+}
+
+.entity__text {
+  display: grid;
+  min-width: 0;
+  line-height: 1.35;
+  text-align: left;
+}
+
+.entity__name {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.entity__sub {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.quiet {
+  color: var(--color-text-muted);
+}
+
+.table td,
+.table th {
+  vertical-align: middle;
+}
+
+.table__actions {
+  justify-content: flex-end;
+}
+
+.table__actions .btn,
+.table__actions select {
+  min-height: 2.75rem;
+}
+
+.row-link {
+  cursor: pointer;
+}
+
+.list-foot {
+  margin-top: var(--space-4);
+}
+
+.list-note {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+@container (max-width: 40rem) {
+  .table--stacked .table__actions {
+    flex: 1;
+  }
+
+  .table--stacked .table__actions .btn,
+  .table--stacked .table__actions select {
+    flex: 1 1 auto;
+  }
+
+  .entity__text {
+    text-align: left;
+  }
+}

@@ -1,102 +1,297 @@
 <div class="page">
-  <div class="page__header">
+  <header class="page-head">
     <div>
-      <p class="rb-eyebrow">Documents</p>
       <h1>Receipts</h1>
-      <p class="page__lead">Every delivery receipt issued by SwiftDrop.</p>
+      <p class="page-head__lead">
+        Every delivery receipt SwiftDrop has issued, newest first. A receipt is created when a parcel is delivered.
+      </p>
+      <p class="page-head__count" aria-live="polite">{{ countLabel() }}</p>
     </div>
-  </div>
+  </header>
+
+  @if (loading() && !page()) {
+    <app-table-skeleton label="Loading receipts" [rows]="6" [columns]="5" />
+  } @else if (error(); as loadError) {
+    <app-error-alert
+      heading="We could not load the receipts"
+      [error]="loadError"
+      [retryable]="true"
+      (retry)="load(pageInfo()?.page ?? 0)"
+    />
+  } @else if (page(); as page) {
+    @if (page.items.length === 0) {
+      <app-empty-state
+        icon="receipt"
+        heading="No receipts yet"
+        message="A receipt appears here as soon as a parcel is delivered."
+      />
+    } @else {
+      <form class="toolbar filters" role="search" aria-label="Filter receipts" [formGroup]="filters" novalidate>
+        <div class="filter toolbar__search">
+          <label class="field__label" for="receipt-search">Receipt or tracking number</label>
+          <input
+            id="receipt-search"
+            class="input"
+            type="search"
+            formControlName="search"
+            placeholder="e.g. RCP-65989125 or SD260313L929Y"
+            autocomplete="off"
+            autocapitalize="characters"
+            spellcheck="false"
+            enterkeyhint="search"
+          />
+        </div>
+        <div class="filter">
+          <label class="field__label" for="receipt-from">Delivered from</label>
+          <input id="receipt-from" class="input" type="date" formControlName="from" />
+        </div>
+        <div class="filter">
+          <label class="field__label" for="receipt-to">Delivered until</label>
+          <input
+            id="receipt-to"
+            class="input"
+            type="date"
+            formControlName="to"
+            [attr.aria-invalid]="rangeInvalid() ? 'true' : null"
+            [attr.aria-describedby]="rangeInvalid() ? 'receipt-range-error' : null"
+          />
+        </div>
+        @if (hasFilters()) {
+          <div class="toolbar__actions">
+            <button type="button" class="btn btn-ghost" (click)="clearFilters()">Clear filters</button>
+          </div>
+        }
+        @if (rangeInvalid()) {
+          <p class="filter__error filters__error" id="receipt-range-error" role="alert">
+            Choose an end date on or after the start date.
+          </p>
+        }
+        <p class="list-note filters__note">Search and dates filter the receipts on this page.</p>
+      </form>
+
+      @if (visible().length === 0) {
+        <app-empty-state
+          icon="search"
+          heading="No receipts match"
+          message="Check the number, or widen the dates. Older receipts may be on the next page."
+        >
+          <button type="button" class="btn btn-secondary" (click)="clearFilters()">Clear filters</button>
+        </app-empty-state>
+      } @else {
+        <div
+          class="table-wrap"
+          role="region"
+          aria-label="Receipts"
+          tabindex="0"
+          [attr.aria-busy]="loading() ? 'true' : null"
+        >
+          <table class="table table--stacked">
+            <caption class="visually-hidden">
+              Receipts, newest first
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Receipt</th>
+                <th scope="col">Tracking number</th>
+                <th scope="col">Delivered</th>
+                <th scope="col" class="num">Total</th>
+                <th scope="col"><span class="visually-hidden">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (receipt of visible(); track receipt.id) {
+                <tr>
+                  <th scope="row"><span class="ref nowrap">{{ number(receipt.receiptNo) }}</span></th>
+                  <td data-label="Tracking number"><span class="ref">{{ receipt.trackingNumber }}</span></td>
+                  <td data-label="Delivered"><span class="nowrap">{{ dateTime(receipt.deliveredAt) }}</span></td>
+                  <td data-label="Total" class="num">
+                    <span class="nowrap">{{ receipt.totalAmount | money: receipt.currency }}</span>
+                  </td>
+                  <td data-label="Actions">
+                    <div class="table__actions">
+                      <button
+                        #viewButton
+                        type="button"
+                        class="btn btn-ghost btn-sm"
+                        (click)="open(receipt, viewButton)"
+                      >
+                        <app-icon name="eye" />
+                        View <span class="visually-hidden">receipt {{ number(receipt.receiptNo) }}</span>
+                      </button>
+                      <button
+                        type="button"
+                        class="btn btn-secondary btn-sm"
+                        [disabled]="downloading() === receipt.id"
+                        [attr.aria-busy]="downloading() === receipt.id ? 'true' : null"
+                        (click)="download(receipt)"
+                      >
+                        @if (downloading() === receipt.id) {
+                          <app-icon class="spin" name="loader" />
+                          Preparing PDF
+                        } @else {
+                          <app-icon name="download" />
+                          Download PDF
+                        }
+                        <span class="visually-hidden">of receipt {{ number(receipt.receiptNo) }}</span>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+
+      @if (pageInfo(); as info) {
+        @if (info.totalPages > 1) {
+          <app-pagination class="list-foot" [info]="info" (pageChange)="load($event)" />
+        }
+      }
+    }
+  }
 
   @if (showTestForm) {
-    <details class="card dev-panel">
-      <summary>Create a test receipt (development only)</summary>
-      <form class="stack" [formGroup]="testForm" (ngSubmit)="createTestReceipt()" novalidate>
-        <p class="alert alert--info small">
-          Stands in for the parcel.status.delivered event until the Parcel service publishes it. The
-          customer id must be the customer's Identity user id.
+    <details class="dev-panel">
+      <summary>
+        <app-icon class="dev-panel__chevron" name="chevron-right" />
+        Create a test receipt
+        <span class="badge badge--neutral">Development only</span>
+      </summary>
+      <form class="dev-panel__body" [formGroup]="testForm" (ngSubmit)="createTestReceipt()" novalidate>
+        <p class="form-note">
+          Creates a receipt the way a delivered parcel would. Development builds only; it is not offered to staff on
+          the live console.
         </p>
-        <div class="grid-2">
-          <app-form-field label="Customer id" [control]="testForm.controls.customerId">
-            <input appFieldControl type="text" [formControl]="testForm.controls.customerId" />
+        <div class="form-grid">
+          <app-form-field
+            label="Customer account reference"
+            [control]="testForm.controls.customerId"
+            hint="The full reference of the customer's account; the receipt shows up in their app."
+            [messages]="customerMessages"
+          >
+            <input
+              appFieldControl
+              class="input"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Paste the full reference"
+              [formControl]="testForm.controls.customerId"
+            />
           </app-form-field>
-          <app-form-field label="Tracking number" [control]="testForm.controls.trackingNumber">
-            <input appFieldControl type="text" [formControl]="testForm.controls.trackingNumber" />
+          <app-form-field
+            label="Tracking number"
+            [control]="testForm.controls.trackingNumber"
+            [messages]="trackingMessages"
+          >
+            <input
+              appFieldControl
+              class="input"
+              type="text"
+              autocomplete="off"
+              autocapitalize="characters"
+              spellcheck="false"
+              placeholder="e.g. SD-1234-5678"
+              [formControl]="testForm.controls.trackingNumber"
+            />
           </app-form-field>
           @for (field of amountFields; track field.name) {
-            <app-form-field [label]="field.label" [control]="testForm.controls[field.name]">
-              <input
-                appFieldControl
-                type="number"
-                min="0"
-                step="0.01"
-                [formControl]="testForm.controls[field.name]"
-              />
+            <app-form-field [label]="field.label" [control]="testForm.controls[field.name]" [messages]="amountMessages">
+              <div class="input-group">
+                <span class="input-group__affix">LKR</span>
+                <input
+                  appFieldControl
+                  class="input"
+                  type="number"
+                  inputmode="decimal"
+                  min="0"
+                  step="0.01"
+                  [placeholder]="field.placeholder"
+                  [formControl]="testForm.controls[field.name]"
+                />
+              </div>
             </app-form-field>
           }
         </div>
-        <p class="muted small">Total {{ total() | money }} = charges − discount.</p>
-        <app-error-alert [error]="createError()" />
+        <p class="dev-total" aria-live="polite">
+          <span>Receipt total</span>
+          <strong>{{ total() | money }}</strong>
+        </p>
+        @if (total() < 0) {
+          <p class="field__error" role="alert">The discount is larger than the charges. Lower the discount.</p>
+        }
+        <app-error-alert heading="The test receipt was not created" [error]="createError()" />
         <div class="form-actions">
-          <button class="btn btn-primary" type="submit" [disabled]="creating() || total() < 0">
-            {{ creating() ? 'Creating…' : 'Create receipt' }}
+          <button
+            class="btn btn-dark"
+            type="submit"
+            [disabled]="creating() || total() < 0"
+            [attr.aria-busy]="creating() ? 'true' : null"
+          >
+            {{ creating() ? 'Creating' : 'Create receipt' }}
           </button>
         </div>
       </form>
     </details>
   }
-
-  @if (loading()) {
-    <app-spinner label="Loading receipts" />
-  } @else if (error(); as error) {
-    <app-error-alert [error]="error" [retryable]="true" (retry)="load(0)" />
-  } @else if (page(); as page) {
-    @if (page.items.length === 0) {
-      <app-empty-state
-        heading="No receipts yet"
-        message="A receipt appears here after a parcel is delivered."
-      />
-    } @else {
-      <div class="table-wrap">
-        <table class="table">
-          <caption class="visually-hidden">
-            Receipts
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col">Receipt</th>
-              <th scope="col">Tracking number</th>
-              <th scope="col">Delivered</th>
-              <th scope="col">Total</th>
-              <th scope="col"><span class="visually-hidden">PDF</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (receipt of page.items; track receipt.id) {
-              <tr>
-                <td class="mono">{{ receipt.receiptNo }}</td>
-                <td class="mono">{{ receipt.trackingNumber }}</td>
-                <td>{{ receipt.deliveredAt | date: 'd MMM y, HH:mm' : '+0530' }}</td>
-                <td>{{ receipt.totalAmount | money: receipt.currency }}</td>
-                <td>
-                  <button
-                    type="button"
-                    class="btn btn-sm"
-                    [disabled]="downloading() === receipt.id"
-                    (click)="download(receipt)"
-                  >
-                    {{ downloading() === receipt.id ? 'Downloading…' : 'Download PDF' }}
-                  </button>
-                </td>
-              </tr>
-            }
-          </tbody>
-        </table>
-      </div>
-      @if (pageInfo(); as info) {
-        @if (info.totalPages > 1) {
-          <app-pagination [info]="info" (pageChange)="load($event)" />
-        }
-      }
-    }
-  }
 </div>
+
+<dialog
+  #detailDialog
+  class="dialog dialog--sections doc-dialog"
+  aria-labelledby="receipt-dialog-title"
+  (close)="onDetailClosed()"
+>
+  @if (selected(); as receipt) {
+    <div class="dialog__head">
+      <div class="dialog__title-block">
+        <p class="dialog__eyebrow">Receipt</p>
+        <h2 id="receipt-dialog-title" class="ref">{{ number(receipt.receiptNo) }}</h2>
+      </div>
+      <button type="button" class="icon-btn dialog__close" (click)="closeDetail()">
+        <app-icon name="x" />
+        <span class="visually-hidden">Close</span>
+      </button>
+    </div>
+    <div class="dialog__body">
+      <dl class="details doc-facts">
+        <dt>Tracking number</dt>
+        <dd><span class="ref">{{ receipt.trackingNumber }}</span></dd>
+        <dt>Delivered</dt>
+        <dd>{{ dateTime(receipt.deliveredAt) }}</dd>
+        <dt>Receipt issued</dt>
+        <dd>{{ dateTime(receipt.generatedAt) }}</dd>
+      </dl>
+      <p class="doc-total">
+        <span>Total paid</span>
+        <strong>{{ receipt.totalAmount | money: receipt.currency }}</strong>
+      </p>
+      <app-technical-details
+        [items]="[
+          { label: 'Full receipt number', value: receipt.receiptNo },
+          { label: 'Receipt reference', value: receipt.id },
+          { label: 'Parcel reference', value: receipt.parcelId },
+        ]"
+      />
+    </div>
+    <div class="dialog__foot">
+      <button type="button" class="btn btn-ghost" (click)="closeDetail()">Close</button>
+      <button
+        type="button"
+        class="btn btn-primary"
+        [disabled]="downloading() === receipt.id"
+        [attr.aria-busy]="downloading() === receipt.id ? 'true' : null"
+        (click)="download(receipt)"
+      >
+        @if (downloading() === receipt.id) {
+          <app-icon class="spin" name="loader" />
+          Preparing PDF
+        } @else {
+          <app-icon name="download" />
+          Download PDF
+        }
+      </button>
+    </div>
+  }
+</dialog>

@@ -1,10 +1,53 @@
-<footer class="footer">
-  <div class="container footer__content">
-    <p class="footer__text">
-      SwiftDrop Customer App &middot; Reliable on-demand parcel deliveries
-    </p>
-    <p class="footer__copy">
-      &copy; {{ year() }} SwiftDrop Platform. All rights reserved.
-    </p>
+<footer class="site-footer">
+  <div class="container">
+    <div class="site-footer__grid">
+      <div class="site-footer__about">
+        <a class="footer-brand" routerLink="/" aria-label="SwiftDrop home">
+          <svg class="brand-mark" aria-hidden="true" viewBox="0 0 32 32">
+            <path d="M17 4 28 10v12L17 28 6 22V10z" fill="currentColor" />
+            <path class="brand-mark__fold" d="M6 10l11 6 11-6M17 16v12" stroke-width="1.6" fill="none" stroke-linejoin="round" />
+            <path d="M1 12.5h3.5M2.5 16.5H5M0.5 20.5H4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+          </svg>
+          <span class="brand-word">Swift<span>Drop</span></span>
+        </a>
+        <p>Parcel delivery between Colombo, Kandy, Galle and Jaffna, with the price up front and every step on the tracking page.</p>
+      </div>
+
+      <div>
+        <h2>Send</h2>
+        <ul>
+          <li><a routerLink="/book">Book a delivery</a></li>
+          <li><a routerLink="/track">Track a parcel</a></li>
+          <li><a routerLink="/" fragment="faq">Questions</a></li>
+        </ul>
+      </div>
+
+      <div>
+        <h2>Your account</h2>
+        <ul>
+          @if (isAuthenticated()) {
+            <li><a routerLink="/dashboard">Overview</a></li>
+            <li><a routerLink="/history">My deliveries</a></li>
+          } @else {
+            <li><a routerLink="/login">Sign in</a></li>
+            <li><a routerLink="/signup">Create an account</a></li>
+          }
+        </ul>
+      </div>
+
+      <div>
+        <h2>Contact</h2>
+        <ul>
+          <li><a href="mailto:hello@swiftdrop.lk">hello&#64;swiftdrop.lk</a></li>
+          <li class="site-footer__hours">Every day, 8 am to 8 pm</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="site-footer__legal">
+      <span>&copy; {{ year() }} SwiftDrop</span>
+      <span>Colombo, Kandy, Galle and Jaffna</span>
+    </div>
   </div>
+  <p class="site-footer__mark" aria-hidden="true">SWIFTDROP</p>
 </footer>

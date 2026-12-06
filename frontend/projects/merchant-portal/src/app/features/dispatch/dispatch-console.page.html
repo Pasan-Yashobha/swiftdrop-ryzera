@@ -1,447 +1,570 @@
-<div class="dispatch-layout">
-  <!-- Top Header / Navigation Bar (Page 7: SwiftDrop DISPATCH) -->
-  <header class="dispatch-navbar">
-    <div class="navbar-left">
-      <div class="brand-group">
-        <span class="brand-title">Swift<span class="brand-highlight">Drop</span></span>
-        <span class="brand-tag">DISPATCH</span>
-      </div>
-
-      <nav class="nav-links" aria-label="Dispatch Navigation">
-        <button type="button" class="nav-item" [class.nav-item--active]="activeTab() === 'board'"
-          (click)="activeTab.set('board')">
-          Board
-        </button>
-        <button type="button" class="nav-item" [class.nav-item--active]="activeTab() === 'couriers'"
-          (click)="activeTab.set('couriers')">
-          Couriers
-        </button>
-        <button type="button" class="nav-item" [class.nav-item--active]="activeTab() === 'reports'"
-          (click)="activeTab.set('reports')">
-          Reports
-        </button>
-      </nav>
+<div class="page dispatch">
+  <header class="page-head">
+    <div>
+      <h1>Dispatch</h1>
+      <p class="page-head__lead" aria-live="polite">{{ summary() }}</p>
     </div>
-
-    <div class="navbar-right">
-      <div class="stream-indicator" role="status"
-        [attr.title]="streamStatus() === 'live' ? null : 'Live updates are not connected. The board still refreshes every 15 seconds.'"
-        [class.stream-indicator--pending]="streamStatus() === 'connecting' || streamStatus() === 'reconnecting'"
-        [class.stream-indicator--offline]="streamStatus() === 'offline'">
-        <span class="live-dot"></span>
-        <span class="live-text">{{ streamLabel() }}</span>
-      </div>
-      <button type="button" class="btn-refresh" (click)="refreshAll()" title="Refresh data">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-          <polyline points="23 4 23 10 17 10" />
-          <polyline points="1 20 1 14 7 14" />
-          <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-        </svg>
+    <div class="dispatch__head-actions">
+      <p
+        class="dispatch__live"
+        role="status"
+        [class.dispatch__live--on]="streamStatus() === 'live'"
+        [class.dispatch__live--off]="streamStatus() === 'offline'"
+      >
+        @switch (streamStatus()) {
+          @case ('live') {
+            <app-icon name="radio" />
+          }
+          @case ('offline') {
+            <app-icon name="wifi-off" />
+          }
+          @default {
+            <app-icon name="refresh-cw" />
+          }
+        }
+        <span class="dispatch__live-text">{{ streamLabel() }}</span>
+        @if (streamStatus() !== 'live') {
+          <span class="dispatch__live-note">The board still refreshes every 15 seconds.</span>
+        }
+      </p>
+      <button type="button" class="btn btn-secondary" (click)="refreshAll()">
+        <app-icon name="refresh-cw" /> Refresh
       </button>
-      <button type="button" class="btn-auto-assign-header" (click)="openAutoAssignDialog()">
-        Auto-assign all
+      <button
+        type="button"
+        class="btn btn-primary"
+        [disabled]="unassignedParcels().length === 0"
+        (click)="openAutoAssignDialog()"
+      >
+        Assign all automatically
       </button>
-      <a routerLink="/welcome" class="btn-back-hub">
-        Hub
-      </a>
     </div>
   </header>
 
-  <!-- Global Feedback Banners -->
-  @if (errorMessage()) {
-  <div class="alert alert-error">
-    <div class="alert-content">
-      <span class="alert-icon">✕</span>
-      <span>{{ errorMessage() }}</span>
-    </div>
-    <button type="button" class="alert-close" (click)="clearAlerts()">&times;</button>
-  </div>
-  }
-
-  @if (loadError(); as loadFailure) {
-  <div class="alert alert-error" role="alert">
-    <div class="alert-content">
-      <span class="alert-icon">✕</span>
-      <span>{{ loadFailure }}</span>
-    </div>
-  </div>
-  }
-
-  @if (successMessage()) {
-  <div class="alert alert-success">
-    <div class="alert-content">
-      <span class="alert-icon">✓</span>
-      <span>{{ successMessage() }}</span>
-    </div>
-    <button type="button" class="alert-close" (click)="clearAlerts()">&times;</button>
-  </div>
-  }
-
-  <main class="main-content">
-    <!-- Top Summary KPI Metrics Cards (Page 7) -->
-    <section class="kpi-metrics-row">
-      <div class="kpi-card">
-        <span class="kpi-label">UNASSIGNED</span>
-        <span class="kpi-value">{{ unassignedParcels().length }}</span>
+  <div class="dispatch__messages" aria-live="polite">
+    @if (successMessage(); as message) {
+      <div class="alert alert--success dispatch__message">
+        <app-icon name="circle-check" />
+        <p>{{ message }}</p>
+        <button type="button" class="icon-btn" aria-label="Dismiss message" (click)="clearAlerts()">
+          <app-icon name="x" />
+        </button>
       </div>
-      <div class="kpi-card">
-        <span class="kpi-label">ON THE ROAD</span>
-        <span class="kpi-value">{{ getOnTheRoadCount() }}</span>
+    }
+    @if (errorMessage(); as message) {
+      <div class="alert alert--danger dispatch__message" role="alert">
+        <app-icon name="circle-alert" />
+        <p>{{ message }}</p>
+        <button type="button" class="icon-btn" aria-label="Dismiss message" (click)="clearAlerts()">
+          <app-icon name="x" />
+        </button>
       </div>
-      <div class="kpi-card">
-        <span class="kpi-label">FAILED TODAY</span>
-        <span class="kpi-value kpi-value--danger">{{ getFailedCount() }}</span>
-      </div>
-    </section>
+    }
+  </div>
 
-    <!-- TAB 1: BOARD (Main Dispatch Console) -->
-    @if (activeTab() === 'board') {
-    <div class="two-pane-container">
-      <!-- LEFT COLUMN: Waiting for a courier -->
-      <section class="column-panel waiting-column">
-        <div class="column-header">
-          <h2 class="column-title">WAITING FOR A COURIER</h2>
+  <div class="dispatch__board">
+    <!-- Waiting parcels -->
+    <section class="dispatch__panel" aria-labelledby="waiting-heading">
+      <div class="dispatch__panel-head">
+        <h2 id="waiting-heading">Waiting for a courier</h2>
+        @if (loaded().parcels) {
+          <span class="muted small">{{ unassignedParcels().length }} {{ unassignedParcels().length === 1 ? 'parcel' : 'parcels' }}</span>
+        }
+      </div>
+
+      <form class="toolbar dispatch__filters" role="search" aria-label="Filter waiting parcels" (submit)="applyFilters($event)">
+        <div class="field">
+          <label class="field__label" for="filter-area">Pick-up area</label>
+          <input
+            id="filter-area"
+            class="input"
+            type="search"
+            name="area"
+            placeholder="e.g. Colombo"
+            autocomplete="off"
+            enterkeyhint="search"
+            aria-describedby="filter-area-hint"
+            [ngModel]="zoneFilter()"
+            (ngModelChange)="zoneFilter.set($event)"
+          />
+          <p class="field__hint" id="filter-area-hint">Part of the area name is enough.</p>
         </div>
-
-        <!-- Filter Controls -->
-        <div class="filter-strip">
-          <input type="text" [(ngModel)]="zoneFilter" (keyup.enter)="refreshParcels()"
-            placeholder="Zone (e.g. Colombo)" class="route-input" />
-          <select [(ngModel)]="sizeFilter" (change)="refreshParcels()" class="route-select">
-            <option value="">All Sizes</option>
+        <div class="field">
+          <label class="field__label" for="filter-size">Parcel size</label>
+          <select
+            id="filter-size"
+            class="input"
+            name="size"
+            [ngModel]="sizeFilter()"
+            (ngModelChange)="sizeFilter.set($event); refreshParcels()"
+          >
+            <option value="">All sizes</option>
             <option value="SMALL">Small</option>
             <option value="MEDIUM">Medium</option>
             <option value="LARGE">Large</option>
           </select>
-          <button type="button" class="btn-filter" (click)="refreshParcels()">Apply</button>
+          <p class="field__hint">Changes the list straight away.</p>
         </div>
+        <div class="toolbar__actions dispatch__filter-actions">
+          <button type="submit" class="btn btn-secondary">Apply filters</button>
+          @if (zoneFilter() || sizeFilter()) {
+            <button type="button" class="btn btn-ghost" (click)="clearFilters()">Clear</button>
+          }
+        </div>
+      </form>
 
-        @if (selectedParcel()) {
-        <div class="selection-banner">
-          <span>Selected: <strong>{{ selectedParcel()?.trackingNumber }}</strong>. Click a Courier lane on the right to assign.</span>
-          <button type="button" class="btn-link" (click)="selectedParcel.set(null)">Deselect</button>
+      @if (selectedParcel(); as parcel) {
+        <div class="dispatch__selection" aria-live="polite">
+          <p>
+            <strong class="ref">{{ parcel.trackingNumber }}</strong> is selected. Choose a courier
+            <span class="dispatch__where">below</span><span class="dispatch__where-wide">on the right</span>
+            and press "Assign here", or drag the parcel onto the courier.
+          </p>
+          <button type="button" class="btn btn-ghost btn-sm" (click)="selectedParcel.set(null)">
+            Clear selection
+          </button>
         </div>
+      }
+
+      @if (!loaded().parcels && !parcelsError()) {
+        <app-skeleton label="Loading the waiting parcels" [lines]="5" />
+      } @else if (parcelsError(); as message) {
+        <div class="alert alert--danger" role="alert">
+          <div class="stack stack-2">
+            <p>{{ message }}</p>
+            @if (loaded().parcels) {
+              <p class="small">The list below may be out of date.</p>
+            }
+            <div>
+              <button type="button" class="btn btn-secondary btn-sm" (click)="refreshParcels()">Try again</button>
+            </div>
+          </div>
+        </div>
+      }
+
+      @if (loaded().parcels) {
+        @if (unassignedParcels().length === 0) {
+          @if (filtersActive()) {
+            <app-empty-state icon="package-search" heading="No waiting parcel matches these filters." message="Clear the filters to see every parcel that is waiting.">
+              <button type="button" class="btn btn-secondary" (click)="clearFilters()">Clear filters</button>
+            </app-empty-state>
+          } @else {
+            <app-empty-state icon="package-check" heading="Nothing is waiting for a courier." message="New parcels appear here as soon as they are booked.">
+              <button type="button" class="btn btn-secondary" (click)="refreshParcels()">Refresh</button>
+            </app-empty-state>
+          }
+        } @else {
+          <ul class="dispatch__list" role="list">
+            @for (parcel of unassignedParcels(); track parcel.parcelId) {
+              @let selected = selectedParcel()?.parcelId === parcel.parcelId;
+              @let suggestion = getSuggestedCourier(parcel);
+              <li
+                class="dispatch__parcel"
+                [class.dispatch__parcel--selected]="selected"
+                draggable="true"
+                (dragstart)="onParcelDragStart($event, parcel)"
+              >
+                <button
+                  type="button"
+                  class="dispatch__parcel-main"
+                  [attr.aria-pressed]="selected"
+                  (click)="toggleParcelSelect(parcel)"
+                >
+                  <span class="dispatch__parcel-top">
+                    <span class="ref dispatch__ref">{{ parcel.trackingNumber }}</span>
+                    @if (facts(parcel.parcelId)?.recipient; as recipient) {
+                      <span class="dispatch__recipient">for {{ recipient }}</span>
+                    }
+                  </span>
+                  <span class="dispatch__parcel-route">{{ routeOf(parcel) }}</span>
+                  <span class="dispatch__parcel-meta">
+                    {{ sizeText(parcel) }}
+                    @if (getTimeWaiting(parcel.createdAt); as waiting) {
+                      · {{ waiting }}
+                    }
+                  </span>
+                  <span class="visually-hidden">{{ selected ? 'Selected.' : 'Press to select.' }}</span>
+                </button>
+                @if (suggestion) {
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm dispatch__suggest"
+                    (click)="selectWithSuggestion(parcel, suggestion)"
+                  >
+                    Assign to {{ courierName(suggestion.courierId) }}
+                    <span class="visually-hidden">: {{ parcel.trackingNumber }}</span>
+                  </button>
+                }
+              </li>
+            }
+          </ul>
         }
+      }
+    </section>
 
-        <!-- Waiting Parcels List -->
-        <div class="parcel-feed">
-          @for (parcel of unassignedParcels(); track parcel.parcelId) {
-          <div class="route-card" [class.route-card--selected]="selectedParcel()?.parcelId === parcel.parcelId"
-            tabindex="0" role="button" (keydown.enter)="toggleParcelSelect(parcel)"
-            (click)="toggleParcelSelect(parcel)">
-            <div class="route-card__top">
-              <span class="tracking-code">{{ parcel.trackingNumber }}</span>
-              <span class="time-waiting">{{ getTimeWaiting(parcel.createdAt) }}</span>
-            </div>
+    <!-- Couriers -->
+    <section class="dispatch__panel" aria-labelledby="couriers-heading">
+      <div class="dispatch__panel-head">
+        <h2 id="couriers-heading">Couriers</h2>
+        @if (loaded().couriers) {
+          <span class="muted small">{{ onShiftCount() }} of {{ courierWorkloads().length }} on shift</span>
+        }
+      </div>
 
-            <div class="route-card__middle">
-              <span class="route-destination">
-                {{ parcel.pickupArea || 'Unknown pickup area' }} &rarr; Destination
-              </span>
-              <span class="parcel-specs">
-                &bull; {{ parcel.size }} {{ parcel.weight }} kg
-              </span>
-            </div>
-
-            <div class="route-card__bottom">
-              @if (getSuggestedCourier(parcel)) {
-              <button type="button" class="btn-suggest"
-                (click)="selectWithSuggestion(parcel, getSuggestedCourier(parcel)); $event.stopPropagation()">
-                Suggest: {{ getCourierName(getSuggestedCourier(parcel)!.courierId) }}
-              </button>
-              } @else {
-              <button type="button" class="btn-pick"
-                (click)="toggleParcelSelect(parcel); $event.stopPropagation()">
-                Pick courier
-              </button>
-              }
+      @if (!loaded().couriers && !couriersError()) {
+        <app-skeleton label="Loading the couriers" [lines]="5" />
+      } @else if (couriersError(); as message) {
+        <div class="alert alert--danger" role="alert">
+          <div class="stack stack-2">
+            <p>{{ message }}</p>
+            <div>
+              <button type="button" class="btn btn-secondary btn-sm" (click)="refreshCouriers()">Try again</button>
             </div>
           </div>
-          } @empty {
-          <div class="empty-state-card">
-            <p>No parcels currently waiting for assignment.</p>
-          </div>
-          }
         </div>
-      </section>
+      }
 
-      <!-- RIGHT COLUMN: Couriers Drag / Lane Workload -->
-      <section class="column-panel couriers-column">
-        <div class="column-header">
-          <h2 class="column-title">COURIERS &bull; DRAG A PARCEL ONTO A LANE</h2>
-        </div>
-
-        <div class="courier-lane-feed">
-          @for (courier of courierWorkloads(); track courier.courierId) {
-          <div class="courier-lane-card"
-            [class.courier-lane-card--offline]="!courier.available"
-            [class.courier-lane-card--full]="courier.activeDeliveries >= courier.maxActive"
-            tabindex="0" role="button" (keydown.enter)="onCourierCardClick(courier)"
-            (click)="onCourierCardClick(courier)">
-
-            <!-- Courier Identity -->
-            <div class="lane-identity">
-              <strong class="courier-name">{{ getCourierName(courier.courierId) }}</strong>
-              <span class="courier-zone">{{ getCourierZone(courier.zoneId) }}</span>
-            </div>
-
-            <!-- Signature Part: Lane Squares Load Meter (Page 1 & 7) -->
-            <div class="lane-squares-container">
-              <div class="squares-bar">
-                @for (slot of getSlots(courier.activeDeliveries, courier.maxActive); track slot.index) {
-                <span class="lane-square"
-                  [class.lane-square--filled]="slot.filled"
-                  [class.lane-square--full-mode]="courier.activeDeliveries >= courier.maxActive"></span>
+      @if (loaded().couriers) {
+        @if (courierWorkloads().length === 0) {
+          <app-empty-state icon="bike" heading="No couriers yet." message="Couriers appear here once they have a courier profile.">
+            <button type="button" class="btn btn-secondary" (click)="refreshCouriers()">Refresh</button>
+          </app-empty-state>
+        } @else {
+          <ul class="dispatch__list" role="list">
+            @for (courier of sortedCouriers(); track courier.courierId) {
+              @let name = courierName(courier.courierId);
+              <li
+                class="dispatch__courier"
+                [class.dispatch__courier--off]="!courier.available"
+                [class.dispatch__courier--drop]="dragOverCourierId() === courier.courierId"
+                (dragover)="onCourierDragOver($event, courier)"
+                (dragleave)="onCourierDragLeave(courier)"
+                (drop)="onCourierDrop($event, courier)"
+              >
+                <div class="dispatch__courier-who">
+                  <span class="avatar" aria-hidden="true"><app-icon name="bike" /></span>
+                  <div>
+                    <p class="dispatch__courier-name">{{ name }}</p>
+                    <p class="muted small">{{ zoneName(courier.zoneId) }}</p>
+                  </div>
+                  @if (courier.available) {
+                    <span class="badge badge--success badge--dot">On duty</span>
+                  } @else {
+                    <span class="badge badge--neutral badge--dot">Off duty</span>
+                  }
+                </div>
+                <div class="dispatch__load">
+                  <div class="progress" aria-hidden="true">
+                    <span [style.width.%]="loadPercent(courier)"></span>
+                  </div>
+                  <p class="small">
+                    {{ workloadText(courier) }}
+                    @if (isFull(courier)) {
+                      <strong>· full</strong>
+                    }
+                  </p>
+                </div>
+                @if (selectedParcel(); as parcel) {
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm dispatch__assign"
+                    [disabled]="!canTake(courier)"
+                    (click)="onCourierCardClick(courier)"
+                  >
+                    Assign here
+                    <span class="visually-hidden">: {{ parcel.trackingNumber }} to {{ name }}</span>
+                  </button>
+                  @if (!courier.available) {
+                    <p class="small muted dispatch__why">Off duty, cannot take parcels.</p>
+                  } @else if (isFull(courier)) {
+                    <p class="small muted dispatch__why">No room for another parcel.</p>
+                  }
                 }
-              </div>
-              <span class="squares-ratio"
-                [class.squares-ratio--full]="courier.activeDeliveries >= courier.maxActive">
-                {{ courier.activeDeliveries >= courier.maxActive ? (courier.activeDeliveries + '/' + courier.maxActive + ' full') : (courier.activeDeliveries + '/' + courier.maxActive) }}
-              </span>
-            </div>
+              </li>
+            }
+          </ul>
+        }
+      }
+    </section>
+  </div>
 
-            <!-- Action Target / Status -->
-            <div class="lane-action">
-              @if (selectedParcel()) {
-              <button type="button" class="btn-drop-here"
-                [disabled]="!courier.available || courier.activeDeliveries >= courier.maxActive">
-                DROP HERE
-              </button>
-              } @else {
-              <span class="chip-status" [class.chip-status--online]="courier.available"
-                [class.chip-status--offline]="!courier.available">
-                {{ courier.available ? 'ONLINE' : 'OFFLINE' }}
-              </span>
-              }
-            </div>
-          </div>
-          } @empty {
-          <div class="empty-state-card">
-            <p>No active couriers available.</p>
-          </div>
-          }
-        </div>
-      </section>
+  <!-- Recent assignments -->
+  <section class="dispatch__panel dispatch__log" aria-labelledby="log-heading">
+    <div class="dispatch__panel-head">
+      <h2 id="log-heading">Recent assignments</h2>
+      <button type="button" class="btn btn-ghost btn-sm" (click)="refreshHistory()">
+        <app-icon name="refresh-cw" /> Reload
+      </button>
     </div>
-    }
 
-    <!-- TAB 2: COURIERS DETAIL -->
-    @if (activeTab() === 'couriers') {
-    <section class="tab-panel">
-      <div class="panel-card">
-        <h2 class="panel-card__title">Fleet Roster &amp; Zone Distribution</h2>
-        <div class="fleet-grid">
-          @for (courier of courierWorkloads(); track courier.courierId) {
-          <div class="fleet-item">
-            <div class="fleet-item__header">
-              <strong>{{ getCourierName(courier.courierId) }}</strong>
-              <span class="chip-status" [class.chip-status--online]="courier.available">
-                {{ courier.available ? 'AVAILABLE' : 'OFFLINE' }}
-              </span>
-            </div>
-            <p class="muted-text">Zone: {{ getCourierZone(courier.zoneId) }}</p>
-            <div class="lane-squares-container" style="margin-top: 10px;">
-              <div class="squares-bar">
-                @for (slot of getSlots(courier.activeDeliveries, courier.maxActive); track slot.index) {
-                <span class="lane-square" [class.lane-square--filled]="slot.filled"></span>
-                }
-              </div>
-              <span class="squares-ratio">{{ courier.activeDeliveries }} / {{ courier.maxActive }}</span>
-            </div>
+    @if (!loaded().history && !historyError()) {
+      <app-skeleton label="Loading the recent assignments" [lines]="4" />
+    } @else if (historyError(); as message) {
+      <div class="alert alert--danger" role="alert">
+        <div class="stack stack-2">
+          <p>{{ message }}</p>
+          <div>
+            <button type="button" class="btn btn-secondary btn-sm" (click)="refreshHistory()">Try again</button>
           </div>
-          }
         </div>
       </div>
-    </section>
     }
 
-    <!-- TAB 3: REPORTS / HISTORY -->
-    @if (activeTab() === 'reports') {
-    <section class="tab-panel">
-      <div class="panel-card">
-        <div class="panel-card__header-row">
-          <h2 class="panel-card__title">Recent Assignments Log</h2>
-          <button type="button" class="btn-refresh" (click)="refreshHistory()">Reload Log</button>
-        </div>
-
-        <div class="table-responsive">
-          <table class="route-table">
+    @if (loaded().history) {
+      @if (assignmentHistory().length === 0) {
+        <app-empty-state icon="history" heading="No assignments yet." message="Every parcel you or the automatic assignment give to a courier is listed here." />
+      } @else {
+        <div class="table-wrap" role="region" aria-labelledby="log-heading" tabindex="0">
+          <table class="table table--stacked">
+            <caption class="visually-hidden">Recent assignments, newest first</caption>
             <thead>
               <tr>
-                <th>TRACKING NO.</th>
-                <th>COURIER</th>
-                <th>STRATEGY</th>
-                <th>STATUS</th>
-                <th>ASSIGNED AT</th>
-                <th>ACTIONS</th>
+                <th scope="col">Parcel</th>
+                <th scope="col">Courier</th>
+                <th scope="col">How</th>
+                <th scope="col">Status</th>
+                <th scope="col">Assigned</th>
+                <th scope="col">Note</th>
+                <th scope="col"><span class="visually-hidden">Actions</span></th>
               </tr>
             </thead>
             <tbody>
-              @for (row of assignmentHistory(); track row.assignmentId) {
-              <tr>
-                <td><code>{{ row.parcelId.substring(0, 8) }}</code></td>
-                <td>{{ getCourierName(row.courierId) }}</td>
-                <td><span class="mono-badge">{{ row.strategy }}</span></td>
-                <td>
-                  <span class="badge" [class.badge-active]="row.status === 'ACTIVE'"
-                    [class.badge-reassigned]="row.status === 'REASSIGNED'">
-                    {{ row.status }}
-                  </span>
-                </td>
-                <td>{{ row.assignedAt | date:'mediumTime' }}</td>
-                <td>
-                  @if (row.status === 'ACTIVE') {
-                  <button type="button" class="btn-sm btn-pick" (click)="openReassignModal(row)">
-                    Reassign
-                  </button>
-                  } @else {
-                  <span class="muted-text">{{ row.reason || '-' }}</span>
-                  }
-                </td>
-              </tr>
-              } @empty {
-              <tr>
-                <td colspan="6" class="text-center">No assignments recorded today.</td>
-              </tr>
+              @for (row of visibleLog(); track row.assignmentId) {
+                @let status = assignmentStatus(row.status);
+                <tr>
+                  <td data-label="Parcel">
+                    <span class="ref">{{ trackingOf(row.parcelId) }}</span>
+                    @if (facts(row.parcelId)?.recipient; as recipient) {
+                      <span class="muted small dispatch__cell-sub">for {{ recipient }}</span>
+                    }
+                  </td>
+                  <td data-label="Courier">{{ courierName(row.courierId) }}</td>
+                  <td data-label="How">{{ strategyLabel(row.strategy) }}</td>
+                  <td data-label="Status">
+                    <span [class]="'badge badge--dot ' + status.badge">{{ status.label }}</span>
+                  </td>
+                  <td data-label="Assigned" class="nowrap">{{ row.assignedAt | when }}</td>
+                  <td data-label="Note">{{ noteText(row.reason) || '–' }}</td>
+                  <td class="dispatch__row-action">
+                    @if (row.status === 'ACTIVE') {
+                      <button type="button" class="btn btn-secondary btn-sm" (click)="openReassignModal(row)">
+                        Reassign
+                        <span class="visually-hidden">{{ trackingOf(row.parcelId) }}</span>
+                      </button>
+                    }
+                  </td>
+                </tr>
               }
             </tbody>
           </table>
         </div>
-      </div>
-    </section>
+        @if (hiddenLogCount() > 0) {
+          <div>
+            <button type="button" class="btn btn-ghost btn-sm dispatch__more" [attr.aria-expanded]="showWholeLog()" (click)="showWholeLog.set(!showWholeLog())">
+              {{ showWholeLog() ? 'Show fewer' : 'Show all ' + assignmentHistory().length }}
+            </button>
+          </div>
+        }
+      }
     }
-  </main>
+  </section>
+</div>
 
-  <!-- MODAL: MANUAL ASSIGN CONFIRMATION -->
+<!-- Confirm a manual assignment -->
+<dialog #assignDialog class="dialog" aria-labelledby="assign-title" (close)="closeModal()">
   @if (isAssignConfirmOpen()) {
-  <div class="modal-backdrop" role="button" tabindex="0" (keydown.escape)="closeModal()" (click)="closeModal()">
-    <div class="route-modal" role="dialog" aria-modal="true" tabindex="0" (keydown.escape)="closeModal()" (click)="$event.stopPropagation()">
-      <div class="route-modal__header">
-        <h3>Confirm Assignment</h3>
-        <button type="button" class="modal-x" (click)="closeModal()">&times;</button>
-      </div>
-      <div class="route-modal__body">
-        <p>Assign parcel <strong class="mono-text">{{ selectedParcel()?.trackingNumber }}</strong> to courier <strong class="mono-text">{{ getCourierName(selectedCourier()?.courierId || '') }}</strong>?</p>
-        <div class="waybill-stub">
-          <div class="stub-row">
-            <span>Route:</span>
-            <strong>{{ selectedParcel()?.pickupArea }} &rarr; Delivery</strong>
-          </div>
-          <div class="stub-row">
-            <span>Courier Zone:</span>
-            <strong>{{ getCourierZone(selectedCourier()?.zoneId) }}</strong>
-          </div>
-          <div class="stub-row">
-            <span>Load after assignment:</span>
-            <strong>{{ (selectedCourier()?.activeDeliveries || 0) + 1 }} / {{ selectedCourier()?.maxActive }}</strong>
-          </div>
-        </div>
-      </div>
-      <div class="route-modal__footer">
-        <button type="button" class="btn-cancel" (click)="closeModal()">Cancel</button>
-        <button type="button" class="btn-confirm-yellow" (click)="confirmManualAssign()" [disabled]="isLoading()">
-          {{ isLoading() ? 'Assigning...' : 'Confirm Assignment' }}
-        </button>
-      </div>
+    @let parcel = selectedParcel();
+    @let courier = selectedCourier();
+    <div class="dialog__head"><h2 id="assign-title">Assign this parcel?</h2></div>
+    <div class="dialog__body">
+      @if (parcel && courier) {
+        <p class="dialog__message">
+          <span class="ref">{{ parcel.trackingNumber }}</span> goes to {{ courierName(courier.courierId) }}, who will
+          then have {{ courier.activeDeliveries + 1 }} of {{ courier.maxActive }} stops.
+        </p>
+        <dl class="details">
+          <dt>Route</dt>
+          <dd>{{ routeOf(parcel) }}</dd>
+          <dt>Parcel</dt>
+          <dd>{{ sizeText(parcel) }}</dd>
+          <dt>Courier's zone</dt>
+          <dd>{{ zoneName(courier.zoneId) }}</dd>
+        </dl>
+      }
     </div>
-  </div>
+    <div class="dialog__foot">
+      <button type="button" class="btn btn-secondary" (click)="closeModal()">Cancel</button>
+      <button
+        type="button"
+        class="btn btn-primary"
+        [disabled]="isLoading()"
+        [attr.aria-busy]="isLoading() ? 'true' : null"
+        (click)="confirmManualAssign()"
+      >
+        {{ isLoading() ? 'Assigning…' : 'Assign parcel' }}
+      </button>
+    </div>
   }
+</dialog>
 
-  <!-- MODAL: AUTO-ASSIGN (PAGE 7: Auto-assign all) -->
+<!-- Assign everything automatically -->
+<dialog #autoDialog class="dialog" aria-labelledby="auto-title" (close)="closeModal()">
   @if (isAutoAssignOpen()) {
-  <div class="modal-backdrop" role="button" tabindex="0" (keydown.escape)="closeModal()" (click)="closeModal()">
-    <div class="route-modal" role="dialog" aria-modal="true" tabindex="0" (keydown.escape)="closeModal()" (click)="$event.stopPropagation()">
-      <div class="route-modal__header">
-        <h3>Auto-Assign All Waiting Parcels</h3>
-        <button type="button" class="modal-x" (click)="closeModal()">&times;</button>
-      </div>
-      <div class="route-modal__body">
-        <p>Select algorithmic strategy to distribute <strong>{{ unassignedParcels().length }}</strong> parcels:</p>
-
-        <div class="strategy-options">
-          <label class="strategy-option" [class.strategy-option--active]="selectedAutoStrategy() === 'LEAST_LOADED'">
-            <input type="radio" name="strategy" value="LEAST_LOADED" [(ngModel)]="selectedAutoStrategy" />
-            <div>
-              <strong>Least Loaded Strategy</strong>
-              <p>Balances deliveries across available drivers with smallest current load.</p>
-            </div>
-          </label>
-
-          <label class="strategy-option" [class.strategy-option--active]="selectedAutoStrategy() === 'ZONE_BASED'">
-            <input type="radio" name="strategy" value="ZONE_BASED" [(ngModel)]="selectedAutoStrategy" />
-            <div>
-              <strong>Zone Based Strategy</strong>
-              <p>Prioritizes drivers whose registered territory matches the parcel pickup zone.</p>
-            </div>
-          </label>
-        </div>
-
-        @if (autoAssignResult()) {
-        <div class="result-box">
-          <div class="result-item result-item--ok">
-            <strong>{{ autoAssignResult()?.assigned?.length }}</strong> Assigned Successfully
-          </div>
-          <div class="result-item result-item--skipped">
-            <strong>{{ autoAssignResult()?.skipped?.length }}</strong> Skipped (Capacity/Zone limits)
-          </div>
-        </div>
-        }
-
-        @if (errorMessage()) {
-        <p class="modal-error" role="alert">{{ errorMessage() }}</p>
-        }
-      </div>
-      <div class="route-modal__footer">
-        <button type="button" class="btn-cancel" (click)="closeModal()">Close</button>
-        <button type="button" class="btn-confirm-yellow" (click)="confirmAutoAssign()" [disabled]="isLoading()">
-          {{ isLoading() ? 'Executing Batch...' : 'Run Auto-Assign' }}
-        </button>
-      </div>
+    <div class="dialog__head">
+      <h2 id="auto-title">{{ autoAssignResult() ? 'Automatic assignment finished' : 'Assign all waiting parcels?' }}</h2>
     </div>
-  </div>
-  }
-
-  <!-- MODAL: REASSIGN DIALOG -->
-  @if (isReassignOpen()) {
-  <div class="modal-backdrop" role="button" tabindex="0" (keydown.escape)="closeModal()" (click)="closeModal()">
-    <div class="route-modal" role="dialog" aria-modal="true" tabindex="0" (keydown.escape)="closeModal()" (click)="$event.stopPropagation()">
-      <div class="route-modal__header">
-        <h3>Reassign Courier</h3>
-        <button type="button" class="modal-x" (click)="closeModal()">&times;</button>
-      </div>
-      <div class="route-modal__body">
-        <p>Transfer parcel to a different courier. A reason is strictly mandatory for audit logging.</p>
-
-        <div class="form-group">
-          <label for="newCourier">Select New Courier:</label>
-          <select id="newCourier" [(ngModel)]="reassignNewCourierId" class="route-select full-width">
-            <option value="">-- Choose Target Courier --</option>
-            @for (c of courierWorkloads(); track c.courierId) {
-            @if (c.courierId !== reassignTargetAssignment()?.courierId && c.available && c.activeDeliveries < c.maxActive) {
-            <option [value]="c.courierId">{{ getCourierName(c.courierId) }} ({{ c.activeDeliveries }}/{{ c.maxActive }})</option>
+    <div class="dialog__body" aria-live="polite">
+      @if (autoAssignResult(); as result) {
+        <p class="dialog__message">
+          {{ result.assigned.length }} {{ result.assigned.length === 1 ? 'parcel was' : 'parcels were' }} given to a
+          courier.
+          @if (result.skipped.length > 0) {
+            {{ result.skipped.length }} could not be assigned and {{ result.skipped.length === 1 ? 'is' : 'are' }} still
+            waiting.
+          }
+        </p>
+        @if (result.skipped.length > 0) {
+          <ul class="dispatch__skipped">
+            @for (item of result.skipped; track item.parcelId) {
+              <li>{{ skippedText(item) }}</li>
             }
+          </ul>
+        }
+      } @else {
+        <p class="dialog__message">
+          SwiftDrop gives each of the {{ autoAssignCount() }} waiting
+          {{ autoAssignCount() === 1 ? 'parcel' : 'parcels' }} to a courier who is on duty and has room. Parcels
+          nobody can take stay in the waiting list. You can still reassign any parcel afterwards.
+        </p>
+        <fieldset class="form-section">
+          <legend>How to share them out</legend>
+          <div class="option-grid">
+            <label class="option">
+              <input
+                type="radio"
+                name="strategy"
+                value="LEAST_LOADED"
+                [checked]="selectedAutoStrategy() === 'LEAST_LOADED'"
+                (change)="selectedAutoStrategy.set('LEAST_LOADED')"
+              />
+              <span class="option__body">
+                <span class="option__title">Spread evenly</span>
+                <span class="option__text">The courier with the fewest stops gets the next parcel.</span>
+              </span>
+            </label>
+            <label class="option">
+              <input
+                type="radio"
+                name="strategy"
+                value="ZONE_BASED"
+                [checked]="selectedAutoStrategy() === 'ZONE_BASED'"
+                (change)="selectedAutoStrategy.set('ZONE_BASED')"
+              />
+              <span class="option__body">
+                <span class="option__title">Match the pick-up zone</span>
+                <span class="option__text">Couriers working in the parcel's zone come first.</span>
+              </span>
+            </label>
+          </div>
+        </fieldset>
+      }
+      @if (dialogError(); as message) {
+        <p class="alert alert--danger" role="alert">{{ message }}</p>
+      }
+    </div>
+    <div class="dialog__foot">
+      @if (autoAssignResult()) {
+        <button type="button" class="btn btn-secondary" (click)="closeModal()">Close</button>
+      } @else {
+        <button type="button" class="btn btn-secondary" (click)="closeModal()">Cancel</button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          [disabled]="isLoading()"
+          [attr.aria-busy]="isLoading() ? 'true' : null"
+          (click)="confirmAutoAssign()"
+        >
+          {{ isLoading() ? 'Assigning…' : 'Assign ' + autoAssignCount() + (autoAssignCount() === 1 ? ' parcel' : ' parcels') }}
+        </button>
+      }
+    </div>
+  }
+</dialog>
+
+<!-- Move a parcel to another courier -->
+<dialog #reassignDialog class="dialog" aria-labelledby="reassign-title" (close)="closeModal()">
+  @if (isReassignOpen()) {
+    @let target = reassignTargetAssignment();
+    <form class="dispatch__dialog-form" (submit)="confirmReassign($event)" novalidate>
+      <div class="dialog__head"><h2 id="reassign-title">Reassign parcel</h2></div>
+      <div class="dialog__body">
+        @if (target) {
+          <p class="dialog__message">
+            <span class="ref">{{ trackingOf(target.parcelId) }}</span> is now with {{ courierName(target.courierId) }}.
+            Choose who should take it instead.
+          </p>
+        }
+        <div class="field">
+          <label class="field__label" for="reassign-courier">
+            New courier <span class="field__req" aria-hidden="true">*</span>
+          </label>
+          <select
+            id="reassign-courier"
+            class="input"
+            name="courier"
+            required
+            aria-describedby="reassign-courier-hint reassign-courier-error"
+            [attr.aria-invalid]="reassignTouched() && !reassignNewCourierId() ? 'true' : null"
+            [ngModel]="reassignNewCourierId()"
+            (ngModelChange)="reassignNewCourierId.set($event)"
+          >
+            <option value="">Choose a courier</option>
+            @for (c of reassignCandidates(); track c.courierId) {
+              <option [value]="c.courierId">{{ courierName(c.courierId) }} ({{ workloadText(c) }})</option>
             }
           </select>
+          <p class="field__hint" id="reassign-courier-hint">Only couriers on duty with room are listed.</p>
+          @if (reassignTouched() && !reassignNewCourierId()) {
+            <p class="field__error" id="reassign-courier-error">Choose the courier who should take the parcel.</p>
+          }
         </div>
-
-        <div class="form-group" style="margin-top: 12px;">
-          <label for="reassignReason">Reassignment Reason:</label>
-          <input id="reassignReason" type="text" [(ngModel)]="reassignReason"
-            placeholder="e.g. Courier vehicle breakdown on Galle Road" class="route-input full-width" />
+        <div class="field">
+          <label class="field__label" for="reassign-reason">
+            Reason <span class="field__req" aria-hidden="true">*</span>
+          </label>
+          <input
+            id="reassign-reason"
+            class="input"
+            type="text"
+            name="reason"
+            required
+            maxlength="250"
+            placeholder="e.g. Bike broke down on Galle Road"
+            aria-describedby="reassign-reason-hint reassign-reason-error"
+            [attr.aria-invalid]="reassignTouched() && !reassignReason().trim() ? 'true' : null"
+            [ngModel]="reassignReason()"
+            (ngModelChange)="reassignReason.set($event)"
+          />
+          <p class="field__hint" id="reassign-reason-hint">Kept in the assignment history.</p>
+          @if (reassignTouched() && !reassignReason().trim()) {
+            <p class="field__error" id="reassign-reason-error">Say why the parcel moves.</p>
+          }
         </div>
-
-        @if (errorMessage()) {
-        <p class="modal-error" role="alert">{{ errorMessage() }}</p>
+        @if (dialogError(); as message) {
+          <p class="alert alert--danger" role="alert">{{ message }}</p>
         }
       </div>
-      <div class="route-modal__footer">
-        <button type="button" class="btn-cancel" (click)="closeModal()">Cancel</button>
-        <button type="button" class="btn-confirm-yellow" (click)="confirmReassign()"
-          [disabled]="isLoading() || !reassignNewCourierId() || !reassignReason()">
-          {{ isLoading() ? 'Reassigning...' : 'Reassign Courier' }}
+      <div class="dialog__foot">
+        <button type="button" class="btn btn-secondary" (click)="closeModal()">Cancel</button>
+        <button
+          type="submit"
+          class="btn btn-primary"
+          [disabled]="isLoading()"
+          [attr.aria-busy]="isLoading() ? 'true' : null"
+        >
+          {{ isLoading() ? 'Reassigning…' : 'Reassign parcel' }}
         </button>
       </div>
-    </div>
-  </div>
+    </form>
   }
-</div>
+</dialog>

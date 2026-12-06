@@ -4,6 +4,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { ApiKey, ApiKeyCreated } from '../../../core/models/credential.model';
 import { buttonByText, element, inputByLabel, query, type } from '../../../core/testing/dom';
+import { formatWhen } from '../../../shared/util/present';
 import { ToastService } from '../../../shared/ui/toast/toast.service';
 import {
   acknowledgeSecret,
@@ -14,6 +15,7 @@ import {
   settle,
 } from '../testing/developer-spec-helpers';
 import { ApiKeysSection } from './api-keys-section';
+import { ENVIRONMENT_OPTIONS } from './environment-options';
 
 const KEYS_URL = '/api/v1/merchants/me/api-keys';
 const SECRET = 'sd_live_ab12cd34_Zm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyMDE';
@@ -50,13 +52,37 @@ describe('ApiKeysSection', () => {
     return { ...anApiKey({ id: 'key-2', ...overrides }), apiKey };
   }
 
+  const createDialog = (fixture: ComponentFixture<ApiKeysSection>) =>
+    query<HTMLDialogElement>(fixture, 'dialog[aria-labelledby="create-key-title"]');
+  const headerCreateButton = (fixture: ComponentFixture<ApiKeysSection>) =>
+    query<HTMLButtonElement>(fixture, '.dev-section__actions .btn-primary');
+  const submitButton = (fixture: ComponentFixture<ApiKeysSection>) =>
+    query<HTMLButtonElement>(fixture, '.creds__form button[type="submit"]');
+  function environmentRadio(fixture: ComponentFixture<ApiKeysSection>, value: string) {
+    const radio = Array.from(
+      element(fixture).querySelectorAll<HTMLInputElement>('.creds__form input[type="radio"]'),
+    )[ENVIRONMENT_OPTIONS.findIndex((option) => option.value === value)];
+    if (!radio) {
+      throw new Error(`No ${value} environment option`);
+    }
+    return radio;
+  }
+
+  function openCreate(fixture: ComponentFixture<ApiKeysSection>): void {
+    headerCreateButton(fixture).click();
+    fixture.detectChanges();
+  }
+
   function submit(fixture: ComponentFixture<ApiKeysSection>): void {
-    query<HTMLFormElement>(fixture, 'form').dispatchEvent(new Event('submit'));
+    query<HTMLFormElement>(fixture, '.creds__form').dispatchEvent(new Event('submit'));
     fixture.detectChanges();
   }
 
   function createKey(fixture: ComponentFixture<ApiKeysSection>, label = 'Shop backend'): void {
-    type(inputByLabel(fixture, 'Label'), label);
+    if (!createDialog(fixture).open) {
+      openCreate(fixture);
+    }
+    type(inputByLabel(fixture, 'Name'), label);
     submit(fixture);
   }
 
@@ -80,8 +106,9 @@ describe('ApiKeysSection', () => {
     });
 
     it('lists each key with its environment, prefix, status and dates', () => {
+      const lastUsed = new Date(Date.now() - 5 * 60_000).toISOString();
       const fixture = create([
-        anApiKey({ lastUsedAt: new Date(Date.now() - 5 * 60_000).toISOString() }),
+        anApiKey({ lastUsedAt: lastUsed }),
         anApiKey({
           id: 'key-2',
           label: 'Staging',
@@ -93,15 +120,50 @@ describe('ApiKeysSection', () => {
       const rows = element(fixture).querySelectorAll('tbody tr');
       expect(rows.length).toBe(2);
       expect(rows[0].querySelector('th')?.textContent).toBe('Shop backend');
-      expect(rows[0].querySelector('app-environment-badge')?.textContent).toBe('LIVE');
+      expect(rows[0].querySelector('app-environment-badge')?.textContent?.trim()).toBe('Live');
       expect(rows[0].querySelector('code')?.textContent).toBe('sd_live_ab12cd34');
       expect(rows[0].querySelector('app-status-badge')?.textContent).toContain('Active');
-      expect(rows[0].querySelector('[data-label="Last used"]')?.textContent).toContain(
-        '5 minutes ago',
+      expect(rows[0].querySelector('[data-label="Last used"]')?.textContent?.trim()).toBe(
+        formatWhen(lastUsed),
       );
-      expect(rows[0].querySelector('[data-label="Created"]')?.textContent).toContain('Oct 1, 2026');
-      expect(rows[1].querySelector('app-environment-badge')?.textContent).toBe('TEST');
-      expect(rows[1].querySelector('[data-label="Last used"]')?.textContent).toContain('Never');
+      expect(rows[0].querySelector('[data-label="Created"]')?.textContent?.trim()).toBe(
+        '1 Oct 2026',
+      );
+      expect(rows[1].querySelector('app-environment-badge')?.textContent?.trim()).toBe('Test');
+      expect(rows[1].querySelector('[data-label="Last used"]')?.textContent?.trim()).toBe(
+        'Never used',
+      );
+    });
+
+    it('labels every column so the table can stack on small screens', () => {
+      const fixture = create();
+
+      const headings = Array.from(element(fixture).querySelectorAll('thead th')).map((th) =>
+        th.textContent?.trim(),
+      );
+      expect(headings).toEqual([
+        'Name',
+        'Environment',
+        'Key starts with',
+        'Created',
+        'Last used',
+        'Status',
+        'Actions',
+      ]);
+      expect(query(fixture, 'table').classList).toContain('table--stacked');
+      const labels = Array.from(element(fixture).querySelectorAll('tbody td[data-label]')).map(
+        (td) => td.getAttribute('data-label'),
+      );
+      expect(labels).toEqual(['Environment', 'Key starts with', 'Created', 'Last used', 'Status']);
+    });
+
+    it('marks only the key prefix as technical text', () => {
+      const fixture = create();
+
+      const technical = Array.from(element(fixture).querySelectorAll('[data-technical]')).map(
+        (node) => node.textContent?.trim(),
+      );
+      expect(technical).toEqual(['sd_live_ab12cd34']);
     });
 
     it('shows how long an old key keeps working after a rotation', () => {
@@ -109,7 +171,7 @@ describe('ApiKeysSection', () => {
         anApiKey({ expiresAt: new Date(Date.now() + 23.5 * HOUR_MS).toISOString() }),
       ]);
 
-      expect(query(fixture, 'tbody tr').textContent).toContain('expires in 23h');
+      expect(query(fixture, 'tbody tr').textContent).toContain('Stops working in 23 hours');
     });
 
     it('does not offer to rotate a key that is already being replaced, but still allows revoking it', () => {
@@ -136,6 +198,12 @@ describe('ApiKeysSection', () => {
 
       expect(element(fixture).textContent).toContain('No API keys yet');
       expect(element(fixture).querySelector('table')).toBeNull();
+
+      query<HTMLButtonElement>(fixture, 'app-empty-state button').click();
+      fixture.detectChanges();
+
+      expect(createDialog(fixture).open).toBeTrue();
+      expect(document.activeElement).toBe(inputByLabel(fixture, 'Name'));
     });
 
     it('counts the active keys against the limit of ten', () => {
@@ -187,42 +255,74 @@ describe('ApiKeysSection', () => {
   });
 
   describe('creating a key', () => {
-    it('requires a label and sends nothing while it is missing', () => {
+    it('opens a dialog with an empty name and the test environment chosen', () => {
       const fixture = create();
+
+      openCreate(fixture);
+
+      expect(createDialog(fixture).open).toBeTrue();
+      const name = inputByLabel(fixture, 'Name');
+      expect(name.value).toBe('');
+      expect(name.placeholder).toBe('e.g. Online store');
+      expect(document.activeElement).toBe(name);
+      expect(environmentRadio(fixture, 'TEST').checked).toBeTrue();
+      expect(environmentRadio(fixture, 'LIVE').checked).toBeFalse();
+    });
+
+    it('explains both environments in one sentence each', () => {
+      const fixture = create();
+      openCreate(fixture);
+
+      const options = Array.from(createDialog(fixture).querySelectorAll('.option')).map(
+        (option) => [
+          option.querySelector('.option__title')?.textContent?.trim(),
+          option.querySelector('.option__text')?.textContent?.trim(),
+        ],
+      );
+      expect(options).toEqual([
+        ['Test', 'Practice orders. No rider collects them and no fee is charged.'],
+        ['Live', 'Real deliveries. A rider collects every order you create.'],
+      ]);
+    });
+
+    it('requires a name and sends nothing while it is missing', () => {
+      const fixture = create();
+      openCreate(fixture);
 
       submit(fixture);
 
-      expect(element(fixture).textContent).toContain('Give the key a label.');
-      expect(document.activeElement).toBe(inputByLabel(fixture, 'Label'));
+      expect(createDialog(fixture).textContent).toContain(
+        'Give the key a name, for example Online store.',
+      );
+      expect(document.activeElement).toBe(inputByLabel(fixture, 'Name'));
+      http.expectNone((r) => r.method === 'POST');
     });
 
-    it('rejects a label that is too long', () => {
+    it('rejects a name that is too long', () => {
       const fixture = create();
 
       createKey(fixture, 'x'.repeat(101));
 
-      expect(element(fixture).textContent).toContain('Label must be at most 100 characters.');
+      expect(element(fixture).textContent).toContain('Keep the name to 100 characters or fewer.');
+      http.expectNone((r) => r.method === 'POST');
     });
 
-    it('defaults to the sandbox and explains the difference when LIVE is chosen', () => {
+    it('closes without creating anything when cancelled', () => {
       const fixture = create();
-      const select = query<HTMLSelectElement>(fixture, 'select');
+      openCreate(fixture);
 
-      expect(select.value).toBe('TEST');
-      expect(element(fixture).textContent).toContain('no real parcel is created');
-
-      select.value = 'LIVE';
-      select.dispatchEvent(new Event('change'));
+      buttonByText(fixture, 'Cancel').click();
       fixture.detectChanges();
 
-      expect(element(fixture).textContent).toContain('orders create real parcels');
+      expect(createDialog(fixture).open).toBeFalse();
+      http.expectNone((r) => r.method === 'POST');
     });
 
-    it('creates the key and shows it once in the secret dialog', async () => {
+    it('creates the key, closes the dialog and shows the key once in the secret dialog', async () => {
       const fixture = create([]);
-      const select = query<HTMLSelectElement>(fixture, 'select');
-      select.value = 'LIVE';
-      select.dispatchEvent(new Event('change'));
+      query<HTMLButtonElement>(fixture, 'app-empty-state button').click();
+      fixture.detectChanges();
+      environmentRadio(fixture, 'LIVE').click();
       createKey(fixture, '  Shop backend  ');
 
       const request = postRequest();
@@ -231,12 +331,26 @@ describe('ApiKeysSection', () => {
       listRequest().flush([anApiKey()]);
       await settle(fixture);
 
+      expect(createDialog(fixture).open).toBeFalse();
       const dialog = secretDialog(fixture);
       expect(dialog.open).toBeTrue();
       expect(dialog.textContent).toContain(SECRET);
-      expect(dialog.textContent).toContain('API key created');
+      expect(dialog.textContent).toContain('Your new live key');
       expect(element(fixture).querySelector('table')?.textContent).not.toContain(SECRET);
-      expect(inputByLabel(fixture, 'Label').value).toBe('');
+      expect(inputByLabel(fixture, 'Name').value).toBe('');
+    });
+
+    it('calls a test key a test key', async () => {
+      const fixture = create([]);
+      createKey(fixture);
+
+      const request = postRequest();
+      expect(request.request.body).toEqual({ label: 'Shop backend', environment: 'TEST' });
+      request.flush(created({ environment: 'TEST' }));
+      listRequest().flush([]);
+      await settle(fixture);
+
+      expect(secretDialog(fixture).textContent).toContain('Your new test key');
     });
 
     it('drops the secret from the page and the component once the dialog is closed', async () => {
@@ -254,7 +368,7 @@ describe('ApiKeysSection', () => {
       expect(retainsSecret(fixture.componentInstance, SECRET)).toBeFalse();
     });
 
-    it('shows the limit message when the server refuses an eleventh key', () => {
+    it('shows the limit message in the dialog when the server refuses an eleventh key', () => {
       const fixture = create();
       createKey(fixture);
 
@@ -264,9 +378,12 @@ describe('ApiKeysSection', () => {
       );
       fixture.detectChanges();
 
-      expect(element(fixture).textContent).toContain('You can have at most 10 active API keys.');
-      expect(inputByLabel(fixture, 'Label').value).toBe('Shop backend');
-      expect(query<HTMLButtonElement>(fixture, 'button[type="submit"]').disabled).toBeFalse();
+      expect(createDialog(fixture).open).toBeTrue();
+      expect(createDialog(fixture).textContent).toContain(
+        'You can have at most 10 active API keys.',
+      );
+      expect(inputByLabel(fixture, 'Name').value).toBe('Shop backend');
+      expect(submitButton(fixture).disabled).toBeFalse();
     });
 
     it('explains that the business is not approved when the server says so', () => {
@@ -287,20 +404,26 @@ describe('ApiKeysSection', () => {
       const keys = Array.from({ length: 10 }, (_, index) => anApiKey({ id: `key-${index}` }));
       const fixture = create(keys);
 
-      expect(query<HTMLButtonElement>(fixture, 'button[type="submit"]').disabled).toBeTrue();
+      expect(headerCreateButton(fixture).disabled).toBeTrue();
       expect(element(fixture).textContent).toContain(
         'You have reached the limit of 10 active keys',
       );
+    });
+
+    it('cannot be opened before the list has loaded', () => {
+      const fixture = TestBed.createComponent(ApiKeysSection);
+      fixture.detectChanges();
+
+      expect(headerCreateButton(fixture).disabled).toBeTrue();
+      listRequest().flush([]);
     });
 
     it('disables the button while the request is running', () => {
       const fixture = create();
       createKey(fixture);
 
-      expect(query<HTMLButtonElement>(fixture, 'button[type="submit"]').textContent).toContain(
-        'Creating...',
-      );
-      expect(query<HTMLButtonElement>(fixture, 'button[type="submit"]').disabled).toBeTrue();
+      expect(submitButton(fixture).textContent).toContain('Creating...');
+      expect(submitButton(fixture).disabled).toBeTrue();
       postRequest().flush(created());
       listRequest().flush([]);
     });
@@ -339,7 +462,7 @@ describe('ApiKeysSection', () => {
       await settle(fixture);
 
       const dialog = secretDialog(fixture);
-      expect(dialog.textContent).toContain('API key rotated');
+      expect(dialog.textContent).toContain('Key rotated');
       expect(dialog.textContent).toContain(SECRET);
       expect(dialog.textContent).toContain('keeps working for 6 more hours');
     });
@@ -421,6 +544,9 @@ describe('ApiKeysSection', () => {
       expect(dialog.open).toBeTrue();
       expect(dialog.querySelector('h2')?.textContent).toContain('Revoke "Shop backend"?');
       expect(confirmButton(fixture, 'Revoke key').classList).toContain('btn-danger');
+      expect(dialog.textContent).toContain(
+        'Apps still using this key will stop working straight away.',
+      );
     });
 
     it('revokes the key once confirmed and reloads the list', async () => {

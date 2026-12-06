@@ -15,26 +15,51 @@ import { injectPublicApiUrl } from '../shared/public-api-url';
   imports: [RouterLink, CodeBlock],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="card stack" aria-labelledby="test-credentials-heading">
-      <div>
-        <h2 id="test-credentials-heading">Test your credentials</h2>
-        <p class="page__lead small">
-          Replace the placeholders with your own values and run the commands in a terminal. A
-          successful call returns your merchant name, the environment and the scopes of the
-          credential. Never paste a real secret into a chat, ticket or public repository.
+    <section class="dev-section" aria-labelledby="test-credentials-heading">
+      <div class="dev-section__text">
+        <h2 id="test-credentials-heading" class="dev-title">Test your credentials</h2>
+        <p class="dev-lead">
+          Put your own key or client details in place of the capitals and run a command in a
+          terminal. A working credential answers with your business name, its environment and what
+          it may do.
         </p>
       </div>
-      <h3>With an API key</h3>
-      <app-code-block title="cURL: ping with an API key" [code]="pingWithApiKey" />
-      <h3>With an OAuth client</h3>
-      <p class="muted small">Request an access token, then send it as a Bearer token.</p>
-      <app-code-block title="cURL: request an access token" [code]="tokenRequest" />
-      <app-code-block title="cURL: ping with the access token" [code]="pingWithAccessToken" />
-      <p class="small">
-        Next steps: read the <a routerLink="/developers/docs">API documentation</a> to create your
-        first order.
+      <div class="helper">
+        <div class="helper__col">
+          <h3 class="dev-subtitle">With an API key</h3>
+          <app-code-block title="Check an API key" [code]="pingWithApiKey" />
+        </div>
+        <div class="helper__col">
+          <h3 class="dev-subtitle">With an OAuth client</h3>
+          <p class="dev-lead">Ask for an access token, then send it as a Bearer token.</p>
+          <app-code-block title="Request an access token" [code]="tokenRequest" />
+          <app-code-block title="Check the access token" [code]="pingWithAccessToken" />
+        </div>
+      </div>
+      <p class="dev-lead">
+        Never paste a real key or secret into a chat, a support ticket or a public repository. Next,
+        read the <a routerLink="/developers/docs">API documentation</a> to create your first order.
       </p>
     </section>
+  `,
+  styleUrls: ['../shared/developers.css'],
+  styles: `
+    .helper {
+      display: grid;
+      gap: var(--space-6);
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .helper__col {
+      display: grid;
+      align-content: start;
+      gap: var(--space-3);
+      min-width: 0;
+    }
+    @media (min-width: 64rem) {
+      .helper {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
   `,
 })
 export class CredentialTestHelper {

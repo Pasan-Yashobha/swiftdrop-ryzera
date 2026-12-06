@@ -13,34 +13,29 @@
 }
 
 .main--fullscreen {
-  width: 100vw;
-  min-height: 100vh;
-  margin: 0;
-  padding: 0;
-  max-width: none;
   display: flex;
   flex-direction: column;
+  min-height: 100vh;
 }
 
-.footer {
-  padding-block: var(--space-4);
-  border-top: 1px solid var(--color-border);
-  background: var(--color-surface);
+/* Full-screen pages (sign in, sign up) sit directly in the flex column; the wrapper only exists for the shell layout. */
+.outlet--bare {
+  display: contents;
 }
 
 .skip-link {
-  position: absolute;
+  position: fixed;
   top: var(--space-2);
   left: var(--space-2);
-  z-index: 100;
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-sm);
-  background: var(--color-primary);
-  color: var(--color-on-primary);
-  font-weight: 600;
-  transform: translateY(-200%);
+  z-index: calc(var(--z-toast) + 1);
+  padding: var(--space-3) var(--space-4);
+  background: var(--sd-ink);
+  color: var(--sd-white);
+  font-weight: 500;
+  text-decoration: none;
+  transform: translateY(-300%);
 }
 
 .skip-link:focus {
-  transform: translateY(0);
+  transform: none;
 }

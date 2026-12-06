@@ -1,27 +1,50 @@
-<div class="page">
-  <a class="back-link" routerLink="/orders"
-    ><span aria-hidden="true">&larr;</span> Back to orders</a
-  >
+<div class="page detail">
+  <a class="detail__back" routerLink="/orders"><app-icon name="arrow-left" /> All orders</a>
 
-  <div class="page__header">
-    <h1>
-      Order
-      @if (order()?.trackingNo; as trackingNo) {
-        <span class="mono">{{ trackingNo }}</span>
-      }
-    </h1>
-    @if (order(); as detail) {
-      <div class="cluster">
-        <app-status-badge [status]="detail.status" />
-        @if (detail.sandbox) {
-          <app-status-badge status="SANDBOX" />
+  <header class="page-head">
+    <div class="detail__heading">
+      <h1 class="detail__title">
+        @if (order(); as detail) {
+          @if (detail.trackingNo; as trackingNo) {
+            <span class="ref">{{ trackingNo }}</span>
+          } @else {
+            Tracking number pending
+          }
+        } @else {
+          Order
         }
-      </div>
+      </h1>
+      @if (order(); as detail) {
+        <p class="detail__badges">
+          <app-status-badge [status]="detail.status" />
+          <span class="badge" [class.badge--warning]="detail.sandbox" [class.badge--neutral]="!detail.sandbox">{{
+            orderType(detail.sandbox)
+          }}</span>
+        </p>
+      }
+    </div>
+    @if (order(); as detail) {
+      @if (detail.trackingNo; as trackingNo) {
+        <div class="detail__actions">
+          <app-copy-button [value]="trackingLink(detail)" label="Copy tracking link" />
+          <a
+            class="btn btn-secondary"
+            [routerLink]="['/track', trackingNo]"
+            target="_blank"
+            rel="noopener"
+          >
+            <app-icon name="external-link" /> Open public tracking<span class="visually-hidden">
+              (opens in a new tab)</span
+            >
+          </a>
+        </div>
+      }
     }
-  </div>
+  </header>
 
   @if (notFound()) {
     <app-empty-state
+      icon="package-x"
       heading="Order not found"
       message="This order does not exist, or it belongs to another account."
     >
@@ -31,118 +54,131 @@
     <app-error-alert [error]="problem" [retryable]="true" (retry)="retry()" />
   } @else if (order(); as detail) {
     @if (detail.failureReason) {
-      <div class="alert alert--danger stack">
-        <p><strong>Why this delivery failed</strong></p>
-        <p>{{ detail.failureReason }}</p>
+      <div class="alert alert--danger">
+        <div>
+          <strong>Why this delivery failed</strong>
+          <p class="detail__failure">{{ detail.failureReason }}</p>
+        </div>
+      </div>
+    }
+    @if (detail.sandbox) {
+      <div class="alert alert--info">
+        <div>
+          <strong>This is a test order</strong>
+          It moves through the statuses on its own. Nothing is collected and nothing is charged.
+        </div>
       </div>
     }
 
-    <section class="card stack" aria-labelledby="summary-heading">
-      <h2 id="summary-heading">Summary</h2>
-      <dl class="details">
-        <dt>Tracking number</dt>
-        <dd>
-          @if (detail.trackingNo; as trackingNo) {
-            <span class="mono">{{ trackingNo }}</span>
-            <app-copy-button [value]="trackingNo" label="Copy number" />
-          } @else {
-            <span class="muted">Not assigned yet</span>
-          }
-        </dd>
-        @if (detail.trackingUrl; as trackingUrl) {
-          <dt>Tracking link</dt>
-          <dd>
-            <a [href]="trackingUrl" target="_blank" rel="noopener noreferrer"
-              >{{ trackingUrl }}<span class="visually-hidden"> (opens in a new tab)</span></a
-            >
-            <app-copy-button [value]="trackingUrl" label="Copy link" />
-          </dd>
-        }
-        @if (detail.externalRef; as reference) {
-          <dt>Your reference</dt>
-          <dd>
-            <span class="mono">{{ reference }}</span>
-            <app-copy-button [value]="reference" label="Copy reference" />
-          </dd>
-        }
-        <dt>Environment</dt>
-        <dd>{{ detail.sandbox ? 'Sandbox (simulated)' : 'Live' }}</dd>
-        <dt>Created through</dt>
-        <dd>{{ sourceLabels[detail.source] }}</dd>
-        <dt>Delivery fee</dt>
-        <dd>
-          @if (detail.fee) {
-            {{ detail.fee | money }}
-          } @else {
-            <span class="muted">Not priced yet</span>
-          }
-        </dd>
-        <dt>Created</dt>
-        <dd>
-          {{ detail.createdAt | date: 'medium' }}
-          <span class="muted">({{ detail.createdAt | relativeTime }})</span>
-        </dd>
-        <dt>Last updated</dt>
-        <dd>
-          {{ detail.updatedAt | date: 'medium' }}
-          <span class="muted">({{ detail.updatedAt | relativeTime }})</span>
-        </dd>
-      </dl>
-    </section>
+    <div class="detail__layout">
+      <div class="detail__main">
+        <section class="card detail__card" aria-labelledby="route-heading">
+          <h2 id="route-heading" class="detail__card-title">Route</h2>
+          <div class="detail__route">
+            <div class="detail__stop">
+              <h3 class="detail__stop-title"><app-icon name="store" /> Pick-up</h3>
+              <address>
+                {{ detail.pickup.addressLine }}<br />
+                {{ detail.pickup.city }}
+                @if (detail.pickup.postalCode) {
+                  {{ detail.pickup.postalCode }}
+                }
+              </address>
+            </div>
+            <span class="detail__route-arrow" aria-hidden="true"><app-icon name="arrow-right" /></span>
+            <div class="detail__stop">
+              <h3 class="detail__stop-title"><app-icon name="map-pin" /> Drop-off</h3>
+              <address>
+                {{ detail.dropoff.addressLine }}<br />
+                {{ detail.dropoff.city }}
+                @if (detail.dropoff.postalCode) {
+                  {{ detail.dropoff.postalCode }}
+                }
+              </address>
+            </div>
+          </div>
+        </section>
 
-    <div class="grid-2">
-      <section class="card stack" aria-labelledby="pickup-heading">
-        <h2 id="pickup-heading">Pickup</h2>
-        <address>
-          {{ detail.pickup.addressLine }}<br />
-          {{ detail.pickup.city }}
-          @if (detail.pickup.postalCode) {
-            {{ detail.pickup.postalCode }}
-          }
-        </address>
-      </section>
+        <section class="card detail__card" aria-labelledby="parcel-heading">
+          <h2 id="parcel-heading" class="detail__card-title">Recipient and parcel</h2>
+          <dl class="details">
+            <dt>Recipient</dt>
+            <dd>{{ detail.recipient.name }}</dd>
+            <dt>Phone</dt>
+            <dd>
+              <a [href]="'tel:' + detail.recipient.phone">{{ detail.recipient.phone }}</a>
+            </dd>
+            <dt>Weight</dt>
+            <dd>{{ weight(detail.parcel.weightKg) }}</dd>
+            <dt>Size</dt>
+            <dd>{{ sizeLabels[detail.parcel.size] }}</dd>
+            <dt>What is inside</dt>
+            <dd [class.muted]="!detail.parcel.description">
+              {{ detail.parcel.description ?? 'Not given' }}
+            </dd>
+            <dt>Note for the rider</dt>
+            <dd [class.muted]="!detail.notes">{{ detail.notes ?? 'None' }}</dd>
+          </dl>
+        </section>
 
-      <section class="card stack" aria-labelledby="dropoff-heading">
-        <h2 id="dropoff-heading">Delivery</h2>
-        <address>
-          {{ detail.dropoff.addressLine }}<br />
-          {{ detail.dropoff.city }}
-          @if (detail.dropoff.postalCode) {
-            {{ detail.dropoff.postalCode }}
-          }
-        </address>
-      </section>
+        <section class="card detail__card" aria-labelledby="history-heading">
+          <h2 id="history-heading" class="detail__card-title">History</h2>
+          <app-order-timeline [history]="detail.history" />
+        </section>
+      </div>
 
-      <section class="card stack" aria-labelledby="recipient-heading">
-        <h2 id="recipient-heading">Recipient</h2>
-        <dl class="details">
-          <dt>Name</dt>
-          <dd>{{ detail.recipient.name }}</dd>
-          <dt>Phone</dt>
-          <dd>{{ detail.recipient.phone }}</dd>
-        </dl>
-      </section>
+      <aside class="detail__aside" aria-labelledby="summary-heading">
+        <section class="detail__summary">
+          <h2 id="summary-heading" class="detail__summary-title">Delivery fee</h2>
+          <p class="detail__fee">
+            @if (detail.fee) {
+              {{ detail.fee | money }}
+            } @else {
+              <span class="muted">Not priced yet</span>
+            }
+          </p>
+          <dl class="detail__facts">
+            @if (detail.externalRef; as reference) {
+              <div>
+                <dt>Your reference</dt>
+                <dd>
+                  <span class="ref">{{ reference }}</span>
+                  <app-copy-button [value]="reference" label="Copy" />
+                </dd>
+              </div>
+            }
+            <div>
+              <dt>Order type</dt>
+              <dd>{{ orderType(detail.sandbox) }}</dd>
+            </div>
+            <div>
+              <dt>Source</dt>
+              <dd>{{ sourceLabels[detail.source] }}</dd>
+            </div>
+            <div>
+              <dt>Created</dt>
+              <dd><time [attr.datetime]="detail.createdAt">{{ detail.createdAt | when }}</time></dd>
+            </div>
+            <div>
+              <dt>Last updated</dt>
+              <dd><time [attr.datetime]="detail.updatedAt">{{ detail.updatedAt | when }}</time></dd>
+            </div>
+          </dl>
+        </section>
 
-      <section class="card stack" aria-labelledby="parcel-heading">
-        <h2 id="parcel-heading">Parcel</h2>
-        <dl class="details">
-          <dt>Weight</dt>
-          <dd>{{ detail.parcel.weightKg }} kg</dd>
-          <dt>Size</dt>
-          <dd>{{ sizeLabels[detail.parcel.size] }}</dd>
-          <dt>Description</dt>
-          <dd>{{ detail.parcel.description ?? 'Not provided' }}</dd>
-          <dt>Notes</dt>
-          <dd>{{ detail.notes ?? 'None' }}</dd>
-        </dl>
-      </section>
+        <details class="detail__tech">
+          <summary>Technical details</summary>
+          <p class="detail__tech-row">
+            Order ID <span class="ref">{{ shortId(detail.id) }}</span>
+            <app-copy-button [value]="detail.id" label="Copy order ID" />
+          </p>
+          <p class="small muted">Quote it when you write to us about this order.</p>
+        </details>
+      </aside>
     </div>
-
-    <section class="card stack" aria-labelledby="history-heading">
-      <h2 id="history-heading">Status history</h2>
-      <app-order-timeline [history]="detail.history" />
-    </section>
   } @else {
-    <app-skeleton label="Loading order" [lines]="8" />
+    <div class="detail__loading">
+      <app-skeleton label="Loading order" [lines]="8" />
+    </div>
   }
 </div>

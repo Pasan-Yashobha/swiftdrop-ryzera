@@ -73,17 +73,21 @@ describe('UsersPage', () => {
     fixture.detectChanges();
   }
 
-  it('lists the accounts with their current role', () => {
+  it('lists the accounts with their role in plain words', () => {
     const fixture = create([customer, courier]);
 
     const [first, second] = rows(fixture);
     expect(first.textContent).toContain('Nimali Perera');
     expect(first.textContent).toContain('nimali@example.com');
-    expect(first.textContent).toContain('+94771234567');
+    expect(first.textContent).toContain('077 123 4567');
+    expect(first.querySelector('[data-label="Role"]')?.textContent?.trim()).toBe('Customer');
     expect(picker(fixture, 'u-1').value).toBe('CUSTOMER');
     expect(second.textContent).toContain('Kamal Silva');
-    expect(second.textContent).toContain('—');
+    expect(second.textContent).toContain('Not given');
+    expect(second.querySelector('[data-label="Role"]')?.textContent?.trim()).toBe('Courier');
     expect(picker(fixture, 'u-2').value).toBe('COURIER');
+    expect(element(fixture).textContent).toContain('2 accounts');
+    expect(element(fixture).textContent).not.toMatch(/CUSTOMER|COURIER/);
   });
 
   it('does not let the signed-in admin change their own role', () => {
@@ -113,10 +117,25 @@ describe('UsersPage', () => {
     expect(rows(fixture)[0].textContent).toContain('Kamal Silva');
   });
 
-  it('shows an empty state when nothing matches', () => {
+  it('shows an empty state when there are no accounts', () => {
     const fixture = create([]);
 
-    expect(element(fixture).textContent).toContain('No users found');
+    expect(element(fixture).textContent).toContain('No accounts yet');
+  });
+
+  it('offers to clear the filters when nothing matches them', () => {
+    const fixture = create([customer]);
+    type(query<HTMLInputElement>(fixture, '#user-search'), 'nobody');
+    buttonByText(fixture, 'Apply filters').click();
+    listRequest().flush(aPage([]));
+    fixture.detectChanges();
+
+    expect(element(fixture).textContent).toContain('No accounts match');
+
+    buttonByText(fixture, 'Clear filters').click();
+    const request = listRequest();
+    expect(request.request.params.has('search')).toBeFalse();
+    request.flush(aPage([customer]));
   });
 
   it('shows the error and reloads on retry when the list cannot be loaded', () => {
@@ -141,7 +160,7 @@ describe('UsersPage', () => {
 
     choose(fixture, 'u-1', 'DISPATCHER');
     expect(document.querySelector('dialog[open]')?.textContent).toContain(
-      'nimali@example.com changes from CUSTOMER to DISPATCHER',
+      'Nimali Perera (nimali@example.com) changes from Customer to Dispatcher',
     );
     openDialogButton('.btn-primary')?.click();
     await fixture.whenStable();
@@ -153,7 +172,7 @@ describe('UsersPage', () => {
     fixture.detectChanges();
 
     expect(picker(fixture, 'u-1').value).toBe('DISPATCHER');
-    expect(toasts.success).toHaveBeenCalledWith('Nimali Perera is now DISPATCHER.');
+    expect(toasts.success).toHaveBeenCalledWith('Nimali Perera is now a dispatcher.');
   });
 
   it('asks more firmly before making someone an admin', () => {

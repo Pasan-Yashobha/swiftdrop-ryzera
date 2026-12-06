@@ -31,44 +31,52 @@ describe('SystemStatusPage', () => {
     return fixture;
   }
 
-  function tiles(fixture: ComponentFixture<SystemStatusPage>): HTMLElement[] {
-    return Array.from(element(fixture).querySelectorAll<HTMLElement>('.tile'));
+  function parts(fixture: ComponentFixture<SystemStatusPage>): HTMLElement[] {
+    return Array.from(element(fixture).querySelectorAll<HTMLElement>('.part'));
   }
 
-  it('shows one tile per service with its status and response time', () => {
+  it('shows every part of the platform by its human name, with its state and speed', () => {
     const fixture = create([
       aServiceHealth({ service: 'audit', status: 'UP', responseMs: 8 }),
       aServiceHealth({ service: 'identity', status: 'UP', responseMs: 12 }),
     ]);
 
-    const items = tiles(fixture);
+    const items = parts(fixture);
     expect(items.length).toBe(2);
-    expect(items[0].textContent).toContain('audit');
-    expect(items[0].textContent).toContain('Up');
-    expect(items[0].textContent).toContain('8 ms');
-    expect(element(fixture).textContent).toContain('2 of 2 services are up');
+    expect(items[0].textContent).toContain('Audit log');
+    expect(items[0].textContent).toContain('Working');
+    expect(items[0].textContent).toContain('Answered in 8 ms');
+    expect(items[1].textContent).toContain('Sign-in and accounts');
+    const text = element(fixture).textContent ?? '';
+    expect(text).toContain('Everything is working');
+    expect(text).toContain('2 of 2 parts are working');
+    expect(text).toContain('Last checked at');
+    expect(text).not.toMatch(/identity|audit\b|\bUP\b/);
   });
 
-  it('highlights a service that is down and counts only the ones that are up', () => {
+  it('puts a part that is down first and says how many need attention', () => {
     const fixture = create([
-      aServiceHealth({ service: 'audit', status: 'DOWN', responseMs: 2000 }),
       aServiceHealth({ service: 'identity' }),
+      aServiceHealth({ service: 'audit', status: 'DOWN', responseMs: 2000 }),
       aServiceHealth({ service: 'merchant' }),
     ]);
 
-    const items = tiles(fixture);
-    expect(items[0].classList).toContain('tile--down');
-    expect(items[0].textContent).toContain('Down');
-    expect(items[1].classList).not.toContain('tile--down');
-    expect(element(fixture).textContent).toContain('2 of 3 services are up');
-    expect(element(fixture).querySelector('.summary--bad')).not.toBeNull();
+    const items = parts(fixture);
+    expect(items[0].classList).toContain('part--down');
+    expect(items[0].textContent).toContain('Audit log');
+    expect(items[0].textContent).toContain('Not responding');
+    expect(items[0].textContent).toContain('No answer');
+    expect(items[1].classList).not.toContain('part--down');
+    expect(element(fixture).textContent).toContain('1 part needs attention');
+    expect(element(fixture).textContent).toContain('2 of 3 parts are working');
+    expect(element(fixture).querySelector('.overview--bad')).not.toBeNull();
   });
 
-  it('says so when the gateway reports no services', () => {
+  it('says so when the check lists no part of the platform', () => {
     const fixture = create([]);
 
-    expect(element(fixture).textContent).toContain('No services reported');
-    expect(tiles(fixture).length).toBe(0);
+    expect(element(fixture).textContent).toContain('Nothing to report yet');
+    expect(parts(fixture).length).toBe(0);
   });
 
   it('checks again when asked', () => {
@@ -78,10 +86,10 @@ describe('SystemStatusPage', () => {
     healthRequest().flush([aServiceHealth({ service: 'identity', status: 'DOWN' })]);
     fixture.detectChanges();
 
-    expect(tiles(fixture)[0].textContent).toContain('Down');
+    expect(parts(fixture)[0].textContent).toContain('Not responding');
   });
 
-  it('shows a message and a Try again button when the gateway cannot be reached', () => {
+  it('shows a message and a Try again button when the check fails', () => {
     const fixture = TestBed.createComponent(SystemStatusPage);
     fixture.detectChanges();
     healthRequest().flush({ message: 'Boom' }, { status: 503, statusText: 'Service Unavailable' });
@@ -93,6 +101,6 @@ describe('SystemStatusPage', () => {
     healthRequest().flush([aServiceHealth()]);
     fixture.detectChanges();
 
-    expect(tiles(fixture).length).toBe(1);
+    expect(parts(fixture).length).toBe(1);
   });
 });

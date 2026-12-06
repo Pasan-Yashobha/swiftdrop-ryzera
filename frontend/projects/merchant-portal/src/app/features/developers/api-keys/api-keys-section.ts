@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -9,18 +8,18 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { CredentialApi } from '../../../core/api/credential.api';
 import { AppError, toAppError } from '../../../core/http/app-error';
 import { ApiKey, CredentialEnvironment } from '../../../core/models/credential.model';
-import { RelativeTimePipe } from '../../../shared/pipes/relative-time.pipe';
 import { focusFirstInvalid } from '../../../shared/forms/focus-first-invalid';
 import { noControlCharacters, notBlank } from '../../../shared/forms/validators';
+import { WhenPipe } from '../../../shared/pipes/when.pipe';
 import { ConfirmDialog } from '../../../shared/ui/confirm-dialog/confirm-dialog';
 import { CopyButton } from '../../../shared/ui/copy-button/copy-button';
 import { EmptyState } from '../../../shared/ui/empty-state/empty-state';
 import { FieldControl, FormField } from '../../../shared/ui/form-field/form-field';
+import { Icon } from '../../../shared/ui/icon/icon';
 import { SecretOnceDialog } from '../../../shared/ui/secret-once-dialog/secret-once-dialog';
 import { Skeleton } from '../../../shared/ui/spinner/skeleton';
 import { StatusBadge } from '../../../shared/ui/status-badge/status-badge';
@@ -29,16 +28,12 @@ import { focusAfterRender } from '../../../shared/util/focus';
 import { DeveloperError } from '../shared/developer-error';
 import { countActive, describeExpiry, MAX_ACTIVE_CREDENTIALS } from './credential-format';
 import { EnvironmentBadge } from './environment-badge';
+import { ENVIRONMENT_OPTIONS } from './environment-options';
 import { RotateKeyDialog } from './rotate-key-dialog';
-
-const ENVIRONMENT_EXPLANATIONS: Readonly<Record<CredentialEnvironment, string>> = {
-  TEST: 'Sandbox: orders are simulated, no real parcel is created and nobody is charged. Use it while you build your integration.',
-  LIVE: 'Production: orders create real parcels that couriers collect and deliver. Keep live keys on your server only.',
-};
 
 interface KeyRow {
   key: ApiKey;
-  /** `expires in 23h` while the key is in a rotation grace period. */
+  /** `Stops working in 23 hours` while the key is in a rotation grace period. */
   expiry: string | null;
   canRotate: boolean;
 }
@@ -47,14 +42,14 @@ interface KeyRow {
 @Component({
   selector: 'app-api-keys-section',
   imports: [
-    DatePipe,
     ReactiveFormsModule,
-    RelativeTimePipe,
+    WhenPipe,
     ConfirmDialog,
     CopyButton,
     EmptyState,
     FormField,
     FieldControl,
+    Icon,
     SecretOnceDialog,
     Skeleton,
     StatusBadge,
@@ -64,9 +59,11 @@ interface KeyRow {
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './api-keys-section.html',
+  styleUrls: ['../shared/developers.css', './credentials.css', '../../../shared/ui/dialog.css'],
 })
 export class ApiKeysSection {
   protected readonly maxActive = MAX_ACTIVE_CREDENTIALS;
+  protected readonly environments = ENVIRONMENT_OPTIONS;
   protected readonly keys = signal<ApiKey[] | null>(null);
   protected readonly loadError = signal<AppError | null>(null);
   protected readonly actionError = signal<AppError | null>(null);
@@ -83,13 +80,6 @@ export class ApiKeysSection {
     environment: new FormControl<CredentialEnvironment>('TEST', { nonNullable: true }),
   });
 
-  private readonly selectedEnvironment = toSignal(this.form.controls.environment.valueChanges, {
-    initialValue: this.form.controls.environment.value,
-  });
-  protected readonly environmentExplanation = computed(
-    () => ENVIRONMENT_EXPLANATIONS[this.selectedEnvironment()],
-  );
-
   protected readonly activeCount = computed(() => countActive(this.keys() ?? []));
   protected readonly limitReached = computed(() => this.activeCount() >= this.maxActive);
   protected readonly rows = computed<KeyRow[]>(() =>
@@ -102,9 +92,10 @@ export class ApiKeysSection {
 
   private readonly api = inject(CredentialApi);
   private readonly toasts = inject(ToastService);
-  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
   private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
+  private readonly createDialog = viewChild.required<ElementRef<HTMLDialogElement>>('createDialog');
+  private readonly nameInput = viewChild<ElementRef<HTMLInputElement>>('nameInput');
   private readonly secretDialog = viewChild.required(SecretOnceDialog);
   private readonly confirmDialog = viewChild.required(ConfirmDialog);
   private readonly rotateDialog = viewChild.required(RotateKeyDialog);
@@ -121,10 +112,25 @@ export class ApiKeysSection {
     });
   }
 
+  /** Opens the create dialog with an empty name; the environment choice is kept from last time. */
+  protected openCreate(): void {
+    this.createError.set(null);
+    this.form.reset({ label: '', environment: this.form.controls.environment.value });
+    const dialog = this.createDialog().nativeElement;
+    if (!dialog.open) {
+      dialog.showModal();
+    }
+    this.nameInput()?.nativeElement.focus();
+  }
+
+  protected closeCreate(): void {
+    this.createDialog().nativeElement.close();
+  }
+
   protected create(): void {
     if (this.form.invalid) {
       this.form.markAllAsTouched();
-      focusFirstInvalid(this.host.nativeElement);
+      focusFirstInvalid(this.createDialog().nativeElement);
       return;
     }
     const { label, environment } = this.form.getRawValue();
@@ -134,12 +140,13 @@ export class ApiKeysSection {
       next: (created) => {
         this.creating.set(false);
         this.form.reset({ label: '', environment });
+        this.closeCreate();
         this.load();
         void this.secretDialog().reveal({
-          title: 'API key created',
+          title: `Your new ${environment === 'LIVE' ? 'live' : 'test'} key`,
           label: 'API key',
           secret: created.apiKey,
-          description: `Use it in the X-API-Key header of your ${environment === 'LIVE' ? 'live' : 'sandbox'} requests.`,
+          description: `Send it in the X-API-Key header of your ${environment === 'LIVE' ? 'live' : 'test'} requests. We only keep a fingerprint of it, so nobody at SwiftDrop can show it to you again.`,
         });
       },
       error: (error: unknown) => {
@@ -161,13 +168,13 @@ export class ApiKeysSection {
         this.busyKeyId.set(null);
         this.load();
         void this.secretDialog().reveal({
-          title: 'API key rotated',
+          title: 'Key rotated',
           label: 'API key',
           secret: created.apiKey,
           description:
             graceHours === 0
-              ? 'The previous key was revoked immediately.'
-              : `The previous key keeps working for ${graceHours} more ${graceHours === 1 ? 'hour' : 'hours'}.`,
+              ? 'The previous key was revoked immediately. Put the new key in place now.'
+              : `The previous key keeps working for ${graceHours} more ${graceHours === 1 ? 'hour' : 'hours'}. Switch your apps to the new key before then.`,
         });
       },
       error: (error: unknown) => {
@@ -181,7 +188,7 @@ export class ApiKeysSection {
     const confirmed = await this.confirmDialog().ask({
       title: `Revoke "${key.label}"?`,
       message:
-        'Requests that use this key start failing immediately. This cannot be undone; create a new key if you need one later.',
+        'Apps still using this key will stop working straight away. This cannot be undone: if you need access again, create a new key.',
       confirmLabel: 'Revoke key',
       danger: true,
     });

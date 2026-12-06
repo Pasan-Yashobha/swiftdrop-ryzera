@@ -27,11 +27,21 @@ let nextDialogId = 0;
   selector: 'app-confirm-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <dialog #dialog class="dialog" [attr.aria-labelledby]="titleId" (close)="onClosed()">
+    <dialog
+      #dialog
+      class="dialog dialog--sections"
+      [attr.aria-labelledby]="titleId"
+      [attr.aria-describedby]="messageId"
+      (close)="onClosed()"
+    >
       @if (options(); as o) {
-        <h2 [id]="titleId">{{ o.title }}</h2>
-        <p class="dialog__message">{{ o.message }}</p>
-        <div class="dialog__actions">
+        <div class="dialog__head">
+          <h2 [id]="titleId">{{ o.title }}</h2>
+        </div>
+        <div class="dialog__body">
+          <p class="dialog__message" [id]="messageId">{{ o.message }}</p>
+        </div>
+        <div class="dialog__foot">
           <button #cancel type="button" class="btn btn-ghost" (click)="answer(false)">
             {{ o.cancelLabel ?? 'Cancel' }}
           </button>
@@ -51,7 +61,8 @@ let nextDialogId = 0;
   styleUrl: '../dialog.css',
 })
 export class ConfirmDialog {
-  protected readonly titleId = `confirm-dialog-title-${nextDialogId++}`;
+  protected readonly titleId = `confirm-dialog-title-${nextDialogId}`;
+  protected readonly messageId = `confirm-dialog-message-${nextDialogId++}`;
   protected readonly options = signal<ConfirmOptions | null>(null);
 
   private readonly changeDetector = inject(ChangeDetectorRef);

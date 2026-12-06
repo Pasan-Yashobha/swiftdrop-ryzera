@@ -1,60 +1,84 @@
-<header class="header">
-  <div class="container header__bar">
-    <a class="header__brand" routerLink="/dashboard">
-      SwiftDrop <span class="header__brand-sub">Customer</span>
+<header class="site-header" [class.is-open]="menuOpen()">
+  <div class="site-header__inner">
+    <a class="site-header__brand" routerLink="/" aria-label="SwiftDrop home">
+      <svg class="brand-mark" aria-hidden="true" viewBox="0 0 32 32">
+        <path d="M17 4 28 10v12L17 28 6 22V10z" fill="currentColor" />
+        <path class="brand-mark__fold" d="M6 10l11 6 11-6M17 16v12" stroke-width="1.6" fill="none" stroke-linejoin="round" />
+        <path d="M1 12.5h3.5M2.5 16.5H5M0.5 20.5H4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+      </svg>
+      <span class="brand-word">Swift<span>Drop</span></span>
     </a>
 
-    <button
-      type="button"
-      class="header__toggle btn btn-secondary btn-sm"
-      aria-controls="primary-nav"
-      [attr.aria-expanded]="menuOpen()"
-      (click)="toggleMenu()"
-    >
-      Menu
-    </button>
-
-    <nav
-      id="primary-nav"
-      class="header__nav"
-      [class.header__nav--open]="menuOpen()"
-      aria-label="Primary navigation"
-    >
-      <ul class="header__links">
-        @for (link of links(); track link.path) {
-          <li>
-            <a
-              [routerLink]="link.path"
-              routerLinkActive="header__link--active"
-              ariaCurrentWhenActive="page"
-              class="header__link"
-            >
-              {{ link.label }}
-            </a>
-          </li>
-        }
-      </ul>
-
-      <div class="header__actions cluster" style="gap: var(--space-2);">
+    <div class="site-header__bar">
+      <nav class="site-nav" id="site-nav" aria-label="Main">
         @if (isAuthenticated()) {
-          <span class="muted small header__user-name">
-            {{ user()?.fullName }}
-          </span>
-          <a routerLink="/book" class="btn btn-primary btn-sm">
-            + Book Delivery
-          </a>
-          <button type="button" class="btn btn-secondary btn-sm" (click)="onSignOut()">
-            Sign Out
-          </button>
+          <a class="site-nav__link" routerLink="/dashboard" routerLinkActive="is-active" ariaCurrentWhenActive="page">Overview</a>
+          <a class="site-nav__link" routerLink="/history" routerLinkActive="is-active" ariaCurrentWhenActive="page">My deliveries</a>
+          <a class="site-nav__link" routerLink="/track" routerLinkActive="is-active" ariaCurrentWhenActive="page">Track a parcel</a>
+          <a class="site-nav__link site-nav__link--menu-only" routerLink="/book" routerLinkActive="is-active" ariaCurrentWhenActive="page">Book a delivery</a>
         } @else {
-          <a routerLink="/login" class="header__link" style="margin-right: var(--space-1);">
-            Sign In
-          </a>
-          <a routerLink="/signup" class="btn btn-primary btn-sm">
-            Sign Up
-          </a>
+          <a class="site-nav__link" routerLink="/track" routerLinkActive="is-active" ariaCurrentWhenActive="page">Track a parcel</a>
+          <a class="site-nav__link" routerLink="/" fragment="how">How it works</a>
+          <a class="site-nav__link" routerLink="/" fragment="faq">Questions</a>
+          <a class="site-nav__link site-nav__link--menu-only" routerLink="/signup" routerLinkActive="is-active" ariaCurrentWhenActive="page">Create an account</a>
         }
+      </nav>
+
+      <div class="site-header__actions">
+        @if (isAuthenticated()) {
+          <a class="btn btn-light btn--arrow hide-sm" routerLink="/book">Book a delivery</a>
+          <div class="menu">
+            <button
+              type="button"
+              class="menu__trigger"
+              aria-haspopup="true"
+              aria-controls="account-menu"
+              [attr.aria-expanded]="accountOpen()"
+              (click)="toggleAccount()"
+            >
+              <span class="avatar avatar--light" aria-hidden="true">{{ userInitials() }}</span>
+              <span class="menu__name">{{ user()?.fullName }}</span>
+              <span class="visually-hidden">Account menu</span>
+            </button>
+            @if (accountOpen()) {
+              <div class="menu__panel" id="account-menu">
+                <div class="menu__head">
+                  <strong>{{ user()?.fullName }}</strong>
+                  <small>{{ user()?.email }}</small>
+                </div>
+                <a class="menu__item" routerLink="/history" (click)="accountOpen.set(false)">
+                  <svg class="icon" aria-hidden="true"><use href="img/icons.svg#package" /></svg>
+                  My deliveries
+                </a>
+                <button type="button" class="menu__item" (click)="onSignOut()">
+                  <svg class="icon" aria-hidden="true"><use href="img/icons.svg#log-out" /></svg>
+                  Sign out
+                </button>
+              </div>
+            }
+          </div>
+        } @else {
+          <a class="site-header__signin" routerLink="/login">Sign in</a>
+          <a class="btn btn-light btn--arrow hide-sm" routerLink="/book">Book a delivery</a>
+        }
+
+        <button
+          type="button"
+          class="site-header__toggle"
+          aria-controls="site-nav"
+          [attr.aria-expanded]="menuOpen()"
+          (click)="toggleMenu()"
+        >
+          <svg class="icon" aria-hidden="true">
+            @if (menuOpen()) {
+              <use href="img/icons.svg#x" />
+            } @else {
+              <use href="img/icons.svg#menu" />
+            }
+          </svg>
+          <span class="visually-hidden">Menu</span>
+        </button>
       </div>
-    </nav>
+    </div>
   </div>
 </header>

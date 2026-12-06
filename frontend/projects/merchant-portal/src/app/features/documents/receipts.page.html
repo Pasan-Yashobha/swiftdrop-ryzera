@@ -1,52 +1,61 @@
-<div class="page">
-  <div class="page__header">
+<div class="page docs">
+  <header class="page-head">
     <div>
-      <p class="rb-eyebrow">Documents</p>
+      <p class="eyebrow">Documents</p>
       <h1>Receipts</h1>
-      <p class="page__lead">A PDF receipt for each of your delivered parcels.</p>
+      <p class="page-head__lead">A PDF receipt for each of your delivered parcels.</p>
     </div>
-  </div>
+  </header>
 
   @if (loading()) {
-    <app-spinner label="Loading receipts" />
+    <app-skeleton label="Loading your receipts" [lines]="5" />
   } @else if (error(); as error) {
-    <app-error-alert [error]="error" [retryable]="true" (retry)="load(0)" />
+    <app-error-alert [error]="error" [retryable]="true" (retry)="load(currentPage())" />
   } @else if (page(); as page) {
     @if (page.items.length === 0) {
       <app-empty-state
+        icon="receipt"
         heading="No receipts yet"
-        message="A receipt appears here after a parcel is delivered."
-      />
+        message="When one of your parcels is delivered, its receipt appears here, ready to download."
+      >
+        <a class="btn btn-secondary" routerLink="/track">Track a parcel</a>
+      </app-empty-state>
     } @else {
+      <p class="muted small docs__count">
+        {{ page.totalElements }} {{ page.totalElements === 1 ? 'receipt' : 'receipts' }}
+      </p>
       <div class="table-wrap">
-        <table class="table">
-          <caption class="visually-hidden">
-            Receipts
-          </caption>
+        <table class="table table--stacked">
+          <caption class="visually-hidden">Your receipts</caption>
           <thead>
             <tr>
-              <th scope="col">Receipt</th>
-              <th scope="col">Tracking number</th>
+              <th scope="col">Receipt number</th>
               <th scope="col">Delivered</th>
-              <th scope="col">Total</th>
-              <th scope="col"><span class="visually-hidden">PDF</span></th>
+              <th scope="col">Tracking number</th>
+              <th scope="col" class="docs__num">Amount</th>
+              <th scope="col"><span class="visually-hidden">Download</span></th>
             </tr>
           </thead>
           <tbody>
             @for (receipt of page.items; track receipt.id) {
               <tr>
-                <td class="mono">{{ receipt.receiptNo }}</td>
-                <td class="mono">{{ receipt.trackingNumber }}</td>
-                <td>{{ receipt.deliveredAt | date: 'd MMM y, HH:mm' : '+0530' }}</td>
-                <td>{{ receipt.totalAmount | money: receipt.currency }}</td>
-                <td>
+                <td data-label="Receipt number"><span class="mono">{{ ref(receipt.receiptNo) }}</span></td>
+                <td data-label="Delivered">{{ receipt.deliveredAt | when }}</td>
+                <td data-label="Tracking number">
+                  <a class="mono docs__track" [routerLink]="['/track', receipt.trackingNumber]">{{ receipt.trackingNumber }}</a>
+                </td>
+                <td data-label="Amount" class="docs__num">{{ receipt.totalAmount | money: receipt.currency }}</td>
+                <td class="docs__action">
                   <button
                     type="button"
-                    class="btn btn-sm"
+                    class="btn btn-secondary btn-sm"
                     [disabled]="downloading() === receipt.id"
+                    [attr.aria-busy]="downloading() === receipt.id ? 'true' : null"
                     (click)="download(receipt)"
                   >
+                    <app-icon name="download" />
                     {{ downloading() === receipt.id ? 'Downloading…' : 'Download PDF' }}
+                    <span class="visually-hidden">for receipt {{ ref(receipt.receiptNo) }}</span>
                   </button>
                 </td>
               </tr>

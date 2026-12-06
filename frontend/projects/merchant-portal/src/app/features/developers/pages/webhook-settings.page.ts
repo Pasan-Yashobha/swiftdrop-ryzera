@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -17,23 +16,27 @@ import {
   WebhookConfig,
   WebhookTestResult,
 } from '../../../core/models/webhook.model';
-import { RelativeTimePipe } from '../../../shared/pipes/relative-time.pipe';
+import { WhenPipe } from '../../../shared/pipes/when.pipe';
+import { Icon } from '../../../shared/ui/icon/icon';
 import { ConfirmDialog } from '../../../shared/ui/confirm-dialog/confirm-dialog';
 import { SecretOnceDialog } from '../../../shared/ui/secret-once-dialog/secret-once-dialog';
 import { Skeleton } from '../../../shared/ui/spinner/skeleton';
 import { ToastService } from '../../../shared/ui/toast/toast.service';
 import { focusAfterRender } from '../../../shared/util/focus';
 import { DeveloperError } from '../shared/developer-error';
+import { DeveloperNav } from '../shared/developer-nav';
 import { WebhookConfigForm } from '../webhooks/webhook-config-form';
 import { WebhookDeliveryLog } from '../webhooks/webhook-delivery-log';
+import { describeLastTest, describeTestResult } from '../webhooks/webhook-words';
 
 /** Where and how SwiftDrop delivers parcel events: endpoint, events, signing secret, test and delivery log. */
 @Component({
   selector: 'app-webhook-settings-page',
   imports: [
-    DatePipe,
     RouterLink,
-    RelativeTimePipe,
+    WhenPipe,
+    Icon,
+    DeveloperNav,
     ConfirmDialog,
     SecretOnceDialog,
     Skeleton,
@@ -43,6 +46,7 @@ import { WebhookDeliveryLog } from '../webhooks/webhook-delivery-log';
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './webhook-settings.page.html',
+  styleUrls: ['../shared/developers.css', './webhook-settings.page.css'],
 })
 export class WebhookSettingsPage {
   protected readonly config = signal<WebhookConfig | null>(null);
@@ -58,6 +62,14 @@ export class WebhookSettingsPage {
   protected readonly configured = computed(() => {
     const config = this.config();
     return config?.configured ? config : null;
+  });
+
+  /** The stored result of the last test, in words. */
+  protected readonly lastTest = computed(() => describeLastTest(this.configured()?.lastTestStatus ?? null));
+  /** The result of the test just sent, in words. */
+  protected readonly testOutcome = computed(() => {
+    const result = this.testResult();
+    return result ? describeTestResult(result) : null;
   });
 
   private readonly api = inject(WebhookApi);
@@ -93,7 +105,7 @@ export class WebhookSettingsPage {
             label: 'signing secret',
             secret,
             description:
-              'Use it to verify the X-SwiftDrop-Signature header of every event we send to your endpoint.',
+              'Your server uses it to check the X-SwiftDrop-Signature header of every event we send, so it can tell our events from fakes.',
           });
         } else if (wasConfigured) {
           this.toasts.success('Webhook settings saved.');
@@ -110,7 +122,7 @@ export class WebhookSettingsPage {
     const confirmed = await this.confirmDialog().ask({
       title: 'Rotate the signing secret?',
       message:
-        'The current secret stops working immediately. Events signed with the new secret fail verification on your server until you update it.',
+        'The current secret stops working immediately. Until you put the new secret on your server, it will reject our events because their signatures no longer match.',
       confirmLabel: 'Rotate secret',
     });
     if (!confirmed) {
@@ -125,7 +137,7 @@ export class WebhookSettingsPage {
           title: 'New webhook signing secret',
           label: 'signing secret',
           secret,
-          description: 'The previous secret no longer works.',
+          description: 'The previous secret no longer works. Put this one on your server now.',
         });
       },
       error: (error: unknown) => this.failAction(error),
@@ -149,7 +161,7 @@ export class WebhookSettingsPage {
     const confirmed = await this.confirmDialog().ask({
       title: 'Delete the webhook?',
       message:
-        'SwiftDrop stops sending events to your endpoint and the signing secret is discarded. You can set up a new webhook later, which gets a new secret.',
+        'We stop sending events to your endpoint straight away and discard the signing secret. You can set up a webhook again later; it gets a new secret.',
       confirmLabel: 'Delete webhook',
       danger: true,
     });

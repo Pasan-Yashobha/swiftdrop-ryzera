@@ -94,18 +94,19 @@ describe('OrdersListPage', () => {
     );
     expect(first.textContent).toContain('Ref ORDER-1001');
     expect(first.querySelector('td[data-label="Recipient"]')?.textContent).toBe('Nimali Perera');
-    expect(first.querySelector('td[data-label="Destination"]')?.textContent).toBe('Kandy');
+    expect(first.querySelector('td[data-label="Drop-off"]')?.textContent).toBe('Kandy');
     expect(first.querySelector('td[data-label="Status"]')?.textContent).toContain('Created');
     expect(first.querySelector('td[data-label="Fee"]')?.textContent?.trim()).toBe('LKR 450.00');
     const created = first.querySelector('time');
     expect(created?.getAttribute('datetime')).toBe('2026-10-30T08:00:00Z');
-    expect(created?.getAttribute('title')).toMatch(/2026/);
-    expect(created?.textContent?.trim()).not.toBe('');
+    expect(created?.textContent?.trim()).toBe('30 Oct 2026, 1:30 pm');
+    expect(first.textContent).not.toContain('Test order');
 
     const second = rows[1];
-    expect(second.textContent).toContain('Sandbox');
+    expect(second.textContent).toContain('Test order');
+    expect(second.textContent).not.toContain('SANDBOX');
     expect(second.textContent).not.toContain('Ref ');
-    expect(second.textContent).toContain('Not priced');
+    expect(second.textContent).toContain('Not priced yet');
     expect(second.querySelector('td[data-label="Status"]')?.textContent).toContain('Delivered');
   });
 
@@ -119,11 +120,13 @@ describe('OrdersListPage', () => {
     expect(headers).toEqual([
       'Tracking number',
       'Recipient',
-      'Destination',
+      'Drop-off',
       'Status',
       'Fee',
       'Created',
     ]);
+    expect(root().querySelector('table')?.classList).toContain('table--stacked');
+    expect(root().querySelector('tbody th[scope="row"] a')?.textContent).toBe('SD24000123');
     expect(root().querySelector('caption')?.textContent).toContain('Orders');
   });
 
@@ -263,8 +266,12 @@ describe('OrdersListPage', () => {
     respond([]);
 
     expect(root().textContent).toContain('No orders yet');
-    expect(root().querySelector('app-empty-state a')?.getAttribute('href')).toBe('/orders/new');
+    const action = root().querySelector('app-empty-state a');
+    expect(action?.textContent?.trim()).toBe('Create order');
+    expect(action?.getAttribute('href')).toBe('/orders/new');
+    expect(root().querySelector('app-empty-state button')).toBeNull();
     expect(root().querySelector('table')).toBeNull();
+    expect(root().querySelector('.orders__summary')?.textContent?.trim()).toBe('');
   });
 
   it('says nothing matched when filters are active, and offers to clear them', async () => {
@@ -273,8 +280,10 @@ describe('OrdersListPage', () => {
 
     expect(root().textContent).toContain('No orders match these filters');
     expect(root().textContent).not.toContain('No orders yet');
+    expect(root().querySelector('app-empty-state a')).toBeNull();
+    expect(root().querySelector('app-empty-state button')?.textContent?.trim()).toBe('Clear filters');
 
-    buttonByText(harness.fixture, 'Clear filters').click();
+    (root().querySelector('app-empty-state button') as HTMLButtonElement).click();
     await harness.fixture.whenStable();
     expect(currentUrl()).toBe('/orders');
     listRequest();
@@ -302,9 +311,71 @@ describe('OrdersListPage', () => {
     await open();
     respond();
 
-    const links = Array.from(root().querySelectorAll('.page__header a')).map((a) =>
+    const links = Array.from(root().querySelectorAll('.page-head a')).map((a) =>
       a.getAttribute('href'),
     );
     expect(links).toEqual(['/orders/new', '/orders/bulk']);
+  });
+
+  it('gives every filter a visible label, the search a realistic example and a hint', async () => {
+    await open();
+    respond();
+
+    for (const id of ['filter-search', 'filter-status', 'filter-sandbox', 'filter-from', 'filter-to']) {
+      expect(root().querySelector(`label[for="${id}"]`)?.textContent?.trim()).withContext(id).toBeTruthy();
+    }
+    const search = query<HTMLInputElement>(harness.fixture, '#filter-search');
+    expect(search.placeholder).toMatch(/^e\.g\. /);
+    expect(root().querySelector(`#${search.getAttribute('aria-describedby')}`)?.textContent).toContain(
+      'tracking number',
+    );
+    expect(
+      Array.from(query<HTMLSelectElement>(harness.fixture, '#filter-sandbox').options).map((o) => o.text),
+    ).toEqual(['Live orders', 'Test orders', 'Live and test orders']);
+  });
+
+  it('does not let the date filters go past today', async () => {
+    await open();
+    respond();
+
+    const today = query<HTMLInputElement>(harness.fixture, '#filter-to').max;
+    expect(today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(query<HTMLInputElement>(harness.fixture, '#filter-from').max).toBe(today);
+  });
+
+  it('folds the filters behind a "Filters" button that counts the active ones', async () => {
+    await open('/orders?status=FAILED&sandbox=all&search=kamal');
+    respond();
+
+    const toggle = buttonByText(harness.fixture, 'Filters');
+    const panel = query(harness.fixture, '#order-filters-more');
+    expect(toggle.getAttribute('aria-controls')).toBe('order-filters-more');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(panel.classList).not.toContain('is-open');
+    // The search box stays visible on a phone, so it is not counted on the button.
+    expect(toggle.querySelector('.orders-filters__count')?.textContent).toBe('2');
+
+    toggle.click();
+    harness.detectChanges();
+
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(panel.classList).toContain('is-open');
+  });
+
+  it('shows no count on the "Filters" button while no filter is set', async () => {
+    await open();
+    respond();
+
+    expect(root().querySelector('.orders-filters__count')).toBeNull();
+    expect(() => buttonByText(harness.fixture, 'Clear filters')).toThrow();
+  });
+
+  it('announces how many orders are shown in a polite live region', async () => {
+    await open('/orders?page=2');
+    respond([anOrder(), anOrder({ id: 'o-2' })], { page: 1, size: 20, totalElements: 45, totalPages: 3 });
+
+    const summary = root().querySelector('.orders__summary');
+    expect(summary?.getAttribute('aria-live')).toBe('polite');
+    expect(summary?.textContent?.trim()).toBe('Showing 21 to 22 of 45 orders');
   });
 });

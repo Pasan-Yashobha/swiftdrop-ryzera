@@ -1,0 +1,11 @@
+/*
+ * SwiftDrop UI: the one design system behind the customer app, the merchant portal and the admin console.
+ * Import it first in an app's styles.css:   @import '../../shared/styles/swiftdrop-ui.css';
+ * See docs/design/DESIGN.md for the rules and projects/shared/preview for a live reference page.
+ */
+@import './fonts.css';
+@import './tokens.css';
+@import './base.css';
+@import './layout.css';
+@import './components.css';
+@import './utilities.css';

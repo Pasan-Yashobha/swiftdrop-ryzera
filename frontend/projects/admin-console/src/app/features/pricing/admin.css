@@ -1,33 +1,183 @@
-.admin-layout {
+/*
+ * Pricing pages (zones, rate cards, promo codes). Loaded after console-page.css and shared/ui/dialog.css;
+ * everything else comes from the shared stylesheet.
+ */
+
+:host {
+  min-width: 0;
+}
+
+.page {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
-  grid-template-columns: 1fr;
-  align-items: start;
 }
 
-@media (min-width: 64rem) {
-  .admin-layout {
-    grid-template-columns: minmax(20rem, 2fr) 3fr;
-  }
+.page > * {
+  min-width: 0;
 }
 
-.admin-layout h2 {
-  margin: 0;
-  font-size: var(--text-lg);
+/* ---------- List ---------- */
+
+.code-cell {
+  white-space: nowrap;
 }
 
-.row-actions {
-  display: flex;
+.cell-lines {
+  display: grid;
+  gap: 0.1rem;
+  line-height: 1.4;
+}
+
+.cell-lines__sub {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.money {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.route {
+  display: inline-flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  align-items: center;
+  gap: 0.15rem var(--space-2);
+  font-weight: 500;
 }
 
-.inactive-row td {
+.is-off td,
+.is-off th {
   color: var(--color-text-muted);
 }
 
-/* Short codes such as COLOMBO or SAVE10 stay on one line. */
-.code-cell {
-  white-space: nowrap;
-  overflow-wrap: normal;
+@media (min-width: 64rem) {
+  .table__actions {
+    flex-wrap: nowrap;
+  }
+}
+
+.table__actions .btn-ghost.is-danger {
+  color: var(--tone-danger-fg);
+}
+
+@container (max-width: 40rem) {
+  .cell-lines {
+    justify-items: end;
+    text-align: right;
+  }
+}
+
+/* ---------- Form dialog ---------- */
+
+.form-dialog.dialog--wide {
+  width: min(44rem, calc(100vw - 2rem));
+}
+
+.form-dialog form {
+  display: contents;
+}
+
+.form-dialog .dialog__body {
+  gap: var(--space-6);
+}
+
+.form-dialog .form-section > legend {
+  font-size: var(--text-base);
+}
+
+.form-note {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.form-alert:focus {
+  outline: none;
+}
+
+/* The effect of the form, worked out from its values ("A 2 kg medium parcel costs ..."). */
+.effect {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border-left: 3px solid var(--sd-ink);
+  background: var(--sd-paper);
+}
+
+.effect__title {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-text-muted);
+}
+
+.effect__rows {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+}
+
+.effect__row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+}
+
+.effect__row dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+.affix-input {
+  text-align: right;
+}
+
+@media (max-width: 35.99rem) {
+  .page-head__actions,
+  .page-head__actions .btn {
+    width: 100%;
+  }
+}
+
+@media (min-width: 40rem) {
+  .form-grid--3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.express-input {
+  max-width: 22rem;
+}
+
+.range-error {
+  margin-top: var(--space-2);
+}
+
+.uses-input {
+  max-width: 22rem;
+}
+
+.code-input {
+  font-family: var(--font-mono);
+  text-transform: uppercase;
+}
+
+.code-input::placeholder {
+  text-transform: none;
+}
+
+.choice-group {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* Keeps visually hidden labels inside a scrolling table from widening the page. */
+.table-wrap {
+  position: relative;
 }

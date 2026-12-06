@@ -29,10 +29,14 @@ let nextDialogId = 0;
   template: `
     <dialog #dialog class="dialog" [attr.aria-labelledby]="titleId" (close)="onClosed()">
       @if (options(); as o) {
-        <h2 [id]="titleId">{{ o.title }}</h2>
-        <p class="dialog__message">{{ o.message }}</p>
-        <div class="dialog__actions">
-          <button #cancel type="button" class="btn btn-ghost" (click)="answer(false)">
+        <div class="dialog__head">
+          <h2 [id]="titleId">{{ o.title }}</h2>
+        </div>
+        <div class="dialog__body">
+          <p class="dialog__message">{{ o.message }}</p>
+        </div>
+        <div class="dialog__foot">
+          <button #cancel type="button" class="btn btn-secondary" (click)="answer(false)">
             {{ o.cancelLabel ?? 'Cancel' }}
           </button>
           <button

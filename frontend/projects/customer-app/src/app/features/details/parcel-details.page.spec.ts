@@ -115,7 +115,7 @@ describe('ParcelDetailsPage Receipt Integration', () => {
 
       const downloadBtn = fixture.debugElement.query(By.css('[data-testid="download-receipt-btn"]'));
       expect(downloadBtn).toBeTruthy();
-      expect(downloadBtn.nativeElement.textContent).toContain('Download Receipt');
+      expect(downloadBtn.nativeElement.textContent).toContain('Download receipt');
     });
 
     it('does not display the Download Receipt button when parcel status is not DELIVERED (e.g. IN_TRANSIT)', () => {
@@ -217,7 +217,7 @@ describe('ParcelDetailsPage Receipt Integration', () => {
 
       expect(component.downloadingReceipt()).toBeTrue();
       expect(downloadBtn.nativeElement.disabled).toBeTrue();
-      expect(downloadBtn.nativeElement.textContent).toContain('Downloading Receipt...');
+      expect(downloadBtn.nativeElement.textContent).toContain('Downloading receipt');
       expect(receiptApiSpy.getByParcel).toHaveBeenCalledTimes(1);
 
       // Second click while in progress
@@ -237,12 +237,12 @@ describe('ParcelDetailsPage Receipt Integration', () => {
       fixture.detectChanges();
 
       expect(component.downloadingReceipt()).toBeFalse();
-      expect(component.receiptError()).toContain('Receipt is not available yet');
-      expect(component.receiptError()).toContain('pending');
+      expect(component.receiptError()).toContain('The receipt is not ready yet');
+      expect(component.receiptError()).toContain('try again in a few minutes');
 
       const errorAlert = fixture.debugElement.query(By.css('[role="alert"]'));
       expect(errorAlert).toBeTruthy();
-      expect(errorAlert.nativeElement.textContent).toContain('Receipt is not available yet');
+      expect(errorAlert.nativeElement.textContent).toContain('The receipt is not ready yet');
 
       // Retry button is available
       const retryBtn = fixture.debugElement.query(By.css('[data-testid="retry-receipt-btn"]'));
@@ -267,7 +267,7 @@ describe('ParcelDetailsPage Receipt Integration', () => {
       fixture.detectChanges();
 
       expect(component.downloadingReceipt()).toBeFalse();
-      expect(component.receiptError()).toContain('Authentication required');
+      expect(component.receiptError()).toContain('Your session has ended');
     });
 
     it('handles HTTP 0 network failures', () => {
@@ -279,7 +279,7 @@ describe('ParcelDetailsPage Receipt Integration', () => {
       fixture.detectChanges();
 
       expect(component.downloadingReceipt()).toBeFalse();
-      expect(component.receiptError()).toContain('Network error');
+      expect(component.receiptError()).toContain('We could not reach SwiftDrop');
     });
   });
 
@@ -332,17 +332,17 @@ describe('ParcelDetailsPage Receipt Integration', () => {
   });
 
   describe('Customer Parcel Cancellation', () => {
-    it('shows Cancel Delivery button when parcel is in CREATED status', () => {
+    it('shows the Cancel booking button when parcel is in CREATED status', () => {
       parcelApiSpy.get.and.returnValue(of(mockCreatedParcel));
       paramMapSubject.next(convertToParamMap({ id: mockCreatedParcel.id }));
       fixture.detectChanges();
 
       const cancelBtn = fixture.debugElement.query(By.css('[data-testid="cancel-delivery-btn"]'));
       expect(cancelBtn).not.toBeNull();
-      expect(cancelBtn.nativeElement.textContent).toContain('Cancel Delivery');
+      expect(cancelBtn.nativeElement.textContent).toContain('Cancel booking');
     });
 
-    it('hides Cancel Delivery button when parcel is in DELIVERED status', () => {
+    it('hides the Cancel booking button when parcel is in DELIVERED status', () => {
       parcelApiSpy.get.and.returnValue(of(mockDeliveredParcel));
       paramMapSubject.next(convertToParamMap({ id: mockDeliveredParcel.id }));
       fixture.detectChanges();
@@ -351,7 +351,7 @@ describe('ParcelDetailsPage Receipt Integration', () => {
       expect(cancelBtn).toBeNull();
     });
 
-    it('hides Cancel Delivery button when parcel is in IN_TRANSIT status', () => {
+    it('hides the Cancel booking button when parcel is in IN_TRANSIT status', () => {
       parcelApiSpy.get.and.returnValue(of(mockInTransitParcel));
       paramMapSubject.next(convertToParamMap({ id: mockInTransitParcel.id }));
       fixture.detectChanges();
@@ -360,7 +360,7 @@ describe('ParcelDetailsPage Receipt Integration', () => {
       expect(cancelBtn).toBeNull();
     });
 
-    it('opens confirmation dialog when Cancel Delivery is clicked', () => {
+    it('opens the native confirm dialog when Cancel booking is clicked', () => {
       parcelApiSpy.get.and.returnValue(of(mockCreatedParcel));
       paramMapSubject.next(convertToParamMap({ id: mockCreatedParcel.id }));
       fixture.detectChanges();
@@ -370,12 +370,13 @@ describe('ParcelDetailsPage Receipt Integration', () => {
       fixture.detectChanges();
 
       expect(component.showCancelConfirm()).toBeTrue();
-      const dialog = fixture.debugElement.query(By.css('[role="dialog"]'));
+      const dialog = fixture.debugElement.query(By.css('dialog'));
       expect(dialog).not.toBeNull();
-      expect(dialog.nativeElement.textContent).toContain('Confirm Delivery Cancellation');
+      expect((dialog.nativeElement as HTMLDialogElement).open).toBeTrue();
+      expect(dialog.nativeElement.textContent).toContain('Cancel booking SD260001003?');
     });
 
-    it('cancels confirmation and keeps delivery when Keep Delivery is clicked', () => {
+    it('closes the dialog and keeps the booking when Keep booking is clicked', () => {
       parcelApiSpy.get.and.returnValue(of(mockCreatedParcel));
       paramMapSubject.next(convertToParamMap({ id: mockCreatedParcel.id }));
       fixture.detectChanges();
@@ -414,7 +415,8 @@ describe('ParcelDetailsPage Receipt Integration', () => {
       expect(parcelApiSpy.cancel).toHaveBeenCalledWith(mockCreatedParcel.id, 'Order cancelled by customer');
       expect(component.parcel()?.status).toBe('CANCELLED');
       expect(component.showCancelConfirm()).toBeFalse();
-      expect(component.cancelSuccess()).toContain('successfully cancelled');
+      expect(component.cancelSuccess()).toContain('has been cancelled');
+      expect((fixture.debugElement.query(By.css('dialog')).nativeElement as HTMLDialogElement).open).toBeFalse();
     });
 
     it('handles cancellation error (409 Conflict) and reloads parcel state', () => {
@@ -435,6 +437,47 @@ describe('ParcelDetailsPage Receipt Integration', () => {
       expect(component.cancelling()).toBeFalse();
       expect(component.cancelError()).toContain('Parcel cannot be cancelled');
       expect(parcelApiSpy.get).toHaveBeenCalled();
+    });
+  });
+  describe('Presentation', () => {
+    it('shows plain words, friendly dates and money, and keeps ids out of view', () => {
+      fixture.detectChanges();
+      const el = fixture.nativeElement as HTMLElement;
+      const visible = el.innerText ?? el.textContent ?? '';
+      expect(visible).toContain('Delivered');
+      expect(visible).toContain('LKR 550.00');
+      expect(visible).toContain('077 123 4567');
+      expect(visible).toContain('Medium, 2.5 kg');
+      expect(visible).not.toContain('parcel-uuid-123');
+      expect(visible).not.toContain('quote-uuid-1');
+      expect(visible).not.toContain('courier-uuid-1');
+      expect(visible).not.toMatch(/\d{4}-\d{2}-\d{2}T/);
+    });
+
+    it('keeps a short reference for support inside a closed Technical details disclosure', () => {
+      fixture.detectChanges();
+      const details = fixture.nativeElement.querySelector('details.tech') as HTMLDetailsElement;
+      expect(details).toBeTruthy();
+      expect(details.open).toBeFalse();
+      expect(details.querySelector('code')!.textContent).toBe('parceluu');
+    });
+
+    it('lists the history newest first with friendly status words', () => {
+      parcelApiSpy.get.and.returnValue(
+        of({
+          ...mockDeliveredParcel,
+          history: [
+            { sequenceNumber: 1, fromStatus: null, toStatus: 'CREATED', changedBy: 'u', actorRole: 'CUSTOMER', notes: null, occurredAt: '2026-11-15T08:00:00Z' },
+            { sequenceNumber: 2, fromStatus: 'CREATED', toStatus: 'PICKED_UP', changedBy: 'c', actorRole: 'COURIER', notes: null, occurredAt: '2026-11-15T09:00:00Z' },
+          ],
+        }),
+      );
+      fixture.detectChanges();
+      const items = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('.timeline__item strong')).map(
+        (n) => n.textContent?.trim(),
+      );
+      expect(items).toEqual(['Picked up', 'Booked']);
+      expect(fixture.nativeElement.querySelector('.timeline').textContent).toContain('Rider');
     });
   });
 });

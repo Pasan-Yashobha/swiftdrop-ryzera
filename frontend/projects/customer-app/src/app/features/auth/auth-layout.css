@@ -1,0 +1,134 @@
+/*
+ * Sign in and sign up: the form on the left (max 28rem), a full-height photo on the right from 64rem.
+ * On a phone only the form shows, under the header's brand tile.
+ */
+
+:host {
+  display: block;
+}
+
+.auth {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 100svh;
+}
+
+.auth__form {
+  display: flex;
+  justify-content: center;
+  padding: calc(var(--header-height) + var(--header-gap) * 2 + var(--space-6)) var(--gutter) var(--space-8);
+}
+
+.auth__inner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  width: 100%;
+  max-width: 28rem;
+}
+
+.auth__head {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.auth__head h1 {
+  font-size: var(--text-3xl);
+  letter-spacing: var(--tracking-display);
+  line-height: 1.04;
+}
+
+.auth__head p {
+  color: var(--color-text-muted);
+}
+
+.auth__fields {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.auth__switch {
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+}
+
+.auth__switch a {
+  font-weight: 500;
+}
+
+.auth__media {
+  display: none;
+}
+
+@media (min-width: 64rem) {
+  .auth {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .auth__form {
+    align-items: center;
+  }
+
+  .auth__media {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    align-items: flex-end;
+    padding: var(--space-7) var(--space-6);
+    overflow: hidden;
+    background: var(--sd-ink);
+    color: var(--sd-white);
+  }
+
+  .auth__media::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(0deg, rgb(22 22 22 / 78%) 0%, rgb(22 22 22 / 0%) 48%);
+  }
+
+  .auth__media > img {
+    z-index: -2;
+  }
+
+  .auth__caption {
+    max-width: 26rem;
+    font-size: var(--text-2xl);
+    letter-spacing: var(--tracking-tight);
+    line-height: 1.2;
+  }
+}
+
+/* Password with a show / hide button inside the same frame. */
+.password {
+  position: relative;
+}
+
+.password > .input {
+  padding-right: 3.5rem;
+}
+
+.password__toggle {
+  position: absolute;
+  top: 50%;
+  right: 0.25rem;
+  display: inline-grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 0;
+  background: transparent;
+  color: var(--sd-muted);
+  transform: translateY(-50%);
+}
+
+.password__toggle:hover {
+  color: var(--sd-ink);
+}
+
+.alert:focus {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}

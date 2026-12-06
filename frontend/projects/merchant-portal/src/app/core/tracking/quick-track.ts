@@ -2,7 +2,7 @@ import { Router } from '@angular/router';
 import { normalizeTrackingNo } from './tracking.api';
 
 /** Shown under a Quick Track box when the typed value cannot be a tracking number. */
-export const QUICK_TRACK_HINT = 'Enter a tracking number such as SD-2641-7788.';
+export const QUICK_TRACK_HINT = 'Enter a tracking number such as SD260916RNB0E. It has letters and numbers only.';
 
 /**
  * Opens the public tracking page (/track/:trackingNo) for a number typed into a Quick Track box

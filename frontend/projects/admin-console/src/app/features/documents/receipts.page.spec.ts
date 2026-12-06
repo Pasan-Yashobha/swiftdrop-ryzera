@@ -5,7 +5,8 @@ import { provideRouter } from '@angular/router';
 import { APP_CONFIG } from '../../core/config/app-config';
 import { errorInterceptor } from '../../core/http/error.interceptor';
 import { Receipt } from '../../core/models/document.model';
-import { buttonByText, element, inputByLabel, type } from '../../core/testing/dom';
+import { buttonByText, element, inputByLabel, query, type } from '../../core/testing/dom';
+import { formatDateTime } from '../../shared/util/format';
 import { ToastService } from '../../shared/ui/toast/toast.service';
 import { RECEIPTS_PAGE_SIZE, ReceiptsPage } from './receipts.page';
 
@@ -53,14 +54,85 @@ describe('ReceiptsPage (admin)', () => {
     return fixture;
   }
 
-  it('lists every receipt with its total in Sri Lanka time', () => {
+  const uuidReceipt: Receipt = {
+    ...receipt,
+    id: 'r-2',
+    receiptNo: 'RCP-65989125-5562-4f10-9943-e2b83b4a9a66',
+    trackingNumber: 'SD260313L929Y',
+  };
+
+  it('lists every receipt with its number, delivery time and total in words', () => {
     setUp();
     const fixture = create([receipt]);
     const row = element(fixture).querySelector('tbody tr') as HTMLElement;
 
     expect(row.textContent).toContain('RCP-2026-000001');
-    expect(row.textContent).toContain('14 Nov 2026, 10:00');
+    expect(row.textContent).toContain(formatDateTime(receipt.deliveredAt));
     expect(row.textContent).toContain('LKR 550.00');
+    expect(element(fixture).textContent).toContain('1 receipt');
+  });
+
+  it('shortens a receipt number built from an id and never shows the id', () => {
+    setUp();
+    const fixture = create([uuidReceipt]);
+    const text = element(fixture).querySelector('table')?.textContent ?? '';
+
+    expect(text).toContain('RCP-65989125');
+    expect(text).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
+  });
+
+  it('filters the page by receipt or tracking number', () => {
+    setUp();
+    const fixture = create([receipt, uuidReceipt]);
+    type(inputByLabel(fixture, 'Receipt or tracking number'), 'sd2603 13l929y');
+    fixture.detectChanges();
+
+    expect(element(fixture).querySelectorAll('tbody tr').length).toBe(1);
+    expect(element(fixture).textContent).toContain('1 match on this page, 2 receipts in all');
+
+    type(inputByLabel(fixture, 'Receipt or tracking number'), 'nothing');
+    fixture.detectChanges();
+    expect(element(fixture).textContent).toContain('No receipts match');
+    buttonByText(fixture, 'Clear filters').click();
+    fixture.detectChanges();
+    expect(element(fixture).querySelectorAll('tbody tr').length).toBe(2);
+  });
+
+  it('explains a date range that ends before it starts', () => {
+    setUp();
+    const fixture = create([receipt]);
+    type(inputByLabel(fixture, 'Delivered from'), '2026-11-20');
+    type(inputByLabel(fixture, 'Delivered until'), '2026-11-01');
+    fixture.detectChanges();
+
+    expect(element(fixture).textContent).toContain('Choose an end date on or after the start date.');
+  });
+
+  it('shows the receipt in a dialog with its references in technical details', () => {
+    setUp();
+    const fixture = create([uuidReceipt]);
+    buttonByText(fixture, 'View').click();
+    fixture.detectChanges();
+
+    const dialog = query<HTMLDialogElement>(fixture, 'dialog');
+    expect(dialog.open).toBeTrue();
+    expect(dialog.querySelector('h2')?.textContent).toContain('RCP-65989125');
+    expect(dialog.querySelector('details')?.hasAttribute('open')).toBeFalse();
+    expect(dialog.textContent).toContain('Technical details');
+    dialog.close();
+  });
+
+  it('shows the error with a retry when receipts cannot be loaded', () => {
+    setUp();
+    const fixture = TestBed.createComponent(ReceiptsPage);
+    fixture.detectChanges();
+    expect(element(fixture).textContent).toContain('Loading receipts');
+    list().flush(null, { status: 500, statusText: 'Server Error' });
+    fixture.detectChanges();
+
+    expect(element(fixture).textContent).toContain('We could not load the receipts');
+    buttonByText(fixture, 'Try again').click();
+    list().flush({ items: [receipt], page: 0, size: RECEIPTS_PAGE_SIZE, totalElements: 1 });
   });
 
   it('shows an empty state and pages through long lists', () => {
@@ -78,11 +150,18 @@ describe('ReceiptsPage (admin)', () => {
     const click = spyOn(HTMLAnchorElement.prototype, 'click');
 
     buttonByText(fixture, 'Download PDF').click();
+    fixture.detectChanges();
+    const busy = buttonByText(fixture, 'Preparing PDF');
+    expect(busy.disabled).toBeTrue();
+    expect(busy.getAttribute('aria-busy')).toBe('true');
+
     http.expectOne(`${RECEIPTS}/r-1/download`).flush(new Blob(['%PDF']));
+    fixture.detectChanges();
 
     expect((click.calls.mostRecent().object as HTMLAnchorElement).download).toBe(
       'receipt-RCP-2026-000001.pdf',
     );
+    expect(buttonByText(fixture, 'Download PDF').disabled).toBeFalse();
   });
 
   it('reports a failed download', () => {
@@ -93,13 +172,15 @@ describe('ReceiptsPage (admin)', () => {
       .expectOne(`${RECEIPTS}/r-1/download`)
       .flush(null, { status: 404, statusText: 'Not Found' });
 
-    expect(toasts.error).toHaveBeenCalled();
+    expect(toasts.error).toHaveBeenCalledWith(
+      'The PDF for receipt RCP-2026-000001 is not ready yet. Try again in a minute.',
+    );
   });
 
   it('creates a test receipt whose total adds up the charges', () => {
     setUp();
     const fixture = create([]);
-    type(inputByLabel(fixture, 'Customer id'), ' a0000000-0000-0000-0000-000000000004 ');
+    type(inputByLabel(fixture, 'Customer account reference'), ' a0000000-0000-0000-0000-000000000004 ');
     type(inputByLabel(fixture, 'Discount'), '50');
     buttonByText(fixture, 'Create receipt').click();
 
@@ -120,14 +201,14 @@ describe('ReceiptsPage (admin)', () => {
     expect(toasts.success).toHaveBeenCalledWith('Receipt RCP-2026-000001 created.');
   });
 
-  it('does not send a test receipt without a customer id', () => {
+  it('does not send a test receipt without a customer reference', () => {
     setUp();
     const fixture = create([]);
     buttonByText(fixture, 'Create receipt').click();
     fixture.detectChanges();
 
     http.expectNone('/api/v1/dev/receipts');
-    expect(element(fixture).textContent).toContain('Customer id is required.');
+    expect(element(fixture).textContent).toContain('Paste the customer account reference.');
   });
 
   it('hides the test form in production builds', () => {

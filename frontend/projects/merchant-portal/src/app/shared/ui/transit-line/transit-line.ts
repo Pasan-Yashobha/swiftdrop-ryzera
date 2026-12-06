@@ -1,4 +1,4 @@
-import { DatePipe } from '@angular/common';
+import { WhenPipe } from '../../pipes/when.pipe';
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { StopState, TrackingStop } from '../../../core/models/tracking.model';
 
@@ -11,12 +11,12 @@ const STATE_TEXT: Readonly<Record<StopState, string>> = {
 };
 
 /**
- * Route Board "transit line": the parcel status as a line of numbered stops (01 Created ... 05 Delivered).
- * Shared by the public tracking page and the customer app. `variant="board"` for black panels, `"light"` for cards.
+ * Transit line: the parcel status as a line of numbered stops (01 Created ... 05 Delivered).
+ * Shared by the public tracking page and the customer app. `variant="board"` for ink panels, `"light"` for cards.
  */
 @Component({
   selector: 'app-transit-line',
-  imports: [DatePipe],
+  imports: [WhenPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './transit-line.html',
   styleUrl: './transit-line.css',

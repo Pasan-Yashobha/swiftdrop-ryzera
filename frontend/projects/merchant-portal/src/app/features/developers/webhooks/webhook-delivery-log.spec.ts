@@ -4,6 +4,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { WebhookDeliveryPage } from '../../../core/models/webhook.model';
 import { buttonByText, element } from '../../../core/testing/dom';
+import { formatWhen } from '../../../shared/util/present';
 import { aDelivery, aDeliveryPage } from '../testing/developer-spec-helpers';
 import { WebhookDeliveryLog } from './webhook-delivery-log';
 
@@ -45,7 +46,7 @@ describe('WebhookDeliveryLog', () => {
     request().flush(aDeliveryPage([]));
   });
 
-  it('lists each delivery with its status, attempts, HTTP status, duration and error', () => {
+  it('lists each delivery with its event, time, outcome, attempts and last answer', () => {
     const fixture = create(
       aDeliveryPage([
         aDelivery(),
@@ -56,25 +57,86 @@ describe('WebhookDeliveryLog', () => {
           attempts: 6,
           lastHttpStatus: null,
           durationMs: null,
-          error: 'Connection timed out',
+          error: 'timeout',
         }),
       ]),
     );
 
     const rows = element(fixture).querySelectorAll('tbody tr');
     expect(rows.length).toBe(2);
-    expect(rows[0].querySelector('th')?.textContent?.trim()).toBe('parcel.status.delivered');
-    expect(rows[0].querySelector('app-status-badge')?.textContent).toContain('Delivered');
-    expect(rows[0].querySelector('[data-label="Attempts"]')?.textContent).toBe('1');
-    expect(rows[0].querySelector('[data-label="Last HTTP status"]')?.textContent).toBe('200');
-    expect(rows[0].querySelector('[data-label="Duration"]')?.textContent?.trim()).toBe('120 ms');
-    expect(rows[0].querySelector('[data-label="Created"]')?.textContent).toContain('2026');
-    expect(rows[0].querySelector('[data-label="Error"]')?.textContent).toBe('None');
-    expect(rows[1].querySelector('app-status-badge')?.textContent).toContain('Failed');
-    expect(rows[1].querySelector('[data-label="Attempts"]')?.textContent).toBe('6');
-    expect(rows[1].querySelector('[data-label="Last HTTP status"]')?.textContent).toBe('None');
-    expect(rows[1].querySelector('[data-label="Duration"]')?.textContent?.trim()).toBe('None');
-    expect(rows[1].querySelector('[data-label="Error"]')?.textContent).toBe('Connection timed out');
+    const event = rows[0].querySelector('th');
+    expect(event?.textContent).toContain('Delivered');
+    expect(event?.querySelector('code[data-technical]')?.textContent).toBe(
+      'parcel.status.delivered',
+    );
+    expect(rows[0].querySelector('[data-label="Sent"]')?.textContent?.trim()).toBe(
+      formatWhen('2026-11-01T08:30:12Z'),
+    );
+    expect(rows[0].querySelector('[data-label="Outcome"] .badge--success')?.textContent).toContain(
+      'Delivered',
+    );
+    expect(rows[0].querySelector('[data-label="Attempts"]')?.textContent?.trim()).toBe('1');
+    const answer = rows[0].querySelector('[data-label="Last answer"]');
+    expect(answer?.querySelector('[data-technical]')?.textContent).toBe('HTTP 200');
+    expect(answer?.textContent).toContain('in 120 ms');
+
+    expect(rows[1].querySelector('th')?.textContent).toContain('Delivery failed');
+    expect(rows[1].querySelector('[data-label="Outcome"] .badge--danger')?.textContent).toContain(
+      'Failed',
+    );
+    expect(rows[1].querySelector('[data-label="Outcome"]')?.textContent).toContain(
+      'No answer within 5 seconds.',
+    );
+    expect(rows[1].querySelector('[data-label="Attempts"]')?.textContent?.trim()).toBe('6');
+    expect(rows[1].querySelector('[data-label="Last answer"]')?.textContent?.trim()).toBe(
+      'No answer',
+    );
+  });
+
+  it('calls the test event and a retry by their names', () => {
+    const fixture = create(
+      aDeliveryPage([
+        aDelivery({ eventType: 'webhook.test' }),
+        aDelivery({
+          id: 'delivery-2',
+          status: 'RETRYING',
+          attempts: 2,
+          lastHttpStatus: 503,
+          error: 'HTTP 503',
+        }),
+      ]),
+    );
+
+    const rows = element(fixture).querySelectorAll('tbody tr');
+    expect(rows[0].querySelector('th')?.textContent).toContain('Test event');
+    expect(rows[1].querySelector('[data-label="Outcome"]')?.textContent).toContain('Retrying');
+    expect(rows[1].querySelector('[data-label="Outcome"]')?.textContent).toContain(
+      'Your endpoint did not answer with a 2xx status.',
+    );
+    expect(rows[1].querySelector('[data-label="Outcome"]')?.textContent).not.toContain('HTTP');
+  });
+
+  it('keeps HTTP codes inside technical elements', () => {
+    const fixture = create(aDeliveryPage([aDelivery({ lastHttpStatus: 500, error: 'HTTP 500' })]));
+
+    const plain = Array.from(element(fixture).querySelectorAll('tbody td'))
+      .map((cell) => {
+        const copy = cell.cloneNode(true) as HTMLElement;
+        copy.querySelectorAll('[data-technical]').forEach((node) => node.remove());
+        return copy.textContent ?? '';
+      })
+      .join(' ');
+    expect(plain).not.toMatch(/HTTP\s?\d{3}/);
+  });
+
+  it('stacks below 40rem with a label for every cell', () => {
+    const fixture = create(aDeliveryPage([aDelivery()]));
+
+    expect(element(fixture).querySelector('table')?.classList).toContain('table--stacked');
+    const labels = Array.from(element(fixture).querySelectorAll('tbody td')).map((td) =>
+      td.getAttribute('data-label'),
+    );
+    expect(labels).toEqual(['Sent', 'Outcome', 'Attempts', 'Last answer']);
   });
 
   it('says there are no deliveries yet when the log is empty', () => {

@@ -16,8 +16,8 @@ export const FILTERABLE_STATUSES: readonly OrderStatus[] = ORDER_STATUSES.filter
 
 export const SANDBOX_FILTERS: readonly { value: SandboxFilter; label: string }[] = [
   { value: 'live', label: 'Live orders' },
-  { value: 'sandbox', label: 'Sandbox orders' },
-  { value: 'all', label: 'Live and sandbox' },
+  { value: 'sandbox', label: 'Test orders' },
+  { value: 'all', label: 'Live and test orders' },
 ];
 
 /** What the filter bar shows. Empty strings mean "no filter". */
@@ -98,4 +98,41 @@ export function sameFilters(a: OrderFilters, b: OrderFilters): boolean {
 
 export function hasActiveFilters(filters: OrderFilters): boolean {
   return !sameFilters(filters, NO_FILTERS);
+}
+
+/** How many filters differ from the defaults; the search box is counted too. Shown on the "Filters" button. */
+export function activeFilterCount(filters: OrderFilters, includeSearch = true): number {
+  return FILTER_KEYS.filter(
+    (key) => (includeSearch || key !== 'search') && filters[key] !== NO_FILTERS[key],
+  ).length;
+}
+
+/** "Showing 1 to 20 of 45 orders", "Showing 1 of 1 order"; empty when there is nothing to show. */
+export function resultsSummary(page: {
+  page: number;
+  size: number;
+  totalElements: number;
+  numberOfItems: number;
+}): string {
+  const { totalElements, numberOfItems } = page;
+  if (totalElements === 0 || numberOfItems === 0) {
+    return '';
+  }
+  const noun = totalElements === 1 ? 'order' : 'orders';
+  const first = page.page * page.size + 1;
+  const last = first + numberOfItems - 1;
+  if (first === 1 && last === totalElements) {
+    return totalElements === 1 ? 'Showing 1 order' : `Showing all ${totalElements} ${noun}`;
+  }
+  return `Showing ${first} to ${last} of ${totalElements} ${noun}`;
+}
+
+/** Today's date in Sri Lanka as yyyy-MM-dd, the latest day a date filter can ask for. */
+export function todayInColombo(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Colombo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
 }

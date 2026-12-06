@@ -4,6 +4,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { WebhookConfig } from '../../../core/models/webhook.model';
 import { buttonByText, element, inputByLabel, query, type } from '../../../core/testing/dom';
+import { formatWhen } from '../../../shared/util/present';
 import { ToastService } from '../../../shared/ui/toast/toast.service';
 import {
   acknowledgeSecret,
@@ -114,7 +115,7 @@ describe('WebhookSettingsPage', () => {
       const fixture = create();
 
       expect(element(fixture).querySelector('form')).not.toBeNull();
-      expect(element(fixture).textContent).not.toContain('Send test event');
+      expect(element(fixture).textContent).not.toContain('Send a test event');
       expect(element(fixture).textContent).not.toContain('Delivery log');
     });
 
@@ -167,7 +168,7 @@ describe('WebhookSettingsPage', () => {
 
       expect(element(fixture).textContent).toContain('That address points to a private network.');
       expect(inputByLabel(fixture, 'Endpoint URL').value).toBe('https://10.0.0.5/hooks');
-      expect(element(fixture).textContent).not.toContain('Send test event');
+      expect(element(fixture).textContent).not.toContain('Send a test event');
     });
 
     it('explains that the business is not approved when saving is refused', () => {
@@ -199,16 +200,40 @@ describe('WebhookSettingsPage', () => {
     });
 
     it('shows when the last test ran and what it returned', () => {
+      const lastTestAt = new Date(Date.now() - 3 * 60_000).toISOString();
       const fixture = create(
-        aConfiguredWebhook({
-          lastTestAt: new Date(Date.now() - 3 * 60_000).toISOString(),
-          lastTestStatus: 'DELIVERED (200)',
-        }),
+        aConfiguredWebhook({ lastTestAt, lastTestStatus: '200 OK in 120 ms' }),
       );
 
-      const text = query(fixture, '[aria-labelledby="secret-heading"]').textContent;
-      expect(text).toContain('3 minutes ago');
-      expect(text).toContain('DELIVERED (200)');
+      const section = query(fixture, '[aria-labelledby="secret-heading"]');
+      expect(section.textContent).toContain(formatWhen(lastTestAt));
+      expect(section.querySelector('.badge--success')?.textContent).toContain('Delivered');
+      expect(section.querySelector('[data-technical].muted')?.textContent).toBe('200 OK in 120 ms');
+    });
+
+    it('explains in words why the last test failed', () => {
+      const fixture = create(
+        aConfiguredWebhook({ lastTestAt: '2026-11-01T08:30:00Z', lastTestStatus: 'failed: timeout' }),
+      );
+
+      const section = query(fixture, '[aria-labelledby="secret-heading"]');
+      expect(section.querySelector('.badge--danger')?.textContent).toContain('Not delivered');
+      expect(section.textContent).toContain('Your endpoint did not answer within 5 seconds.');
+      expect(section.textContent).not.toContain('failed: timeout');
+    });
+
+    it('says whether events are being sent', () => {
+      const active = create(aConfiguredWebhook());
+      expect(query(active, '[aria-labelledby="endpoint-heading"] .badge').textContent).toContain(
+        'Sending events',
+      );
+    });
+
+    it('shows a paused webhook as paused', () => {
+      const paused = create(aConfiguredWebhook({ active: false }));
+      expect(query(paused, '[aria-labelledby="endpoint-heading"] .badge').textContent).toContain(
+        'Paused',
+      );
     });
 
     it('saves changes without showing a secret', async () => {
@@ -241,7 +266,7 @@ describe('WebhookSettingsPage', () => {
     it('reports a delivered test with its status and duration, then refreshes the settings', () => {
       const fixture = create(aConfiguredWebhook());
 
-      buttonByText(fixture, 'Send test event').click();
+      buttonByText(fixture, 'Send a test event').click();
       fixture.detectChanges();
       expect(buttonByText(fixture, 'Sending...').disabled).toBeTrue();
       request('POST', '/test').flush({
@@ -250,30 +275,32 @@ describe('WebhookSettingsPage', () => {
         durationMs: 123,
         error: null,
       });
+      const testedAt = new Date().toISOString();
       configRequest().flush(
-        aConfiguredWebhook({ lastTestAt: new Date().toISOString(), lastTestStatus: 'DELIVERED' }),
+        aConfiguredWebhook({ lastTestAt: testedAt, lastTestStatus: '200 OK in 123 ms' }),
       );
       fixture.detectChanges();
 
       const text = resultRegion(fixture).textContent ?? '';
-      expect(text).toContain('Delivered');
+      expect(text).toContain('Delivered.');
       expect(text).toContain('HTTP 200');
       expect(text).toContain('123 ms');
+      expect(resultRegion(fixture).querySelector('[data-technical]')?.textContent).toBe('HTTP 200');
       expect(resultRegion(fixture).querySelector('.alert--success')).not.toBeNull();
       expect(query(fixture, '[aria-labelledby="secret-heading"]').textContent).toContain(
-        'just now',
+        formatWhen(testedAt),
       );
     });
 
     it('reports a failed test with the HTTP status and the error', () => {
       const fixture = create(aConfiguredWebhook());
 
-      buttonByText(fixture, 'Send test event').click();
+      buttonByText(fixture, 'Send a test event').click();
       request('POST', '/test').flush({
         delivered: false,
         httpStatus: 500,
         durationMs: 480,
-        error: 'Your endpoint did not return a 2xx status.',
+        error: 'unexpected status (500)',
       });
       configRequest().flush(aConfiguredWebhook());
       fixture.detectChanges();
@@ -281,32 +308,51 @@ describe('WebhookSettingsPage', () => {
       const text = resultRegion(fixture).textContent ?? '';
       expect(text).toContain('Not delivered after 480 ms');
       expect(text).toContain('HTTP 500');
-      expect(text).toContain('Your endpoint did not return a 2xx status.');
+      expect(text).toContain('Your endpoint answered, but not with a 2xx status.');
+      expect(text).not.toContain('unexpected status');
       expect(resultRegion(fixture).querySelector('.alert--danger')).not.toBeNull();
     });
 
     it('reports a test that got no answer at all', () => {
       const fixture = create(aConfiguredWebhook());
 
-      buttonByText(fixture, 'Send test event').click();
+      buttonByText(fixture, 'Send a test event').click();
       request('POST', '/test').flush({
         delivered: false,
         httpStatus: null,
         durationMs: 5000,
-        error: 'The endpoint did not answer within 5 seconds.',
+        error: 'timeout',
       });
       configRequest().flush(aConfiguredWebhook());
       fixture.detectChanges();
 
       const text = resultRegion(fixture).textContent ?? '';
-      expect(text).toContain('Not delivered after 5000 ms');
+      expect(text).toContain('Not delivered after 5 seconds');
       expect(text).not.toContain('HTTP');
       expect(text).toContain('did not answer within 5 seconds');
     });
 
+    it('explains a certificate problem in words', () => {
+      const fixture = create(aConfiguredWebhook());
+
+      buttonByText(fixture, 'Send a test event').click();
+      request('POST', '/test').flush({
+        delivered: false,
+        httpStatus: null,
+        durationMs: 210,
+        error: 'TLS handshake failed',
+      });
+      configRequest().flush(aConfiguredWebhook());
+      fixture.detectChanges();
+
+      expect(resultRegion(fixture).textContent).toContain(
+        'Check that your endpoint has a valid HTTPS certificate.',
+      );
+    });
+
     it('clears the previous result while a new test runs', () => {
       const fixture = create(aConfiguredWebhook());
-      buttonByText(fixture, 'Send test event').click();
+      buttonByText(fixture, 'Send a test event').click();
       request('POST', '/test').flush({
         delivered: true,
         httpStatus: 204,
@@ -316,7 +362,7 @@ describe('WebhookSettingsPage', () => {
       configRequest().flush(aConfiguredWebhook());
       fixture.detectChanges();
 
-      buttonByText(fixture, 'Send test event').click();
+      buttonByText(fixture, 'Send a test event').click();
       fixture.detectChanges();
 
       expect(resultRegion(fixture).textContent?.trim()).toBe('');
@@ -332,7 +378,7 @@ describe('WebhookSettingsPage', () => {
     it('shows the error when the server cannot run the test', () => {
       const fixture = create(aConfiguredWebhook());
 
-      buttonByText(fixture, 'Send test event').click();
+      buttonByText(fixture, 'Send a test event').click();
       request('POST', '/test').flush(
         { code: 'WEBHOOK_NOT_CONFIGURED', message: 'Set up a webhook first.' },
         { status: 409, statusText: 'Conflict' },
@@ -346,7 +392,7 @@ describe('WebhookSettingsPage', () => {
 
   describe('rotating the secret', () => {
     async function askToRotate(fixture: ComponentFixture<WebhookSettingsPage>): Promise<void> {
-      buttonByText(fixture, 'Rotate secret').click();
+      buttonByText(fixture, 'Rotate signing secret').click();
       await settle(fixture);
     }
 
@@ -432,7 +478,7 @@ describe('WebhookSettingsPage', () => {
       expect(toasts.success).toHaveBeenCalledWith('Webhook deleted.');
       expect(document.activeElement).toBe(query(fixture, '#endpoint-heading'));
       expect(inputByLabel(fixture, 'Endpoint URL').value).toBe('');
-      expect(element(fixture).textContent).not.toContain('Send test event');
+      expect(element(fixture).textContent).not.toContain('Send a test event');
       expect(element(fixture).textContent).not.toContain('Delivery log');
     });
 
@@ -444,7 +490,7 @@ describe('WebhookSettingsPage', () => {
       await settle(fixture);
 
       http.expectNone((r) => r.method === 'DELETE');
-      expect(element(fixture).textContent).toContain('Send test event');
+      expect(element(fixture).textContent).toContain('Send a test event');
     });
 
     it('shows the error and keeps the webhook when deleting fails', async () => {
@@ -457,7 +503,7 @@ describe('WebhookSettingsPage', () => {
       fixture.detectChanges();
 
       expect(element(fixture).textContent).toContain('temporarily unavailable');
-      expect(element(fixture).textContent).toContain('Send test event');
+      expect(element(fixture).textContent).toContain('Send a test event');
     });
   });
 });

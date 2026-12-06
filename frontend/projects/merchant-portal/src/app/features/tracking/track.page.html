@@ -1,200 +1,211 @@
-<div class="page">
-  <header class="topbar">
-    <a class="brand" routerLink="/track" aria-label="SwiftDrop parcel tracking">Swift<span>Drop</span></a>
-    <span class="topbar-label">Track a parcel</span>
-    <form class="search" role="search" [formGroup]="form" (ngSubmit)="search()" novalidate>
-      <label class="visually-hidden" for="tracking-number">Tracking number</label>
-      <input
-        id="tracking-number"
-        type="text"
-        formControlName="trackingNo"
-        placeholder="SD-0000-0000"
-        autocomplete="off"
-        autocapitalize="characters"
-        spellcheck="false"
-        maxlength="40"
-        [attr.aria-invalid]="searchError() ? true : null"
-        [attr.aria-describedby]="searchError() ? 'tracking-number-error' : null"
-      />
-      <button type="submit" class="btn-hivis">Track</button>
-      @if (searchError(); as message) {
-        <p id="tracking-number-error" class="search-error" role="alert">{{ message }}</p>
-      }
-    </form>
-  </header>
-
+<div class="page track">
   <p class="visually-hidden" aria-live="polite">{{ announcement() }}</p>
 
-  <div class="content">
-    @switch (state()) {
-      @case ('idle') {
-        <section class="intro">
-          <p class="eyebrow">Island-wide courier</p>
-          <h1>Every parcel,<br />stop by stop.</h1>
-          <p class="intro-text">Enter your tracking number above. No account needed.</p>
-        </section>
+  @if (state() === 'idle') {
+    <header class="track__intro">
+      <p class="eyebrow">Parcel tracking</p>
+      <h1>Every parcel, stop by stop.</h1>
+      <p class="page-head__lead">Enter the tracking number to see where your parcel is. No account needed.</p>
+    </header>
+  }
+
+  <form class="card track__search" role="search" [formGroup]="form" (ngSubmit)="search()" novalidate>
+    <div class="field">
+      <label class="field__label" for="tracking-number">Tracking number</label>
+      <div class="track__search-row">
+        <input
+          id="tracking-number"
+          class="input"
+          type="text"
+          formControlName="trackingNo"
+          placeholder="e.g. SD260916RNB0E"
+          autocomplete="off"
+          autocapitalize="characters"
+          spellcheck="false"
+          enterkeyhint="go"
+          maxlength="40"
+          [attr.aria-invalid]="searchError() ? true : null"
+          [attr.aria-describedby]="searchError() ? 'tracking-number-error' : 'tracking-number-hint'"
+        />
+        <button type="submit" class="btn btn-primary">Track</button>
+      </div>
+      @if (searchError(); as message) {
+        <p id="tracking-number-error" class="field__error" role="alert">{{ message }}</p>
+      } @else {
+        <p id="tracking-number-hint" class="field__hint">It is on your receipt and in the message you got when the parcel was booked.</p>
       }
-      @case ('loading') {
-        <section class="notice" role="status">
-          <p class="mono">Finding {{ tracking.trackingNo() }}…</p>
+    </div>
+  </form>
+
+  @switch (state()) {
+    @case ('loading') {
+      <section class="card notice" role="status">
+        <span class="skeleton skeleton__line notice__line" aria-hidden="true"></span>
+        <p>Looking up <span class="mono">{{ tracking.trackingNo() }}</span>…</p>
+      </section>
+    }
+    @case ('not-found') {
+      <section class="card notice">
+        <app-icon name="package-search" size="lg" />
+        <h1>No parcel found</h1>
+        <p>
+          We could not find <span class="mono">{{ tracking.trackingNo() }}</span>. Check the number on your receipt
+          or message. A parcel booked a moment ago can take a minute to appear.
+        </p>
+        <p class="checked-note muted small" role="status">
+          @if (tracking.lastChecked(); as checked) {
+            <span>Last checked {{ checked | when: 'time' }}</span>
+          }
+          @if (tracking.lookingAgain()) {
+            <span> · checking again every few seconds</span>
+          }
+        </p>
+        <div>
+          <button type="button" class="btn btn-secondary" (click)="retry()">Try again</button>
+        </div>
+      </section>
+    }
+    @case ('error') {
+      @if (!parcel()) {
+        <section class="card notice" role="alert">
+          <app-icon name="wifi-off" size="lg" />
+          <h1>Tracking is not available right now</h1>
+          <p>{{ tracking.error()?.message }}</p>
+          @if (tracking.trackingNo()) {
+            <div>
+              <button type="button" class="btn btn-secondary" (click)="retry()">Try again</button>
+            </div>
+          }
         </section>
-      }
-      @case ('not-found') {
-        <section class="notice">
-          <h1>No parcel found</h1>
-          <p>
-            We could not find <span class="mono">{{ tracking.trackingNo() }}</span>. Check the number on your
-            receipt or message. A new parcel can take a minute to appear.
-          </p>
-          <p class="checked-note mono" role="status">
-            @if (tracking.lastChecked(); as checked) {
-              <span>Last checked {{ checked | date: 'HH:mm:ss' }}</span>
-            }
-            @if (tracking.lookingAgain()) {
-              <span> · checking again every few seconds</span>
-            }
-          </p>
-          <button type="button" class="btn-outline" (click)="retry()">Try again</button>
-        </section>
-      }
-      @case ('error') {
-        @if (!parcel()) {
-          <section class="notice" role="alert">
-            <h1>Tracking is not available right now</h1>
-            <p>{{ tracking.error()?.message }}</p>
-            @if (tracking.trackingNo()) {
-              <button type="button" class="btn-outline" (click)="retry()">Try again</button>
-            }
-          </section>
-        }
       }
     }
+  }
 
-    @if (parcel(); as p) {
-      <div class="layout">
-        <div class="main-column">
-          <section class="board" aria-labelledby="status-heading">
-            <div class="board-top">
-              <p class="board-meta mono">
-                {{ p.trackingNo }}
-                @if (route(); as r) {
-                  · {{ r }}
-                }
-              </p>
-              @if (badge(); as b) {
-                <span class="badge" [attr.data-tone]="b.tone">{{ b.text }}</span>
+  @if (parcel(); as p) {
+    <div class="track__layout">
+      <div class="track__main">
+        <section class="board" aria-labelledby="status-heading">
+          <div class="board-top">
+            <p class="board-meta mono">
+              {{ p.trackingNo }}
+              @if (route(); as r) {
+                · {{ r }}
+              }
+            </p>
+            @if (badge(); as b) {
+              <span class="badge" [class.badge--success]="b.tone === 'live'" [attr.data-tone]="b.tone">{{ b.text }}</span>
+            }
+          </div>
+          <div class="board-main">
+            <span class="board-stop mono" [attr.data-tone]="p.tone" aria-hidden="true">{{ stopNumber() }}</span>
+            <h1 id="status-heading" class="board-status" [attr.data-tone]="p.tone">{{ p.statusLabel }}</h1>
+            <div class="board-eta">
+              @if (p.deliveredAt) {
+                <p class="eta-label">Delivered</p>
+                <p class="eta-window">{{ p.deliveredAt | when }}</p>
+              } @else if (eta(); as e) {
+                <p class="eta-label">{{ e.label }}</p>
+                <p class="eta-window">{{ e.window }}</p>
+              } @else if (p.failure) {
+                <p class="eta-label">Attempt failed</p>
+                <p class="eta-window eta-window--alert">{{ p.failure.label }}</p>
               }
             </div>
-            <div class="board-main">
-              <span class="board-stop mono" [attr.data-tone]="p.tone" aria-hidden="true">{{ stopNumber() }}</span>
-              <h1 id="status-heading" class="board-status" [attr.data-tone]="p.tone">{{ p.statusLabel }}</h1>
-              <div class="board-eta">
-                @if (p.deliveredAt) {
-                  <p class="eta-label">Delivered</p>
-                  <p class="eta-window">{{ p.deliveredAt | date: 'h:mm a' }}</p>
-                } @else if (eta(); as e) {
-                  <p class="eta-label">{{ e.label }}</p>
-                  <p class="eta-window">{{ e.window }}</p>
-                } @else if (p.failure) {
-                  <p class="eta-label">Attempt failed</p>
-                  <p class="eta-window eta-window--alert">{{ p.failure.label }}</p>
-                }
-              </div>
-            </div>
-            <app-transit-line [stops]="p.stops" />
-          </section>
+          </div>
+          <app-transit-line [stops]="p.stops" />
+        </section>
 
-          <section class="card map-card" aria-label="Live map">
-            <app-route-map
-              [origin]="p.origin"
-              [destination]="p.destination"
-              [courier]="p.courier"
-              [delivered]="p.status === 'DELIVERED'"
-              [live]="tracking.isLive()"
-            />
-            @if (p.courier; as c) {
-              <p class="map-caption mono">
-                Courier position {{ c.at | date: 'HH:mm' }}
-                @if (c.distanceKm !== null) {
-                  · {{ c.distanceKm | number: '1.0-1' }} km from {{ p.destination?.city ?? 'you' }}
-                }
-              </p>
-            }
-          </section>
-
-          <section class="card history" aria-labelledby="history-heading">
-            <h2 id="history-heading" class="card-label">History</h2>
-            @if (p.history.length > 0) {
-              <ol class="history-list">
-                @for (entry of p.history; track entry.at + entry.status) {
-                  <li>
-                    <span class="history-time mono">{{ historyTime(entry) }}</span>
-                    <span>
-                      <strong>{{ entry.label }}</strong>
-                      @if (entry.location) {
-                        · {{ entry.location }}
-                      }
-                      @if (entry.note) {
-                        <span class="history-note"> · {{ entry.note }}</span>
-                      }
-                    </span>
-                  </li>
-                }
-              </ol>
-            } @else {
-              <p class="muted-text">No updates yet.</p>
-            }
-          </section>
-        </div>
-
-        <aside class="side-column" aria-label="Delivery information">
+        <section class="card map-card" aria-labelledby="map-heading">
+          <h2 id="map-heading" class="card-label">Map</h2>
+          <app-route-map
+            [origin]="p.origin"
+            [destination]="p.destination"
+            [courier]="p.courier"
+            [delivered]="p.status === 'DELIVERED'"
+            [live]="tracking.isLive()"
+          />
           @if (p.courier; as c) {
-            <section class="card courier">
-              <span class="courier-icon" aria-hidden="true">GPS</span>
-              <div>
-                <p class="courier-title">Courier on the way</p>
-                <p class="muted-text">
-                  @if (c.distanceKm !== null) {
-                    {{ c.distanceKm | number: '1.0-1' }} km away ·
-                  }
-                  updated {{ c.at | date: 'HH:mm' }}
-                </p>
-              </div>
-            </section>
-          }
-
-          <section class="card parcel-details" aria-labelledby="details-heading">
-            <h2 id="details-heading" class="card-label">Delivery details</h2>
-            <dl>
-              @if (p.destination?.city) {
-                <dt>To</dt>
-                <dd>{{ p.destination?.city }}</dd>
+            <p class="map-caption muted small">
+              Courier position at {{ c.at | when: 'time' }}
+              @if (c.distanceKm !== null) {
+                · {{ c.distanceKm | number: '1.0-1' }} km from {{ p.destination?.city ?? 'you' }}
               }
-              @if (p.origin?.city) {
-                <dt>From</dt>
-                <dd>{{ p.origin?.city }}</dd>
-              }
-              @if (parcelLine(); as line) {
-                <dt>Parcel</dt>
-                <dd>{{ line }}</dd>
-              }
-            </dl>
-            <p class="privacy-note">Names, full addresses and phone numbers are never shown on public pages.</p>
-          </section>
-
-          <section class="card help" aria-labelledby="help-heading">
-            <h2 id="help-heading" class="help-title">{{ help().title }}</h2>
-            <p>{{ help().text }}</p>
-            <a class="btn-outline btn-block" routerLink="/login">{{ help().action }}</a>
-          </section>
-
-          @if (tracking.error() && state() === 'polling') {
-            <p class="stale-note" role="status">
-              Showing the last known status from {{ tracking.lastUpdated() | date: 'HH:mm' }}. Reconnecting…
             </p>
           }
-        </aside>
+        </section>
+
+        <section class="card history" aria-labelledby="history-heading">
+          <h2 id="history-heading" class="card-label">History</h2>
+          @if (p.history.length > 0) {
+            <ol class="timeline history-list">
+              @for (entry of p.history; track entry.at + entry.status; let first = $first) {
+                <li class="timeline__item" [class.timeline__item--current]="first" [class.timeline__item--done]="!first">
+                  <span>
+                    <strong>{{ entry.label }}</strong>
+                    @if (entry.location) {
+                      · {{ entry.location }}
+                    }
+                  </span>
+                  @if (entry.note) {
+                    <span class="history-note">{{ entry.note }}</span>
+                  }
+                  <span class="timeline__time">{{ entry.at | when }}</span>
+                </li>
+              }
+            </ol>
+          } @else {
+            <p class="muted">No updates yet. The first one appears when a courier collects the parcel.</p>
+          }
+        </section>
       </div>
-    }
-  </div>
+
+      <aside class="track__side" aria-label="Delivery information">
+        @if (p.courier; as c) {
+          <section class="card courier">
+            <app-icon name="bike" size="lg" />
+            <div>
+              <p class="courier-title">Courier on the way</p>
+              <p class="muted small">
+                @if (c.distanceKm !== null) {
+                  {{ c.distanceKm | number: '1.0-1' }} km away ·
+                }
+                updated {{ c.at | when: 'time' }}
+              </p>
+            </div>
+          </section>
+        }
+
+        <section class="card parcel-details" aria-labelledby="details-heading">
+          <h2 id="details-heading" class="card-label">Delivery details</h2>
+          <dl class="details">
+            @if (p.destination?.city) {
+              <dt>To</dt>
+              <dd>{{ p.destination?.city }}</dd>
+            }
+            @if (p.origin?.city) {
+              <dt>From</dt>
+              <dd>{{ p.origin?.city }}</dd>
+            }
+            @if (parcelLine(); as line) {
+              <dt>Parcel</dt>
+              <dd>{{ line }}</dd>
+            }
+          </dl>
+          <p class="privacy-note muted small">Names, full addresses and phone numbers are never shown on public pages.</p>
+        </section>
+
+        <section class="card help" aria-labelledby="help-heading">
+          <h2 id="help-heading" class="help-title">{{ help().title }}</h2>
+          <p>{{ help().text }}</p>
+          <a class="btn btn-secondary btn-block" routerLink="/login">{{ help().action }}</a>
+        </section>
+
+        @if (tracking.error() && state() === 'polling') {
+          <p class="alert alert--warning stale-note" role="status">
+            Showing the last known status from {{ tracking.lastUpdated() | when: 'time' }}. Reconnecting…
+          </p>
+        }
+      </aside>
+    </div>
+  }
 </div>

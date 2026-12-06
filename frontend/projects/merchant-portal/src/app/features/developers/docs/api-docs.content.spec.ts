@@ -1,5 +1,6 @@
 import { WEBHOOK_EVENT_TYPES } from '../../../core/models/webhook.model';
 import {
+  docSegments,
   DOC_SECTIONS,
   ERROR_CODES,
   ORDER_FIELDS,
@@ -12,6 +13,7 @@ import {
   CREATE_ORDER_BODY,
   CREATE_ORDER_CURL,
   CREATE_ORDER_RESPONSE,
+  CREATE_ORDER_SAMPLES,
   ERROR_RESPONSE,
   SIGNATURE_VERIFICATION_SAMPLES,
   TOKEN_ERROR_RESPONSE,
@@ -144,6 +146,59 @@ describe('API documentation content', () => {
     expect(CREATE_ORDER_CURL).toContain('-H "Idempotency-Key: ');
     expect(CREATE_ORDER_CURL).toContain('-H "X-API-Key: YOUR_API_KEY"');
     expect(CREATE_ORDER_CURL).toContain('{{BASE_URL}}/merchant-api/orders');
+  });
+});
+
+describe('Create-order samples', () => {
+  it('cover cURL, JavaScript and Python with the same order and an idempotency key', () => {
+    expect(CREATE_ORDER_SAMPLES.map((sample) => sample.label)).toEqual([
+      'cURL',
+      'JavaScript',
+      'Python',
+    ]);
+    for (const sample of CREATE_ORDER_SAMPLES) {
+      expect(sample.code).toContain('{{BASE_URL}}/merchant-api/orders');
+      expect(sample.code).toContain('Idempotency-Key');
+      expect(sample.code).toContain('X-API-Key');
+      expect(sample.code).toContain('ORDER-1001');
+    }
+  });
+});
+
+describe('docSegments', () => {
+  it('splits text on backticks into plain text and code', () => {
+    expect(docSegments('Use `Retry-After` here')).toEqual([
+      { text: 'Use ', code: false, technical: false },
+      { text: 'Retry-After', code: true, technical: false },
+      { text: ' here', code: false, technical: false },
+    ]);
+  });
+
+  it('marks API constants in capitals as technical', () => {
+    expect(docSegments('Rejected with `DUPLICATE_EXTERNAL_REF`.')).toEqual([
+      { text: 'Rejected with ', code: false, technical: false },
+      { text: 'DUPLICATE_EXTERNAL_REF', code: true, technical: true },
+      { text: '.', code: false, technical: false },
+    ]);
+  });
+
+  it('returns plain text unchanged', () => {
+    expect(docSegments('No code here.')).toEqual([
+      { text: 'No code here.', code: false, technical: false },
+    ]);
+  });
+
+  it('never leaves an API constant outside code in the reference tables', () => {
+    const texts = [
+      ...ORDER_FIELDS.map((field) => field.rules),
+      ...ORDER_STATUS_DOCS.map((status) => status.meaning),
+      ...ERROR_CODES.map((error) => error.meaning),
+    ];
+    for (const text of texts) {
+      for (const segment of docSegments(text).filter((part) => !part.code)) {
+        expect(segment.text).not.toMatch(/\b[A-Z]{2,}(?:_[A-Z0-9]+)+\b/);
+      }
+    }
   });
 });
 

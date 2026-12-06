@@ -1,70 +1,107 @@
 <div class="page">
-  <header class="page__header">
+  <header class="page-head">
     <div>
-      <p class="rb-eyebrow">Administration</p>
-      <h1>User Management</h1>
-      <p class="page__lead">
-        Every account on the platform. Change a role to give someone dispatcher or admin access, or unlock an
-        account that was locked after too many wrong passwords.
+      <h1>Users</h1>
+      <p class="page-head__lead">
+        Every account on SwiftDrop. Give someone dispatcher or administrator access, or unlock an account that was
+        locked after too many wrong passwords.
       </p>
+      <p class="page-head__count" aria-live="polite">{{ countLabel() }}</p>
     </div>
-    <button type="button" class="btn btn-ghost btn-sm" [disabled]="loading()" (click)="load()">
-      {{ loading() ? 'Refreshing…' : 'Refresh' }}
-    </button>
+    <div class="page-head__actions">
+      <button
+        type="button"
+        class="btn btn-secondary"
+        [disabled]="loading()"
+        [attr.aria-busy]="loading() ? 'true' : null"
+        (click)="load()"
+      >
+        @if (!loading()) {
+          <svg class="icon" aria-hidden="true"><use href="img/icons.svg#refresh-cw" /></svg>
+        }
+        {{ loading() ? 'Refreshing' : 'Refresh' }}
+      </button>
+    </div>
   </header>
 
   <form
-    class="toolbar card"
+    class="toolbar filters"
+    role="search"
+    aria-label="Filter accounts"
     [formGroup]="filters"
     (ngSubmit)="applyFilters()"
-    aria-label="Filter users"
     novalidate
   >
+    <div class="filter toolbar__search">
+      <label class="field__label" for="user-search">Name or email</label>
+      <input
+        id="user-search"
+        class="input"
+        type="search"
+        formControlName="search"
+        placeholder="e.g. Nimali or nimali@example.com"
+        autocomplete="off"
+        spellcheck="false"
+        enterkeyhint="search"
+      />
+    </div>
     <div class="filter">
-      <label for="user-role-filter">Role</label>
-      <select id="user-role-filter" formControlName="role">
-        <option value="">Any role</option>
+      <label class="field__label" for="user-role-filter">Role</label>
+      <select id="user-role-filter" class="input" formControlName="role">
+        <option value="">All roles</option>
         @for (role of roles; track role) {
-          <option [value]="role">{{ role }}</option>
+          <option [value]="role">{{ roleLabel(role) }}</option>
         }
       </select>
     </div>
-    <div class="filter">
-      <label for="user-search">Search</label>
-      <input
-        id="user-search"
-        type="search"
-        formControlName="search"
-        placeholder="Name or email"
-        autocomplete="off"
-        spellcheck="false"
-      />
-    </div>
-    <div class="toolbar__actions cluster">
-      <button type="submit" class="btn btn-primary">Apply filters</button>
-      <button type="button" class="btn btn-ghost" (click)="resetFilters()">Reset</button>
+    <div class="toolbar__actions">
+      <button type="submit" class="btn btn-dark">Apply filters</button>
+      @if (hasFilters()) {
+        <button type="button" class="btn btn-ghost" (click)="resetFilters()">Clear filters</button>
+      }
     </div>
   </form>
 
-  <app-error-alert [error]="error()" [retryable]="true" (retry)="load()" />
+  <app-error-alert
+    heading="We could not load the accounts"
+    [error]="error()"
+    [retryable]="true"
+    (retry)="load()"
+  />
 
   @if (result(); as page) {
     @if (page.content.length === 0) {
-      <app-empty-state
-        heading="No users found"
-        message="Nothing matches these filters."
-      />
+      @if (hasFilters()) {
+        <app-empty-state
+          icon="users"
+          heading="No accounts match"
+          message="Try another name or email, or show every role."
+        >
+          <button type="button" class="btn btn-secondary" (click)="resetFilters()">Clear filters</button>
+        </app-empty-state>
+      } @else {
+        <app-empty-state
+          icon="users"
+          heading="No accounts yet"
+          message="Accounts appear here as soon as people sign up in the SwiftDrop app or the merchant portal."
+        />
+      }
     } @else {
-      <div class="table-wrap" [attr.aria-busy]="loading()">
+      <div
+        class="table-wrap"
+        role="region"
+        aria-label="Accounts"
+        tabindex="0"
+        [attr.aria-busy]="loading() ? 'true' : null"
+      >
         <table class="table table--stacked">
           <caption class="visually-hidden">
-            User accounts, newest first
+            Accounts, newest first
           </caption>
           <thead>
             <tr>
-              <th scope="col">Name</th>
-              <th scope="col">Email</th>
-              <th scope="col">Phone</th>
+              <th scope="col">Person</th>
+              <th scope="col">Mobile</th>
               <th scope="col">Role</th>
               <th scope="col"><span class="visually-hidden">Actions</span></th>
             </tr>
@@ -72,32 +109,53 @@
           <tbody>
             @for (user of page.content; track user.id) {
               <tr [attr.data-id]="user.id">
-                <td data-label="Name">{{ user.fullName }}</td>
-                <td data-label="Email" class="mono">{{ user.email }}</td>
-                <td data-label="Phone">{{ user.phone ?? '—' }}</td>
+                <th scope="row">
+                  <div class="entity">
+                    <span class="avatar" aria-hidden="true">{{ initials(user.fullName) }}</span>
+                    <span class="entity__text">
+                      <span class="entity__name">
+                        {{ user.fullName }}
+                        @if (user.id === currentUserId()) {
+                          <span class="quiet">(you)</span>
+                        }
+                      </span>
+                      <span class="entity__sub">{{ user.email }}</span>
+                    </span>
+                  </div>
+                </th>
+                <td data-label="Mobile">
+                  @if (user.phone) {
+                    <span class="nowrap">{{ formatPhone(user.phone) }}</span>
+                  } @else {
+                    <span class="quiet">Not given</span>
+                  }
+                </td>
                 <td data-label="Role">
-                  <label class="visually-hidden" [for]="'user-role-' + user.id">
-                    Role of {{ user.fullName }}
-                  </label>
-                  <select
-                    [id]="'user-role-' + user.id"
-                    [disabled]="busy().has(user.id) || user.id === currentUserId()"
-                    [attr.title]="user.id === currentUserId() ? 'You cannot change your own role.' : null"
-                    (change)="changeRole(user, $event)"
-                  >
-                    @for (role of roles; track role) {
-                      <option [value]="role" [selected]="role === user.role">{{ role }}</option>
-                    }
-                  </select>
+                  <span class="badge" [class]="'badge ' + roleTone(user.role)">{{ roleLabel(user.role) }}</span>
                 </td>
                 <td data-label="Actions">
                   <div class="table__actions">
+                    <label class="visually-hidden" [for]="'user-role-' + user.id">
+                      Change the role of {{ user.fullName }}
+                    </label>
+                    <select
+                      class="input role-picker"
+                      [id]="'user-role-' + user.id"
+                      [disabled]="busy().has(user.id) || user.id === currentUserId()"
+                      [attr.title]="user.id === currentUserId() ? 'You cannot change your own role.' : null"
+                      (change)="changeRole(user, $event)"
+                    >
+                      @for (role of roles; track role) {
+                        <option [value]="role" [selected]="role === user.role">{{ roleLabel(role) }}</option>
+                      }
+                    </select>
                     <button
                       type="button"
-                      class="btn btn-sm"
+                      class="btn btn-ghost btn-sm"
                       [disabled]="busy().has(user.id)"
                       (click)="unlock(user)"
                     >
+                      <svg class="icon" aria-hidden="true"><use href="img/icons.svg#key-round" /></svg>
                       Unlock <span class="visually-hidden">{{ user.fullName }}</span>
                     </button>
                   </div>
@@ -107,10 +165,10 @@
           </tbody>
         </table>
       </div>
-      <app-pagination [info]="page" (pageChange)="goToPage($event)" />
+      <app-pagination class="list-foot" [info]="page" (pageChange)="goToPage($event)" />
     }
   } @else if (loading()) {
-    <app-spinner label="Loading users" />
+    <app-table-skeleton label="Loading accounts" [columns]="4" />
   }
 </div>
 

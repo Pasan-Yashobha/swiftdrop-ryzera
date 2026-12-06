@@ -1,7 +1,7 @@
-import { DatePipe } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   DestroyRef,
   inject,
   signal,
@@ -23,9 +23,19 @@ import { EmptyState } from '../../shared/ui/empty-state/empty-state';
 import { ErrorAlert } from '../../shared/ui/error-alert/error-alert';
 import { Pagination } from '../../shared/ui/pagination/pagination';
 import { ReasonDialog } from '../../shared/ui/reason-dialog/reason-dialog';
-import { Spinner } from '../../shared/ui/spinner/spinner';
+import { TableSkeleton } from '../../shared/ui/skeleton/table-skeleton';
 import { StatusBadge } from '../../shared/ui/status-badge/status-badge';
 import { ToastService } from '../../shared/ui/toast/toast.service';
+import { formatDate, formatPhone, plural } from '../../shared/util/format';
+import { MerchantDetailDialog, MerchantDecisionRequest } from './merchant-detail-dialog';
+
+/** Words for the status filter: the list is both the applications queue and the merchant accounts. */
+const STATUS_FILTER_LABELS: Readonly<Record<MerchantStatus, string>> = {
+  PENDING: 'Pending (applications)',
+  APPROVED: 'Approved',
+  REJECTED: 'Rejected',
+  SUSPENDED: 'Suspended',
+};
 
 export const MERCHANT_PAGE_SIZE = 20;
 
@@ -37,21 +47,24 @@ export const MERCHANT_PAGE_SIZE = 20;
   selector: 'app-merchants-page',
   imports: [
     ReactiveFormsModule,
-    DatePipe,
     ConfirmDialog,
     EmptyState,
     ErrorAlert,
+    MerchantDetailDialog,
     Pagination,
     ReasonDialog,
-    Spinner,
     StatusBadge,
+    TableSkeleton,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './merchants.page.html',
-  styleUrls: ['../route-board.css'],
+  styleUrls: ['../console-page.css', './merchants.page.css'],
 })
 export class MerchantsPage {
   protected readonly statuses = MERCHANT_STATUSES;
+  protected readonly statusLabels = STATUS_FILTER_LABELS;
+  protected readonly date = formatDate;
+  protected readonly phone = formatPhone;
 
   protected readonly filters = new FormGroup({
     status: new FormControl<MerchantStatus | ''>('', { nonNullable: true }),
@@ -68,7 +81,24 @@ export class MerchantsPage {
   private readonly toasts = inject(ToastService);
   private readonly confirm = viewChild.required(ConfirmDialog);
   private readonly reasonDialog = viewChild.required(ReasonDialog);
-  private applied: MerchantFilters = {};
+  private readonly detail = viewChild.required(MerchantDetailDialog);
+  /** Filters behind the list on screen. */
+  protected readonly applied = signal<MerchantFilters>({});
+  protected readonly hasFilters = computed(() => !!this.applied().status || !!this.applied().search);
+  protected readonly countLabel = computed(() => {
+    const page = this.result();
+    if (!page) {
+      return '';
+    }
+    const total = plural(page.totalElements, 'merchant');
+    return this.hasFilters() ? `${total} match these filters` : total;
+  });
+  /** Whether the merchant open in the detail dialog has a decision in flight. */
+  protected readonly detailBusy = computed(() => {
+    const open = this.openMerchantId();
+    return open !== null && this.deciding().has(open);
+  });
+  private readonly openMerchantId = signal<string | null>(null);
   private pageIndex = 0;
   private request: Subscription | null = null;
 
@@ -79,14 +109,14 @@ export class MerchantsPage {
 
   protected applyFilters(): void {
     const value = this.filters.getRawValue();
-    this.applied = { status: value.status || null, search: value.search.trim() || null };
+    this.applied.set({ status: value.status || null, search: value.search.trim() || null });
     this.pageIndex = 0;
     this.load();
   }
 
   protected resetFilters(): void {
     this.filters.reset();
-    this.applied = {};
+    this.applied.set({});
     this.pageIndex = 0;
     this.load();
   }
@@ -101,7 +131,7 @@ export class MerchantsPage {
     this.loading.set(true);
     this.error.set(null);
     this.request = this.api
-      .list({ ...this.applied, page: this.pageIndex, size: MERCHANT_PAGE_SIZE })
+      .list({ ...this.applied(), page: this.pageIndex, size: MERCHANT_PAGE_SIZE })
       .subscribe({
         next: (page) => {
           this.result.set(page);
@@ -114,10 +144,34 @@ export class MerchantsPage {
       });
   }
 
+  /** Shows the merchant's business details, with the decisions its status allows. */
+  protected openDetail(merchant: AdminMerchant, trigger: HTMLElement | null = null): void {
+    this.openMerchantId.set(merchant.id);
+    this.detail().open(merchant, trigger);
+  }
+
+  /** A decision asked for from the detail dialog: the same confirmations as the buttons in the list. */
+  protected onDetailDecision({ merchant, decision }: MerchantDecisionRequest): void {
+    switch (decision) {
+      case 'approve':
+        void this.approve(merchant);
+        break;
+      case 'reject':
+        void this.reject(merchant);
+        break;
+      case 'suspend':
+        void this.suspend(merchant);
+        break;
+      case 'reinstate':
+        void this.reinstate(merchant);
+        break;
+    }
+  }
+
   protected async approve(merchant: AdminMerchant): Promise<void> {
     const confirmed = await this.confirm().ask({
       title: `Approve ${merchant.businessName}?`,
-      message: 'The merchant can create API keys and send orders straight away.',
+      message: 'They can create API keys and send orders straight away. We email the contact address.',
       confirmLabel: 'Approve',
     });
     if (confirmed) {
@@ -128,7 +182,7 @@ export class MerchantsPage {
   protected async reinstate(merchant: AdminMerchant): Promise<void> {
     const confirmed = await this.confirm().ask({
       title: `Reinstate ${merchant.businessName}?`,
-      message: 'The merchant is approved again and can use its API keys and send orders.',
+      message: 'They are approved again and can use their API keys and send orders.',
       confirmLabel: 'Reinstate',
     });
     if (confirmed) {
@@ -143,8 +197,10 @@ export class MerchantsPage {
   protected async reject(merchant: AdminMerchant): Promise<void> {
     const reason = await this.reasonDialog().ask({
       title: `Reject ${merchant.businessName}?`,
-      message: 'The merchant sees the reason and can correct the application and apply again.',
+      message: 'The application is closed. They can correct it and apply again.',
       label: 'Reason for rejecting',
+      hint: 'The merchant sees this reason.',
+      placeholder: 'e.g. The business registration number could not be verified.',
       confirmLabel: 'Reject',
     });
     if (reason !== null) {
@@ -159,8 +215,10 @@ export class MerchantsPage {
   protected async suspend(merchant: AdminMerchant): Promise<void> {
     const reason = await this.reasonDialog().ask({
       title: `Suspend ${merchant.businessName}?`,
-      message: 'The merchant cannot use its API keys or send orders until it is reinstated.',
+      message: 'Their API keys stop working and they cannot send orders until you reinstate them.',
       label: 'Reason for suspending',
+      hint: 'The merchant sees this reason.',
+      placeholder: 'e.g. Several deliveries were refused because the parcels were not packed safely.',
       confirmLabel: 'Suspend',
     });
     if (reason !== null) {
@@ -185,6 +243,7 @@ export class MerchantsPage {
       next: (updated) => {
         this.setDeciding(merchant.id, false);
         this.replaceRow(updated);
+        this.detail().update(updated);
         this.toasts.success(successMessage);
       },
       error: (error: unknown) => {

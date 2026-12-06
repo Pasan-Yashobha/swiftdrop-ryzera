@@ -33,7 +33,7 @@ describe('ErrorAlert', () => {
 
     expect(create(error).element.textContent).not.toContain('must not be blank');
     expect(create(error, { showDetails: true }).element.textContent).toContain(
-      'city: must not be blank',
+      'City: must not be blank',
     );
   });
 

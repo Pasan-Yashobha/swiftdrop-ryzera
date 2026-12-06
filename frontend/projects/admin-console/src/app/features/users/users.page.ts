@@ -19,8 +19,10 @@ import { ConfirmDialog } from '../../shared/ui/confirm-dialog/confirm-dialog';
 import { EmptyState } from '../../shared/ui/empty-state/empty-state';
 import { ErrorAlert } from '../../shared/ui/error-alert/error-alert';
 import { Pagination } from '../../shared/ui/pagination/pagination';
-import { Spinner } from '../../shared/ui/spinner/spinner';
+import { TableSkeleton } from '../../shared/ui/skeleton/table-skeleton';
 import { ToastService } from '../../shared/ui/toast/toast.service';
+import { formatPhone, initials, plural } from '../../shared/util/format';
+import { roleLabel } from '../../shared/util/labels';
 
 export const USER_PAGE_SIZE = 20;
 
@@ -30,13 +32,23 @@ export const USER_PAGE_SIZE = 20;
  */
 @Component({
   selector: 'app-users-page',
-  imports: [ReactiveFormsModule, ConfirmDialog, EmptyState, ErrorAlert, Pagination, Spinner],
+  imports: [
+    ReactiveFormsModule,
+    ConfirmDialog,
+    EmptyState,
+    ErrorAlert,
+    Pagination,
+    TableSkeleton,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './users.page.html',
-  styleUrls: ['../route-board.css'],
+  styleUrls: ['../console-page.css', './users.page.css'],
 })
 export class UsersPage {
   protected readonly roles = USER_ROLES;
+  protected readonly roleLabel = roleLabel;
+  protected readonly initials = initials;
+  protected readonly formatPhone = formatPhone;
 
   protected readonly filters = new FormGroup({
     role: new FormControl<UserRole | ''>('', { nonNullable: true }),
@@ -55,7 +67,18 @@ export class UsersPage {
   /** Identity refuses to demote the signed-in admin, so that account's role is not offered for change. */
   protected readonly currentUserId = computed(() => this.auth.user()?.id ?? null);
   private readonly confirm = viewChild.required(ConfirmDialog);
-  private applied: UserFilters = {};
+  /** Filters behind the list on screen. */
+  protected readonly applied = signal<UserFilters>({});
+  protected readonly hasFilters = computed(() => !!this.applied().role || !!this.applied().search);
+  protected readonly countLabel = computed(() => {
+    const page = this.result();
+    if (!page) {
+      return '';
+    }
+    const total = plural(page.totalElements, 'account');
+    return this.hasFilters() ? `${total} match these filters` : total;
+  });
+
   private pageIndex = 0;
   private request: Subscription | null = null;
 
@@ -66,14 +89,14 @@ export class UsersPage {
 
   protected applyFilters(): void {
     const value = this.filters.getRawValue();
-    this.applied = { role: value.role || null, search: value.search.trim() || null };
+    this.applied.set({ role: value.role || null, search: value.search.trim() || null });
     this.pageIndex = 0;
     this.load();
   }
 
   protected resetFilters(): void {
     this.filters.reset();
-    this.applied = {};
+    this.applied.set({});
     this.pageIndex = 0;
     this.load();
   }
@@ -88,7 +111,7 @@ export class UsersPage {
     this.loading.set(true);
     this.error.set(null);
     this.request = this.api
-      .list({ ...this.applied, page: this.pageIndex, size: USER_PAGE_SIZE })
+      .list({ ...this.applied(), page: this.pageIndex, size: USER_PAGE_SIZE })
       .subscribe({
         next: (page) => {
           this.result.set(page);
@@ -110,8 +133,10 @@ export class UsersPage {
       return;
     }
     const confirmed = await this.confirm().ask({
-      title: `Change the role of ${user.fullName}?`,
-      message: `${user.email} changes from ${user.role} to ${role}. Their open sessions are signed out so the new role applies at once.`,
+      title: `Make ${user.fullName} ${withArticle(roleLabel(role).toLowerCase())}?`,
+      message:
+        `${user.fullName} (${user.email}) changes from ${roleLabel(user.role)} to ${roleLabel(role)}. ` +
+        'They are signed out everywhere, so the new role applies the next time they sign in.',
       confirmLabel: 'Change role',
       danger: role === 'ADMIN',
     });
@@ -124,7 +149,9 @@ export class UsersPage {
       next: (updated) => {
         this.setBusy(user.id, false);
         this.replaceRow(updated);
-        this.toasts.success(`${updated.fullName} is now ${updated.role}.`);
+        this.toasts.success(
+          `${updated.fullName} is now ${withArticle(roleLabel(updated.role).toLowerCase())}.`,
+        );
       },
       error: (error: unknown) => {
         this.setBusy(user.id, false);
@@ -151,6 +178,11 @@ export class UsersPage {
     });
   }
 
+  /** Badge tone per role: administrators stand out, everyone else is neutral. */
+  protected roleTone(role: UserRole): string {
+    return role === 'ADMIN' ? 'badge--admin' : role === 'DISPATCHER' ? 'badge--info' : 'badge--neutral';
+  }
+
   private replaceRow(updated: AdminUser): void {
     this.result.update((page) =>
       page
@@ -173,4 +205,9 @@ export class UsersPage {
       return next;
     });
   }
+}
+
+/** `Administrator` to `an Administrator`, `courier` to `a courier`. */
+function withArticle(word: string): string {
+  return `${/^[aeiou]/i.test(word) ? 'an' : 'a'} ${word}`;
 }

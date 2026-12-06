@@ -91,7 +91,11 @@ describe('DeliveryHistoryPage', () => {
     const text = fixture.nativeElement.textContent;
     expect(text).toContain('SD260001001');
     expect(text).toContain('SD260001002');
-    expect(text).toContain('In Transit');
+    expect(text).toContain('In transit');
+    expect(text).toContain('Colombo 03 to Kandy');
+    expect(text).toContain('Medium, 2.5 kg');
+    expect(text).toContain('550.00');
+    expect(text).not.toContain('IN_TRANSIT');
     expect(text).toContain('Delivered');
   });
 
@@ -106,28 +110,25 @@ describe('DeliveryHistoryPage', () => {
       })
     );
 
-    // Filter by CANCELLED
-    const buttons = (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('button');
-    const cancelledBtn = Array.from(buttons).find(
-      (b: HTMLButtonElement) => b.textContent?.trim() === 'Cancelled'
-    );
-    expect(cancelledBtn).toBeTruthy();
-    cancelledBtn?.click();
+    // Filter by Cancelled
+    const select = fixture.nativeElement.querySelector('#history-status') as HTMLSelectElement;
+    select.value = 'CANCELLED';
+    select.dispatchEvent(new Event('change'));
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.textContent).toContain('No delivery records found');
+    expect(fixture.nativeElement.textContent).toContain('No deliveries match');
+    expect(fixture.nativeElement.textContent).toContain('Clear filters');
   });
 
-  it('should filter parcels by status when filter buttons are clicked', () => {
+  it('should filter parcels by status when a status is chosen', () => {
     parcelApiSpy.list.calls.reset();
     parcelApiSpy.list.and.returnValue(of(mockPageResponse));
 
-    const buttons = (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('button');
-    const inTransitBtn = Array.from(buttons).find(
-      (b: HTMLButtonElement) => b.textContent?.trim() === 'In Transit'
-    );
-    expect(inTransitBtn).toBeTruthy();
-    inTransitBtn?.click();
+    const select = fixture.nativeElement.querySelector('#history-status') as HTMLSelectElement;
+    const labels = Array.from(select.options).map((o) => o.textContent?.trim());
+    expect(labels).toContain('In transit');
+    select.value = 'IN_TRANSIT';
+    select.dispatchEvent(new Event('change'));
     fixture.detectChanges();
 
     expect(parcelApiSpy.list).toHaveBeenCalledWith(
@@ -209,7 +210,7 @@ describe('DeliveryHistoryPage', () => {
     searchForm.dispatchEvent(new Event('submit'));
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.textContent).toContain('Authentication Required');
+    expect(fixture.nativeElement.textContent).toContain('Sign in to see your deliveries');
     expect(fixture.nativeElement.querySelector('a[routerLink="/login"]')).toBeTruthy();
   });
 
@@ -236,5 +237,20 @@ describe('DeliveryHistoryPage', () => {
     fixture.detectChanges();
 
     expect(parcelApiSpy.list).toHaveBeenCalled();
+  });
+  it('should show an empty state with a booking button when there are no deliveries at all', () => {
+    parcelApiSpy.list.and.returnValue(of({ content: [], page: 0, size: 10, totalElements: 0, totalPages: 0 }));
+    fixture.nativeElement.querySelector('form').dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+
+    const empty = fixture.nativeElement.querySelector('.empty') as HTMLElement;
+    expect(empty.textContent).toContain('No deliveries yet');
+    expect(empty.querySelector('a[href="/book"]')).toBeTruthy();
+  });
+
+  it('should show skeleton rows while loading', () => {
+    component['loading'].set(true);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelectorAll('.skeleton-row').length).toBeGreaterThan(0);
   });
 });

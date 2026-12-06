@@ -5,10 +5,11 @@ import { provideRouter, Router, withComponentInputBinding } from '@angular/route
 import { RouterTestingHarness } from '@angular/router/testing';
 import { routes } from './app.routes';
 import { authInterceptor } from './core/auth/auth.interceptor';
+import { AuthService } from './core/auth/auth.service';
 import { errorInterceptor } from './core/http/error.interceptor';
 import { Merchant } from './core/models/merchant.model';
 import { signInMerchantUser } from './core/testing/auth';
-import { aMerchant } from './core/testing/test-data';
+import { aMerchant, aSession } from './core/testing/test-data';
 
 /** Verifies that the route table and the guards together send each kind of visitor to the right page. */
 describe('app routes', () => {
@@ -141,6 +142,52 @@ describe('app routes', () => {
 
     await harness.navigateByUrl('/profile');
     expect(TestBed.inject(Router).url).toBe('/profile');
+  });
+
+  /** Opens the Google landing page and waits until it has moved on, answering the requests it makes on the way. */
+  async function landAfterGoogle(answer: () => Promise<void> = async () => undefined): Promise<string> {
+    await harness.navigateByUrl('/auth/callback');
+    await answer();
+    const router = TestBed.inject(Router);
+    for (let attempt = 0; attempt < 100 && router.url.startsWith('/auth/callback'); attempt++) {
+      await new Promise((resolve) => setTimeout(resolve));
+    }
+    return router.url;
+  }
+
+  it('sends a merchant back from Google to the dashboard', async () => {
+    signIn();
+    expect(await landAfterGoogle(() => answerMerchant(aMerchant()))).toBe('/dashboard');
+  });
+
+  it('sends a merchant without a business back from Google to onboarding', async () => {
+    signIn();
+    expect(await landAfterGoogle(() => answerMerchant(null))).toBe('/onboarding');
+  });
+
+  it('sends other roles back from Google to their home page', async () => {
+    TestBed.inject(AuthService).login({ email: 'a@b.lk', password: 'x' }).subscribe();
+    http.expectOne('/api/v1/auth/login').flush(
+      aSession({ user: { id: 'u-2', email: 'c@b.lk', fullName: 'Kasun Silva', role: 'CUSTOMER' } }),
+    );
+
+    expect(await landAfterGoogle()).toBe('/welcome');
+  });
+
+  it('sends a visitor without a session back to sign in with a message', async () => {
+    const url = await landAfterGoogle(async () => {
+      for (let attempt = 0; attempt < 100; attempt++) {
+        const [refresh] = http.match('/api/v1/auth/refresh');
+        if (refresh) {
+          refresh.flush({ code: 'SESSION_EXPIRED' }, { status: 401, statusText: 'Unauthorized' });
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve));
+      }
+      throw new Error('The landing page never tried the refresh cookie');
+    });
+
+    expect(url).toMatch(/^\/login/);
   });
 
   it('shows a not-found page for unknown addresses', async () => {

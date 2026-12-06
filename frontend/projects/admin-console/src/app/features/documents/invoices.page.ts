@@ -1,5 +1,13 @@
-import { DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  ElementRef,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import {
   AbstractControl,
   FormArray,
@@ -9,6 +17,7 @@ import {
   ValidationErrors,
   Validators,
 } from '@angular/forms';
+import { Subscription } from 'rxjs';
 import { DocumentApi } from '../../core/api/document.api';
 import { APP_CONFIG } from '../../core/config/app-config';
 import { AppError, toAppError } from '../../core/http/app-error';
@@ -20,11 +29,16 @@ import { MoneyPipe } from '../../shared/pipes/money.pipe';
 import { EmptyState } from '../../shared/ui/empty-state/empty-state';
 import { ErrorAlert } from '../../shared/ui/error-alert/error-alert';
 import { FieldControl, FormField } from '../../shared/ui/form-field/form-field';
+import { Icon } from '../../shared/ui/icon/icon';
 import { Pagination } from '../../shared/ui/pagination/pagination';
-import { Spinner } from '../../shared/ui/spinner/spinner';
+import { TableSkeleton } from '../../shared/ui/skeleton/table-skeleton';
+import { TechnicalDetails } from '../../shared/ui/technical-details/technical-details';
 import { ToastService } from '../../shared/ui/toast/toast.service';
+import { dateRangeValidator } from '../../shared/util/date-range';
 import { downloadBlob } from '../../shared/util/download-file';
+import { formatDateTime, plural } from '../../shared/util/format';
 import { generateId } from '../../shared/util/id';
+import { documentNumber, downloadFailedMessage, periodLabel, searchKey } from './document-format';
 
 export const INVOICES_PAGE_SIZE = 20;
 /** The Document service accepts up to 500 lines; the test form keeps it smaller. */
@@ -53,34 +67,87 @@ function periodInOrder(group: AbstractControl): ValidationErrors | null {
   selector: 'app-invoices-page',
   imports: [
     ReactiveFormsModule,
-    DatePipe,
     MoneyPipe,
     EmptyState,
     ErrorAlert,
     FieldControl,
     FormField,
+    Icon,
     Pagination,
-    Spinner,
+    TableSkeleton,
+    TechnicalDetails,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './invoices.page.html',
-  styleUrls: ['../route-board.css', './documents.css'],
+  styleUrls: ['../console-page.css', '../../shared/ui/dialog.css', './documents.css'],
 })
 export class InvoicesPage {
   private readonly api = inject(DocumentApi);
   private readonly toast = inject(ToastService);
+  private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('detailDialog');
+  private returnFocusTo: HTMLElement | null = null;
+  private detailRequest: Subscription | null = null;
   /** The test form calls development-only endpoints, so production builds hide it. */
   protected readonly showTestForm = !inject(APP_CONFIG).production;
   protected readonly maxLines = MAX_TEST_LINES;
 
+  protected readonly number = documentNumber;
+  protected readonly period = periodLabel;
+  protected readonly dateTime = formatDateTime;
+
   protected readonly page = signal<ItemPage<Invoice> | null>(null);
   protected readonly loading = signal(true);
   protected readonly error = signal<AppError | null>(null);
-  protected readonly selected = signal<InvoiceDetail | null>(null);
-  protected readonly opening = signal<string | null>(null);
+  /** The invoice open in the dialog, its lines once they arrived, and the state of that request. */
+  protected readonly selected = signal<Invoice | null>(null);
+  protected readonly detail = signal<InvoiceDetail | null>(null);
+  protected readonly detailError = signal<AppError | null>(null);
   protected readonly downloading = signal<string | null>(null);
   protected readonly creating = signal(false);
   protected readonly createError = signal<AppError | null>(null);
+
+  protected readonly filters = new FormGroup(
+    {
+      search: new FormControl('', { nonNullable: true }),
+      from: new FormControl('', { nonNullable: true }),
+      to: new FormControl('', { nonNullable: true }),
+    },
+    { validators: dateRangeValidator() },
+  );
+  private readonly filterValue = toSignal(this.filters.valueChanges, {
+    initialValue: this.filters.getRawValue(),
+  });
+
+  protected readonly hasFilters = computed(() => {
+    const { search, from, to } = this.filterValue();
+    return !!(search?.trim() || from || to);
+  });
+
+  protected readonly rangeInvalid = computed(() => {
+    const { from, to } = this.filterValue();
+    return !!from && !!to && from > to;
+  });
+
+  /** Invoices of the loaded page that match the search and whose billing period overlaps the chosen dates. */
+  protected readonly visible = computed(() => {
+    const items = this.page()?.items ?? [];
+    const { search, from, to } = this.filterValue();
+    const key = searchKey(search);
+    const range = this.rangeInvalid() ? { from: '', to: '' } : { from: from ?? '', to: to ?? '' };
+    return items.filter((invoice) => {
+      if (
+        key &&
+        !searchKey(invoice.invoiceNo).includes(key) &&
+        !searchKey(documentNumber(invoice.invoiceNo)).includes(key) &&
+        !searchKey(invoice.merchantName).includes(key)
+      ) {
+        return false;
+      }
+      const start = invoice.periodStart.slice(0, 10);
+      const end = invoice.periodEnd.slice(0, 10);
+      return (!range.from || end >= range.from) && (!range.to || start <= range.to);
+    });
+  });
 
   protected readonly pageInfo = computed<PageInfo | null>(() => {
     const page = this.page();
@@ -93,6 +160,34 @@ export class InvoicesPage {
         }
       : null;
   });
+
+  protected readonly countLabel = computed(() => {
+    const page = this.page();
+    if (!page || page.totalElements === 0) {
+      return '';
+    }
+    const total = plural(page.totalElements, 'invoice');
+    return this.hasFilters()
+      ? `${plural(this.visible().length, 'match', 'matches')} on this page, ${total} in all`
+      : total;
+  });
+
+  protected readonly merchantMessages = {
+    required: 'Paste the account reference of the business owner.',
+  };
+  protected readonly nameMessages = { required: 'Enter the business name, for example Lanka Crafts.' };
+  protected readonly trackingMessages = {
+    required: 'Enter the tracking number, for example SD-1234-5678.',
+    pattern: 'Use letters, numbers, - or _ only.',
+  };
+  protected readonly descriptionMessages = {
+    required: 'Say what was delivered, for example Colombo to Kandy, Standard.',
+  };
+  protected readonly amountMessages = {
+    required: 'Enter the amount in LKR.',
+    min: 'Enter 0 or more.',
+    max: 'Enter a smaller amount.',
+  };
 
   protected readonly testForm = new FormGroup(
     {
@@ -141,33 +236,59 @@ export class InvoicesPage {
     });
   }
 
-  protected toggleLines(invoice: Invoice): void {
-    if (this.selected()?.invoice.id === invoice.id) {
-      this.selected.set(null);
-      return;
+  protected clearFilters(): void {
+    this.filters.reset();
+  }
+
+  /** Opens the invoice at once with what the list knows, then loads its lines. */
+  protected open(invoice: Invoice, trigger: HTMLElement | null = null): void {
+    this.returnFocusTo = trigger;
+    this.selected.set(invoice);
+    const dialog = this.dialog().nativeElement;
+    if (!dialog.open) {
+      dialog.showModal();
     }
-    this.opening.set(invoice.id);
-    this.api.invoice(invoice.id).subscribe({
-      next: (detail) => {
-        this.selected.set(detail);
-        this.opening.set(null);
-      },
-      error: (error: unknown) => {
-        this.toast.error(toAppError(error).message);
-        this.opening.set(null);
-      },
+    this.loadDetail(invoice);
+  }
+
+  protected loadDetail(invoice: Invoice): void {
+    this.detailRequest?.unsubscribe();
+    this.detail.set(null);
+    this.detailError.set(null);
+    this.detailRequest = this.api.invoice(invoice.id).subscribe({
+      next: (detail) => this.detail.set(detail),
+      error: (error: unknown) => this.detailError.set(toAppError(error)),
     });
   }
 
+  protected closeDetail(): void {
+    this.dialog().nativeElement.close();
+  }
+
+  protected onDetailClosed(): void {
+    this.detailRequest?.unsubscribe();
+    this.detailRequest = null;
+    this.selected.set(null);
+    this.detail.set(null);
+    this.detailError.set(null);
+    this.returnFocusTo?.focus();
+    this.returnFocusTo = null;
+  }
+
   protected download(invoice: Invoice): void {
+    if (this.downloading()) {
+      return;
+    }
     this.downloading.set(invoice.id);
     this.api.invoicePdf(invoice.id).subscribe({
       next: (pdf) => {
-        downloadBlob(pdf, `invoice-${invoice.invoiceNo}.pdf`);
+        downloadBlob(pdf, `invoice-${documentNumber(invoice.invoiceNo)}.pdf`);
         this.downloading.set(null);
       },
       error: (error: unknown) => {
-        this.toast.error(toAppError(error).message);
+        this.toast.error(
+          downloadFailedMessage('invoice', documentNumber(invoice.invoiceNo), toAppError(error).status),
+        );
         this.downloading.set(null);
       },
     });
@@ -237,7 +358,9 @@ export class InvoicesPage {
       .subscribe({
         next: (invoice) => {
           this.creating.set(false);
-          this.toast.success(`Invoice ${invoice.invoiceNo} created for ${invoice.merchantName}.`);
+          this.toast.success(
+            `Invoice ${documentNumber(invoice.invoiceNo)} created for ${invoice.merchantName}.`,
+          );
           this.resetTestForm();
           this.load(0);
         },

@@ -109,17 +109,42 @@ describe('LoginPage', () => {
     );
   });
 
+  it('shows field errors that say how to fix them, and sends nothing, when the form is incomplete', () => {
+    const fixture = create(false);
+
+    type(query<HTMLInputElement>(fixture, '#login-email'), 'ops@');
+    buttonByText(fixture, 'Sign in').click();
+    fixture.detectChanges();
+
+    expect(query(fixture, '#login-email-error').textContent).toContain('Enter a full email address');
+    expect(query(fixture, '#login-password-error').textContent).toContain('Enter your password.');
+    expect(query(fixture, '#login-email').getAttribute('aria-invalid')).toBe('true');
+    http.expectNone('/api/v1/auth/login');
+  });
+
+  it('shows and hides the password', () => {
+    const fixture = create(false);
+    const password = query<HTMLInputElement>(fixture, '#login-password');
+    expect(password.type).toBe('password');
+
+    query<HTMLButtonElement>(fixture, '.password__toggle').click();
+    fixture.detectChanges();
+
+    expect(password.type).toBe('text');
+    expect(query(fixture, '.password__toggle').getAttribute('aria-pressed')).toBe('true');
+  });
+
   it('hides the dev sign-in unless the environment enables it', () => {
     const fixture = create(false);
 
-    expect(element(fixture).textContent).not.toContain('Development sign-in');
+    expect(element(fixture).textContent).not.toContain('Developer sign-in');
   });
 
   it('dev sign-in gets an ADMIN token for the chosen subject', () => {
     const fixture = create(true);
 
     type(query<HTMLInputElement>(fixture, '#dev-subject'), 'admin-7');
-    buttonByText(fixture, 'Sign in as dev admin').click();
+    buttonByText(fixture, 'Sign in with a development token').click();
     const request = http.expectOne('/api/v1/dev/tokens');
     expect(request.request.body).toEqual({ sub: 'admin-7', role: 'ADMIN' });
     request.flush({ accessToken: 'dev', expiresIn: 3600 });

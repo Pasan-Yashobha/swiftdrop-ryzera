@@ -69,6 +69,12 @@ server {
         expires -1;
     }
 
+    # nginx's default type table has no entry for .webmanifest.
+    location = /manifest.webmanifest {
+        default_type application/manifest+json;
+        try_files $uri =404;
+    }
+
     # Single-page app: unknown paths are client-side routes.
     location / {
         try_files $uri $uri/ /index.html;

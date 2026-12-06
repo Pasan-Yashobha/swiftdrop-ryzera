@@ -30,6 +30,7 @@ import { FieldControl, FormField } from '../../../shared/ui/form-field/form-fiel
 import { DeveloperError } from '../shared/developer-error';
 import { environment } from '../../../../environments/environment';
 import { MAX_WEBHOOK_URL_LENGTH, webhookUrl } from './https-url';
+import { EVENT_PRESENTATIONS } from './webhook-words';
 
 /** Either "all events" or at least one specific event must be chosen. */
 function eventsChosen(group: AbstractControl): ValidationErrors | null {
@@ -38,43 +39,15 @@ function eventsChosen(group: AbstractControl): ValidationErrors | null {
 }
 
 /**
- * Endpoint URL, active switch and event selection of the webhook. "All events" and a specific list
- * are mutually exclusive, as the backend requires. Emits the request; the page does the saving.
+ * Endpoint URL, active switch and event selection of the webhook. "All events" and a chosen list are two
+ * radio cards, so they are mutually exclusive, as the backend requires. Emits the request; the page saves it.
  */
 @Component({
   selector: 'app-webhook-config-form',
   imports: [ReactiveFormsModule, FormField, FieldControl, DeveloperError],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './webhook-config-form.html',
-  styles: `
-    .events {
-      display: grid;
-      gap: var(--space-2);
-      margin: var(--space-2) 0 0 var(--space-5);
-    }
-    @media (min-width: 40rem) {
-      .events {
-        grid-template-columns: 1fr 1fr;
-      }
-    }
-    fieldset {
-      display: flex;
-      flex-direction: column;
-      gap: var(--space-2);
-      margin: 0;
-      padding: 0;
-      border: 0;
-    }
-    legend {
-      padding: 0;
-      margin-bottom: var(--space-2);
-      font-weight: 600;
-    }
-    .events-error {
-      color: var(--tone-danger-fg);
-      font-weight: 600;
-    }
-  `,
+  styleUrls: ['../shared/developers.css', './webhooks.css'],
 })
 export class WebhookConfigForm {
   /** Existing settings to edit; null for a webhook that is not set up yet. */
@@ -83,7 +56,10 @@ export class WebhookConfigForm {
   readonly submitError = input<AppError | null>(null);
   readonly submitted = output<SaveWebhookRequest>();
 
-  protected readonly eventTypes = WEBHOOK_EVENT_TYPES;
+  protected readonly events = WEBHOOK_EVENT_TYPES.map((type) => ({
+    type,
+    ...EVENT_PRESENTATIONS[type],
+  }));
   protected readonly form = new FormGroup(
     {
       url: new FormControl('', {

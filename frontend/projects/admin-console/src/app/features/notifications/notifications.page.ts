@@ -20,8 +20,8 @@ interface TabDef {
 }
 
 const TABS: readonly TabDef[] = [
-  { id: 'logs', label: 'Notification log' },
-  { id: 'sms', label: 'Mock SMS inbox' },
+  { id: 'logs', label: 'Message log' },
+  { id: 'sms', label: 'SMS inbox' },
   { id: 'templates', label: 'Templates' },
 ];
 
@@ -30,20 +30,34 @@ function toTab(value: string | undefined): NotificationTab {
 }
 
 /**
- * /admin/notifications: the Notification Service's admin page with three tabs (WAI-ARIA tabs pattern,
+ * /admin/notifications: emails and text messages with three tabs (WAI-ARIA tabs pattern,
  * arrow keys move between tabs). The selected tab is kept in the `?tab=` query parameter.
  */
 @Component({
   selector: 'app-notifications-page',
   imports: [NotificationLogs, SmsInbox, TemplatesEditor],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  styleUrls: ['../console-page.css'],
+  styles: `
+    .tabs__tab {
+      min-height: 2.75rem;
+      cursor: pointer;
+    }
+
+    .tabs__panel {
+      padding-top: var(--space-2);
+    }
+  `,
   template: `
     <div class="page">
-      <header>
-        <h1>Notifications</h1>
-        <p class="page__lead">
-          E-mail and SMS sent by the Notification Service for parcel events.
-        </p>
+      <header class="page-head">
+        <div>
+          <h1>Notifications</h1>
+          <p class="page-head__lead">
+            The emails and text messages SwiftDrop sends when a parcel moves or an account changes. Check what went
+            out, read the test text messages and change the wording.
+          </p>
+        </div>
       </header>
 
       <div class="tabs" role="tablist" aria-label="Notification views">

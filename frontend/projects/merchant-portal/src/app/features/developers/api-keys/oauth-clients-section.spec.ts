@@ -4,6 +4,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { OAuthClient, OAuthClientCreated } from '../../../core/models/credential.model';
 import { buttonByText, element, inputByLabel, query, type } from '../../../core/testing/dom';
+import { formatWhen } from '../../../shared/util/present';
 import { ToastService } from '../../../shared/ui/toast/toast.service';
 import {
   acknowledgeSecret,
@@ -13,6 +14,7 @@ import {
   secretDialog,
   settle,
 } from '../testing/developer-spec-helpers';
+import { ENVIRONMENT_OPTIONS } from './environment-options';
 import { OAuthClientsSection } from './oauth-clients-section';
 
 const CLIENTS_URL = '/api/v1/merchants/me/oauth-clients';
@@ -51,9 +53,30 @@ describe('OAuthClientsSection', () => {
     return { ...anOAuthClient({ id: 'client-2', ...overrides }), clientSecret: SECRET };
   }
 
-  function submit(fixture: ComponentFixture<OAuthClientsSection>): void {
-    query<HTMLFormElement>(fixture, 'form').dispatchEvent(new Event('submit'));
+  const createDialog = (fixture: ComponentFixture<OAuthClientsSection>) =>
+    query<HTMLDialogElement>(fixture, 'dialog[aria-labelledby="create-client-title"]');
+
+  function openCreate(fixture: ComponentFixture<OAuthClientsSection>): void {
+    query<HTMLButtonElement>(fixture, '.dev-section__actions .btn').click();
     fixture.detectChanges();
+  }
+
+  function submit(fixture: ComponentFixture<OAuthClientsSection>): void {
+    query<HTMLFormElement>(fixture, '.creds__form').dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+  }
+
+  function environmentRadio(fixture: ComponentFixture<OAuthClientsSection>, value: string) {
+    return Array.from(
+      element(fixture).querySelectorAll<HTMLInputElement>('.creds__form input[type="radio"]'),
+    )[ENVIRONMENT_OPTIONS.findIndex((option) => option.value === value)] as HTMLInputElement;
+  }
+
+  function name(fixture: ComponentFixture<OAuthClientsSection>, value: string): void {
+    if (!createDialog(fixture).open) {
+      openCreate(fixture);
+    }
+    type(inputByLabel(fixture, 'Name'), value);
   }
 
   function scopeBox(
@@ -68,8 +91,9 @@ describe('OAuthClientsSection', () => {
 
   describe('listing', () => {
     it('lists each client with its id, scopes, environment and status', () => {
+      const lastUsed = new Date(Date.now() - 2 * 3_600_000).toISOString();
       const fixture = create([
-        anOAuthClient({ lastUsedAt: new Date(Date.now() - 2 * 3_600_000).toISOString() }),
+        anOAuthClient({ lastUsedAt: lastUsed }),
         anOAuthClient({
           id: 'client-2',
           label: 'Reporting',
@@ -82,17 +106,25 @@ describe('OAuthClientsSection', () => {
       const rows = element(fixture).querySelectorAll('tbody tr');
       expect(rows.length).toBe(2);
       expect(rows[0].querySelector('th')?.textContent).toBe('Fulfilment worker');
-      expect(rows[0].querySelector('app-environment-badge')?.textContent).toBe('TEST');
+      expect(rows[0].querySelector('app-environment-badge')?.textContent?.trim()).toBe('Test');
       expect(rows[0].querySelector('[data-label="Client ID"] code')?.textContent).toBe(
         'mc_abcdefghij0123456789',
       );
-      expect(rows[0].querySelector('[data-label="Scopes"]')?.textContent).toContain(
-        'orders:write orders:read',
+      const can = Array.from(rows[0].querySelectorAll('[data-label="Can"] .badge')).map((tag) =>
+        tag.textContent?.trim(),
       );
-      expect(rows[0].querySelector('[data-label="Last used"]')?.textContent).toContain(
-        '2 hours ago',
+      expect(can).toEqual(['Create orders', 'Read orders']);
+      expect(rows[0].querySelector('[data-label="Last used"]')?.textContent?.trim()).toBe(
+        formatWhen(lastUsed),
       );
-      expect(rows[1].querySelector('app-environment-badge')?.textContent).toBe('LIVE');
+      expect(rows[0].querySelector('[data-label="Created"]')?.textContent?.trim()).toBe(
+        '2 Oct 2026',
+      );
+      expect(rows[1].querySelector('app-environment-badge')?.textContent?.trim()).toBe('Live');
+      expect(rows[1].querySelector('[data-label="Can"]')?.textContent?.trim()).toBe('Read orders');
+      expect(rows[1].querySelector('[data-label="Last used"]')?.textContent?.trim()).toBe(
+        'Never used',
+      );
       expect(rows[1].querySelector('app-status-badge')?.textContent).toContain('Revoked');
       expect(rows[1].querySelectorAll('button').length).toBe(1); // only Copy client ID
     });
@@ -110,6 +142,11 @@ describe('OAuthClientsSection', () => {
       const fixture = create([]);
 
       expect(element(fixture).textContent).toContain('No OAuth clients yet');
+
+      query<HTMLButtonElement>(fixture, 'app-empty-state button').click();
+      fixture.detectChanges();
+
+      expect(createDialog(fixture).open).toBeTrue();
     });
 
     it('counts the active clients against the limit of ten', () => {
@@ -147,22 +184,49 @@ describe('OAuthClientsSection', () => {
   });
 
   describe('creating a client', () => {
-    it('requires a label', () => {
+    it('opens a dialog with an empty name, the test environment and both scopes', () => {
       const fixture = create();
+
+      openCreate(fixture);
+
+      expect(createDialog(fixture).open).toBeTrue();
+      expect(inputByLabel(fixture, 'Name').value).toBe('');
+      expect(document.activeElement).toBe(inputByLabel(fixture, 'Name'));
+      expect(environmentRadio(fixture, 'TEST').checked).toBeTrue();
+      expect(scopeBox(fixture, 'orders:write').checked).toBeTrue();
+      expect(scopeBox(fixture, 'orders:read').checked).toBeTrue();
+    });
+
+    it('describes each scope in plain words', () => {
+      const fixture = create();
+      openCreate(fixture);
+
+      const scopes = Array.from(element(fixture).querySelectorAll('.scopes label')).map((label) =>
+        label.textContent?.replace(/\s+/g, ' ').trim(),
+      );
+      expect(scopes.length).toBe(2);
+      expect(scopes[0]).toContain('Create orders orders:write');
+      expect(scopes[1]).toContain('Read orders orders:read');
+    });
+
+    it('requires a name', () => {
+      const fixture = create();
+      openCreate(fixture);
 
       submit(fixture);
 
-      expect(element(fixture).textContent).toContain('Give the client a label.');
+      expect(createDialog(fixture).textContent).toContain(
+        'Give the client a name, for example Warehouse system.',
+      );
+      http.expectNone((r) => r.method === 'POST');
     });
 
-    it('starts with both scopes selected and sends the chosen ones', async () => {
+    it('sends the chosen scopes', async () => {
       const fixture = create([]);
-      expect(scopeBox(fixture, 'orders:write').checked).toBeTrue();
-      expect(scopeBox(fixture, 'orders:read').checked).toBeTrue();
+      name(fixture, 'Fulfilment worker');
 
       scopeBox(fixture, 'orders:read').click();
       fixture.detectChanges();
-      type(inputByLabel(fixture, 'Label'), 'Fulfilment worker');
       submit(fixture);
 
       const request = postRequest();
@@ -176,24 +240,42 @@ describe('OAuthClientsSection', () => {
       await settle(fixture);
     });
 
+    it('sends the live environment when it is chosen', async () => {
+      const fixture = create([]);
+      name(fixture, 'Warehouse system');
+
+      environmentRadio(fixture, 'LIVE').click();
+      fixture.detectChanges();
+      submit(fixture);
+
+      const request = postRequest();
+      expect(request.request.body.environment).toBe('LIVE');
+      request.flush(created({ environment: 'LIVE' }));
+      listRequest().flush([]);
+      await settle(fixture);
+    });
+
     it('refuses to create a client without any scope', () => {
       const fixture = create();
+      name(fixture, 'Worker');
       scopeBox(fixture, 'orders:write').click();
       scopeBox(fixture, 'orders:read').click();
       fixture.detectChanges();
-      type(inputByLabel(fixture, 'Label'), 'Worker');
 
       submit(fixture);
 
-      expect(element(fixture).textContent).toContain('Select at least one scope.');
+      expect(element(fixture).textContent).toContain(
+        'Select at least one thing the client can do.',
+      );
+      http.expectNone((r) => r.method === 'POST');
     });
 
     it('keeps the scopes in a fixed order however they were ticked', async () => {
       const fixture = create([]);
+      name(fixture, 'Worker');
       scopeBox(fixture, 'orders:write').click();
       scopeBox(fixture, 'orders:write').click();
       fixture.detectChanges();
-      type(inputByLabel(fixture, 'Label'), 'Worker');
       submit(fixture);
 
       const request = postRequest();
@@ -203,27 +285,16 @@ describe('OAuthClientsSection', () => {
       await settle(fixture);
     });
 
-    it('explains the chosen environment', () => {
-      const fixture = create();
-      const select = query<HTMLSelectElement>(fixture, 'select');
-      expect(element(fixture).textContent).toContain('create simulated orders only');
-
-      select.value = 'LIVE';
-      select.dispatchEvent(new Event('change'));
-      fixture.detectChanges();
-
-      expect(element(fixture).textContent).toContain('create real parcels');
-    });
-
-    it('shows the client secret once, with the client id', async () => {
+    it('closes the create dialog and shows the client secret once, with the client id', async () => {
       const fixture = create([]);
-      type(inputByLabel(fixture, 'Label'), 'Fulfilment worker');
+      name(fixture, 'Fulfilment worker');
       submit(fixture);
 
       postRequest().flush(created());
       listRequest().flush([anOAuthClient()]);
       await settle(fixture);
 
+      expect(createDialog(fixture).open).toBeFalse();
       const dialog = secretDialog(fixture);
       expect(dialog.open).toBeTrue();
       expect(dialog.textContent).toContain('OAuth client created');
@@ -235,7 +306,7 @@ describe('OAuthClientsSection', () => {
 
     it('drops the secret from the page and the component once the dialog is closed', async () => {
       const fixture = create([]);
-      type(inputByLabel(fixture, 'Label'), 'Fulfilment worker');
+      name(fixture, 'Fulfilment worker');
       submit(fixture);
       postRequest().flush(created());
       listRequest().flush([]);
@@ -250,7 +321,7 @@ describe('OAuthClientsSection', () => {
 
     it('shows the limit message when the server refuses an eleventh client', () => {
       const fixture = create();
-      type(inputByLabel(fixture, 'Label'), 'Worker');
+      name(fixture, 'Worker');
       submit(fixture);
 
       postRequest().flush(
@@ -259,15 +330,16 @@ describe('OAuthClientsSection', () => {
       );
       fixture.detectChanges();
 
-      expect(element(fixture).textContent).toContain('at most 10 active OAuth clients');
-      expect(inputByLabel(fixture, 'Label').value).toBe('Worker');
+      expect(createDialog(fixture).open).toBeTrue();
+      expect(createDialog(fixture).textContent).toContain('at most 10 active OAuth clients');
+      expect(inputByLabel(fixture, 'Name').value).toBe('Worker');
     });
 
     it('stops offering new clients once ten are active', () => {
       const clients = Array.from({ length: 10 }, (_, index) => anOAuthClient({ id: `c${index}` }));
       const fixture = create(clients);
 
-      expect(query<HTMLButtonElement>(fixture, 'button[type="submit"]').disabled).toBeTrue();
+      expect(query<HTMLButtonElement>(fixture, '.dev-section__actions .btn').disabled).toBeTrue();
       expect(element(fixture).textContent).toContain('reached the limit of 10 active clients');
     });
   });
@@ -348,6 +420,9 @@ describe('OAuthClientsSection', () => {
       const fixture = create();
       await askToRevoke(fixture);
       expect(confirmButton(fixture, 'Revoke client').classList).toContain('btn-danger');
+      expect(query(fixture, 'app-confirm-dialog dialog').textContent).toContain(
+        'Apps using this client will stop working straight away',
+      );
 
       confirmButton(fixture, 'Revoke client').click();
       await settle(fixture);

@@ -15,7 +15,13 @@ describe('LoginPage', () => {
   let router: Router;
 
   function create(
-    options: { devLogin?: boolean; returnUrl?: string; reason?: string; error?: string } = {},
+    options: {
+      devLogin?: boolean;
+      returnUrl?: string;
+      reason?: string;
+      error?: string;
+      google?: boolean;
+    } = {},
   ) {
     TestBed.configureTestingModule({
       providers: [
@@ -42,6 +48,8 @@ describe('LoginPage', () => {
     if (options.error) {
       fixture.componentRef.setInput('error', options.error);
     }
+    fixture.detectChanges();
+    http.expectOne('/api/v1/auth/providers').flush({ google: options.google ?? false });
     fixture.detectChanges();
     return fixture;
   }
@@ -125,6 +133,31 @@ describe('LoginPage', () => {
     expect(element(fixture).textContent).toContain('The email or password is incorrect.');
   });
 
+  it('moves focus to the error message so it is read out', async () => {
+    const fixture = create();
+    document.body.appendChild(fixture.nativeElement);
+
+    fillAndSubmit(fixture);
+    http
+      .expectOne('/api/v1/auth/login')
+      .flush({ code: 'INVALID_CREDENTIALS' }, { status: 401, statusText: 'Unauthorized' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const alert = query(fixture, '#login-error');
+    expect(alert.getAttribute('role')).toBe('alert');
+    expect(document.activeElement).toBe(alert);
+    fixture.nativeElement.remove();
+  });
+
+  it('links to account creation and password reset', () => {
+    const fixture = create();
+    const hrefs = Array.from(element(fixture).querySelectorAll('a')).map((a) => a.getAttribute('href'));
+
+    expect(hrefs).toContain('/signup');
+    expect(hrefs).toContain('/forgot-password');
+  });
+
   it('shows account lockout messages from the server', () => {
     const fixture = create();
 
@@ -172,16 +205,53 @@ describe('LoginPage', () => {
     expect(element(fixture).textContent).toContain('Your session expired');
   });
 
-  it('displays OAuth error banner when error query param is present', () => {
-    const fixture = create({ error: 'oauth_denied' });
+  const googleErrors: [string, string][] = [
+    ['google_unavailable', 'Google sign-in is not set up on this server yet. Sign in with your email and password.'],
+    ['google_denied', 'You cancelled Google sign-in. Try again, or use your email and password.'],
+    ['google_failed', 'Google sign-in did not work. Try again, or use your email and password.'],
+    [
+      'google_unverified',
+      'Your Google email address is not verified. Verify it with Google, or use your email and password.',
+    ],
+    ['google_blocked', 'This account cannot sign in with Google. Use your email and password.'],
+  ];
 
-    expect(element(fixture).textContent).toContain('Sign in with Google was cancelled or denied');
+  for (const [code, message] of googleErrors) {
+    it(`explains ${code} in one alert and removes it from the address`, () => {
+      const fixture = create({ error: code });
+
+      const alerts = element(fixture).querySelectorAll('[role="alert"]');
+      expect(alerts.length).toBe(1);
+      expect(alerts[0].textContent?.trim()).toBe(message);
+      expect(router.navigate).toHaveBeenCalledWith(
+        [],
+        jasmine.objectContaining({ queryParams: { error: null }, queryParamsHandling: 'merge', replaceUrl: true }),
+      );
+    });
+  }
+
+  it('keeps the Google message after the code has left the address', () => {
+    const fixture = create({ error: 'google_denied' });
+    fixture.componentRef.setInput('error', undefined);
+    fixture.detectChanges();
+
+    expect(element(fixture).textContent).toContain('You cancelled Google sign-in');
   });
 
-  it('displays CSRF detected error banner', () => {
+  it('ignores an unknown error code but still removes it', () => {
     const fixture = create({ error: 'csrf_detected' });
 
-    expect(element(fixture).textContent).toContain('Security verification failed');
+    expect(element(fixture).querySelector('[role="alert"]')).toBeNull();
+    expect(router.navigate).toHaveBeenCalled();
+  });
+
+  it('offers Google sign-in for the portal only when Identity has it set up', () => {
+    expect(element(create()).querySelector('a.btn-google')).toBeNull();
+    TestBed.resetTestingModule();
+
+    const link = query<HTMLAnchorElement>(create({ google: true }), 'a.btn-google');
+    expect(link.textContent?.trim()).toBe('Continue with Google');
+    expect(link.getAttribute('href')).toBe('/api/v1/auth/google?app=merchant');
   });
 
   it('opens the public tracking page for a quick track number', () => {
@@ -189,7 +259,7 @@ describe('LoginPage', () => {
     const navigate = router.navigate as jasmine.Spy;
     const trackInput = query<HTMLInputElement>(fixture, '#quickTrackInputLogin');
     trackInput.value = ' sd-9999-1234 ';
-    buttonByText(fixture, 'Go').click();
+    buttonByText(fixture, 'Track').click();
     fixture.detectChanges();
 
     expect(navigate).toHaveBeenCalledWith(['/track', 'SD-9999-1234']);
@@ -199,11 +269,11 @@ describe('LoginPage', () => {
     const fixture = create();
     const navigate = router.navigate as jasmine.Spy;
     query<HTMLInputElement>(fixture, '#quickTrackInputLogin').value = 'hello';
-    buttonByText(fixture, 'Go').click();
+    buttonByText(fixture, 'Track').click();
     fixture.detectChanges();
 
     expect(navigate).not.toHaveBeenCalled();
-    expect(element(fixture).textContent).toContain('Enter a tracking number such as SD-2641-7788.');
+    expect(element(fixture).textContent).toContain('Enter a tracking number such as SD260916RNB0E.');
   });
 });
 

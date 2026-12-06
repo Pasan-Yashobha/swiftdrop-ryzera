@@ -1,0 +1,138 @@
+:host {
+  display: block;
+}
+
+/* Quick actions: one red tile for the main action, two quiet ones beside it. */
+.actions {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 48rem) {
+  .actions {
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.action {
+  display: grid;
+  gap: var(--space-2);
+  align-content: start;
+  padding: var(--space-5);
+  border: 1px solid var(--color-border);
+  background: var(--sd-white);
+  color: var(--sd-ink);
+  text-decoration: none;
+  transition:
+    border-color var(--dur-1) var(--ease),
+    background-color var(--dur-1) var(--ease);
+}
+
+.action:hover {
+  border-color: var(--sd-ink);
+}
+
+.action .icon {
+  width: 1.75rem;
+  height: 1.75rem;
+  margin-bottom: var(--space-3);
+  color: var(--sd-red);
+}
+
+.action__title {
+  font-size: var(--text-lg);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.action__text {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.action--main {
+  border-color: var(--sd-red);
+  background: var(--sd-red);
+  color: var(--sd-white);
+}
+
+.action--main:hover {
+  border-color: var(--sd-ink);
+  background: var(--sd-ink);
+}
+
+.action--main .icon,
+.action--main .action__text {
+  color: var(--sd-white);
+}
+
+.section-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.section-row h2 {
+  font-size: var(--text-2xl);
+}
+
+.active-grid {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 64rem) {
+  .active-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.delivery {
+  display: grid;
+  gap: var(--space-5);
+  align-content: start;
+}
+
+.delivery__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.delivery__ref {
+  color: var(--sd-ink);
+  font-size: var(--text-lg);
+  text-decoration: none;
+}
+
+.delivery__ref:hover {
+  text-decoration: underline;
+}
+
+/* Comfortable tap targets (44 px) for the links and buttons on the overview. */
+.delivery__ref,
+.delivery .link-arrow,
+.section-row .link-arrow {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+
+.table__actions .btn {
+  min-height: 2.75rem;
+}
+
+.skeleton--title {
+  width: 12rem;
+  height: 1.75rem;
+}
+
+.skeleton--card {
+  height: 11rem;
+}

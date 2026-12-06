@@ -1,47 +1,103 @@
 <a class="skip-link" href="#main" (click)="skipToContent($event)">Skip to main content</a>
 
-<header class="topbar">
-  <button
-    type="button"
-    class="btn btn-ghost btn-sm topbar__menu"
-    aria-controls="admin-nav"
-    [attr.aria-expanded]="navOpen()"
-    (click)="toggleNav()"
+<div class="app-shell" [class.is-open]="navOpen()">
+  <aside
+    #sidebar
+    id="admin-sidebar"
+    class="app-sidebar"
+    aria-label="Console"
+    [attr.inert]="sidebarHidden() ? '' : null"
   >
-    <span aria-hidden="true">☰</span> Menu
-  </button>
-  <a routerLink="/admin" class="topbar__brand">Swift<span>Drop</span> <small>Admin</small></a>
-  <div class="topbar__user">
+    <div class="sidebar-head">
+      <a class="sidebar-brand" routerLink="/admin" aria-label="SwiftDrop admin home">
+        <svg class="brand-mark" aria-hidden="true" viewBox="0 0 32 32">
+          <path d="M17 4 28 10v12L17 28 6 22V10z" fill="currentColor" />
+          <path class="brand-mark__fold" d="M6 10l11 6 11-6M17 16v12" stroke-width="1.6" fill="none" stroke-linejoin="round" />
+          <path d="M1 12.5h3.5M2.5 16.5H5M0.5 20.5H4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+        </svg>
+        <span class="brand-word">Swift<span>Drop</span></span>
+        <span class="sidebar-brand__tag">Admin</span>
+      </a>
+      <button type="button" class="sidebar-close" (click)="closeNav()">
+        <svg class="icon" aria-hidden="true"><use href="img/icons.svg#x" /></svg>
+        <span class="visually-hidden">Close menu</span>
+      </button>
+    </div>
+
+    <nav class="sidebar-nav" aria-label="Admin">
+      @for (section of sections(); track section.heading; let i = $index) {
+        <div class="sidebar-section">
+          <h2 class="sidebar-group" [id]="'nav-group-' + i">{{ section.heading }}</h2>
+          <ul class="sidebar-list" [attr.aria-labelledby]="'nav-group-' + i">
+            @for (item of section.items; track item.path) {
+              <li>
+                <a
+                  class="sidebar-link"
+                  [routerLink]="item.path"
+                  routerLinkActive="is-active"
+                  ariaCurrentWhenActive="page"
+                  >@if (item.icon) {<app-icon [name]="item.icon" />}{{ item.label }}</a
+                >
+              </li>
+            }
+          </ul>
+        </div>
+      }
+    </nav>
+
     @if (auth.user(); as user) {
-      <span class="topbar__name">
-        {{ user.fullName }} <span class="muted small">({{ user.role }})</span>
-      </span>
+      <div class="sidebar-foot">
+        <div class="sidebar-user">
+          <span class="avatar avatar--light" aria-hidden="true">{{ userInitials() }}</span>
+          <div class="sidebar-user__text">
+            <strong class="sidebar-user__name">{{ user.fullName }}</strong>
+            <span class="sidebar-user__role">{{ userRole() }}</span>
+          </div>
+        </div>
+        <button type="button" class="sidebar-signout" title="Sign out" (click)="signOut()">
+          <svg class="icon" aria-hidden="true"><use href="img/icons.svg#log-out" /></svg>
+          <span class="visually-hidden">Sign out</span>
+        </button>
+      </div>
     }
-    <button type="button" class="btn btn-ghost btn-sm" (click)="signOut()">Sign out</button>
+  </aside>
+
+  <div class="app-scrim" aria-hidden="true" (click)="closeNav()"></div>
+
+  <div class="app-main" [attr.inert]="pageCovered() ? '' : null">
+    <header class="app-topbar">
+      <button
+        #menuButton
+        type="button"
+        class="topbar-menu"
+        aria-controls="admin-sidebar"
+        [attr.aria-expanded]="navOpen()"
+        (click)="toggleNav()"
+      >
+        <svg class="icon" aria-hidden="true"><use href="img/icons.svg#menu" /></svg>
+        <span class="visually-hidden">Menu</span>
+      </button>
+      <a class="topbar-brand" routerLink="/admin" aria-label="SwiftDrop admin home">
+        <svg class="brand-mark" aria-hidden="true" viewBox="0 0 32 32">
+          <path d="M17 4 28 10v12L17 28 6 22V10z" fill="currentColor" />
+          <path class="brand-mark__fold" d="M6 10l11 6 11-6M17 16v12" stroke-width="1.6" fill="none" stroke-linejoin="round" />
+          <path d="M1 12.5h3.5M2.5 16.5H5M0.5 20.5H4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+        </svg>
+        <span class="brand-word">Swift<span>Drop</span></span>
+      </a>
+      @if (auth.user(); as user) {
+        <div class="topbar-user">
+          <span class="topbar-user__text">
+            <span class="topbar-user__name">{{ user.fullName }}</span>
+            <span class="topbar-user__role">{{ userRole() }}</span>
+          </span>
+          <span class="avatar avatar--light" aria-hidden="true">{{ userInitials() }}</span>
+        </div>
+      }
+    </header>
+
+    <main id="main" #main class="app-content" tabindex="-1">
+      <router-outlet />
+    </main>
   </div>
-</header>
-
-<div class="layout">
-  <nav id="admin-nav" class="sidenav" [class.sidenav--open]="navOpen()" aria-label="Admin">
-    @for (section of sections(); track section.heading) {
-      <h2 class="sidenav__heading">{{ section.heading }}</h2>
-      <ul class="sidenav__list">
-        @for (item of section.items; track item.path) {
-          <li>
-            <a
-              class="sidenav__link"
-              [routerLink]="item.path"
-              routerLinkActive="sidenav__link--active"
-              ariaCurrentWhenActive="page"
-              >{{ item.label }}</a
-            >
-          </li>
-        }
-      </ul>
-    }
-  </nav>
-
-  <main id="main" #main class="content" tabindex="-1">
-    <router-outlet />
-  </main>
 </div>

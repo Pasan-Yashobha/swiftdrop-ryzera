@@ -26,38 +26,61 @@ let nextDialogId = 0;
   template: `
     <dialog #dialog class="dialog" [attr.aria-labelledby]="titleId" (close)="onClosed()">
       @if (keyLabel(); as label) {
-        <form class="stack" novalidate [formGroup]="form" (ngSubmit)="confirm()">
-          <h2 [id]="titleId">Rotate "{{ label }}"?</h2>
-          <p class="dialog__message">
-            A new key is created with the same label and environment. The old key keeps working for
-            the grace period so you can deploy the new one without downtime, then it stops working.
-          </p>
-          <app-form-field
-            label="Grace period (hours)"
-            hint="0 revokes the old key immediately. The maximum is 72 hours."
-            [control]="form.controls.graceHours"
-            [messages]="{
-              required: 'Enter a number of hours between 0 and 72.',
-              min: 'The grace period cannot be negative.',
-              max: 'The grace period can be at most 72 hours.',
-              pattern: 'Enter a whole number of hours.',
-            }"
-          >
-            <input
-              #hours
-              appFieldControl
-              type="number"
-              inputmode="numeric"
-              formControlName="graceHours"
-            />
-          </app-form-field>
-          <div class="dialog__actions">
-            <button type="button" class="btn btn-ghost" (click)="close()">Cancel</button>
+        <form class="rotate" novalidate [formGroup]="form" (ngSubmit)="confirm()">
+          <div class="dialog__head">
+            <h2 [id]="titleId">Rotate "{{ label }}"?</h2>
+          </div>
+          <div class="dialog__body">
+            <p class="dialog__message">
+              We create a new key with the same name and environment and show it to you once. Your
+              apps can keep using the old key for the grace period while you switch them over. After
+              that, the old key stops working.
+            </p>
+            <app-form-field
+              label="Grace period"
+              hint="0 revokes the old key immediately. The maximum is 72 hours."
+              [control]="form.controls.graceHours"
+              [messages]="{
+                required: 'Enter a number of hours between 0 and 72.',
+                min: 'The grace period cannot be negative. Enter 0 to stop the old key now.',
+                max: 'The grace period can be at most 72 hours.',
+                pattern: 'Enter a whole number of hours, for example 24.',
+              }"
+            >
+              <div class="input-group rotate__hours">
+                <input
+                  #hours
+                  appFieldControl
+                  class="input"
+                  type="number"
+                  inputmode="numeric"
+                  min="0"
+                  max="72"
+                  step="1"
+                  placeholder="e.g. 24"
+                  formControlName="graceHours"
+                />
+                <span class="input-group__affix" aria-hidden="true">hours</span>
+              </div>
+            </app-form-field>
+          </div>
+          <div class="dialog__foot">
+            <button type="button" class="btn btn-secondary" (click)="close()">Cancel</button>
             <button type="submit" class="btn btn-primary">Rotate key</button>
           </div>
         </form>
       }
     </dialog>
+  `,
+  styles: `
+    .rotate {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .rotate__hours {
+      max-width: 12rem;
+    }
   `,
   styleUrl: '../../../shared/ui/dialog.css',
 })

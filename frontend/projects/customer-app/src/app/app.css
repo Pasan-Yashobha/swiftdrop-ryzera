@@ -4,12 +4,11 @@
   min-height: 100vh;
 }
 
-.main {
+.site-main {
   flex: 1;
-  padding-block: var(--space-5);
 }
 
-.main:focus {
+.site-main:focus {
   outline: none;
 }
 
@@ -17,14 +16,13 @@
   position: absolute;
   top: var(--space-2);
   left: var(--space-2);
-  z-index: 100;
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-sm);
-  background: var(--color-primary);
-  color: var(--color-on-primary);
-  font-weight: 600;
+  z-index: calc(var(--z-header) + 1);
+  padding: var(--space-3) var(--space-4);
+  background: var(--sd-ink);
+  color: var(--sd-white);
+  font-weight: 500;
   transform: translateY(-200%);
-  transition: transform 0.15s ease;
+  transition: transform var(--dur-1) var(--ease);
 }
 
 .skip-link:focus {

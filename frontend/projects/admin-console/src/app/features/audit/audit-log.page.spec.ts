@@ -6,11 +6,14 @@ import { errorInterceptor } from '../../core/http/error.interceptor';
 import { AuditLog } from '../../core/models/audit.model';
 import { PageResponse } from '../../core/models/page.model';
 import { buttonByText, element, inputByLabel, query, type } from '../../core/testing/dom';
-import { anAuditLog, aVerification } from '../../core/testing/platform-test-data';
+import { anAuditLog, aUser, aVerification } from '../../core/testing/platform-test-data';
 import { aPage } from '../../core/testing/test-data';
 import { AuditLogPage } from './audit-log.page';
 
 const BASE = '/api/v1/admin/audit-logs';
+const USERS = '/api/v1/admin/users';
+
+const kasun = aUser({ id: 'admin-7', fullName: 'Kasun Silva', email: 'ops@swiftdrop.example', role: 'ADMIN' });
 
 describe('AuditLogPage', () => {
   let http: HttpTestingController;
@@ -33,52 +36,84 @@ describe('AuditLogPage', () => {
 
   const listRequest = () => http.expectOne((r) => r.url === BASE && r.method === 'GET');
 
+  const peopleRequest = () => http.expectOne((r) => r.url === USERS && r.method === 'GET');
+
   function create(page: PageResponse<AuditLog>): ComponentFixture<AuditLogPage> {
     const fixture = TestBed.createComponent(AuditLogPage);
     fixture.detectChanges();
+    peopleRequest().flush(aPage([kasun]));
     listRequest().flush(page);
     fixture.detectChanges();
     return fixture;
+  }
+
+  function choose(fixture: ComponentFixture<AuditLogPage>, selector: string, value: string): void {
+    const select = query<HTMLSelectElement>(fixture, selector);
+    select.value = value;
+    select.dispatchEvent(new Event('change'));
   }
 
   function rows(fixture: ComponentFixture<AuditLogPage>): HTMLTableRowElement[] {
     return Array.from(element(fixture).querySelectorAll<HTMLTableRowElement>('tbody tr'));
   }
 
-  it('lists the audit records with actor and entity', () => {
+  it('lists what happened, who did it and what it concerned, in words', () => {
     const fixture = create(
       aPage([
         anAuditLog(),
-        anAuditLog({ id: 'a-2', seq: 2, action: 'USER_LOCKED', actorId: null, actorRole: null, entityType: 'USER', entityId: 'u-9' }),
+        anAuditLog({
+          id: 'a-2',
+          seq: 2,
+          action: 'USER_LOCKED',
+          actorId: null,
+          actorRole: null,
+          entityType: 'USER',
+          entityId: 'u-9',
+          details: {},
+        }),
       ]),
     );
 
     const table = rows(fixture);
     expect(table.length).toBe(2);
-    expect(table[0].textContent).toContain('MERCHANT_APPROVED');
-    expect(table[0].textContent).toContain('admin-7');
-    expect(table[0].textContent).toContain('MERCHANT m-100');
-    expect(table[1].textContent).toContain('USER_LOCKED');
-    expect(table[1].textContent).toContain('—');
+    expect(table[0].textContent).toContain('Merchant approved');
+    expect(table[0].textContent).toContain('Kasun Silva');
+    expect(table[0].textContent).toContain('ops@swiftdrop.example');
+    expect(table[0].textContent).toContain('A merchant');
+    expect(table[1].textContent).toContain('Account locked after wrong passwords');
+    expect(table[1].textContent).toContain('Not recorded');
+    const text = element(fixture).textContent ?? '';
+    expect(text).toContain('2 records');
+    expect(text).not.toMatch(/MERCHANT_APPROVED|USER_LOCKED|admin-7|m-100|2026-11-10T/);
   });
 
-  it('shows an empty state when nothing matches', () => {
+  it('still lists the records, without names, when the accounts cannot be loaded', () => {
+    const fixture = TestBed.createComponent(AuditLogPage);
+    fixture.detectChanges();
+    peopleRequest().flush({ message: 'Boom' }, { status: 500, statusText: 'Server Error' });
+    listRequest().flush(aPage([anAuditLog()]));
+    fixture.detectChanges();
+
+    expect(rows(fixture)[0].textContent).toContain('An administrator');
+    expect(query(fixture, '#al-actor').tagName).toBe('INPUT');
+  });
+
+  it('shows an empty state when there are no records', () => {
     const fixture = create(aPage([]));
 
-    expect(element(fixture).textContent).toContain('No audit records found');
+    expect(element(fixture).textContent).toContain('No records yet');
     expect(rows(fixture).length).toBe(0);
   });
 
   it('sends the filters to the API, with the dates as UTC instants, and starts at page 0', () => {
     const fixture = create(aPage([anAuditLog()]));
 
-    type(inputByLabel(fixture, 'Action'), '  MERCHANT_APPROVED ');
-    type(inputByLabel(fixture, 'Actor'), 'admin-7');
-    type(inputByLabel(fixture, 'Entity id'), 'm-100');
+    choose(fixture, '#al-action', 'MERCHANT_APPROVED');
+    choose(fixture, '#al-actor', 'admin-7');
+    choose(fixture, '#al-entity-type', 'MERCHANT');
+    type(query<HTMLInputElement>(fixture, '#al-entity-id'), ' m-100 ');
     type(inputByLabel(fixture, 'From'), '2026-11-01');
     type(inputByLabel(fixture, 'To'), '2026-11-10');
-    query<HTMLSelectElement>(fixture, '#al-entity-type').value = 'MERCHANT';
-    query<HTMLSelectElement>(fixture, '#al-entity-type').dispatchEvent(new Event('change'));
     buttonByText(fixture, 'Apply filters').click();
 
     const request = listRequest();
@@ -91,6 +126,19 @@ describe('AuditLogPage', () => {
     expect(params.get('to')).toBe('2026-11-10T23:59:59.999Z');
     expect(params.get('page')).toBe('0');
     request.flush(aPage([]));
+    fixture.detectChanges();
+
+    expect(element(fixture).textContent).toContain('No records match');
+  });
+
+  it('offers the actions and people by name, not by code', () => {
+    const fixture = create(aPage([anAuditLog()]));
+
+    const actions = Array.from(query<HTMLSelectElement>(fixture, '#al-action').options).map((o) => o.text);
+    expect(actions).toContain('Merchant approved');
+    expect(actions.join(' ')).not.toMatch(/[A-Z]+_[A-Z]+/);
+    const people = Array.from(query<HTMLSelectElement>(fixture, '#al-actor').options).map((o) => o.text.trim());
+    expect(people).toEqual(['Anyone', 'Kasun Silva']);
   });
 
   it('does not search when the From date is after the To date', () => {
@@ -105,42 +153,46 @@ describe('AuditLogPage', () => {
     expect(element(fixture).textContent).toContain('must not be after');
   });
 
-  it('clears the filters with Reset and loads the first page again', () => {
+  it('clears the filters and loads the first page again', () => {
     const fixture = create(aPage([anAuditLog()]));
-    type(inputByLabel(fixture, 'Actor'), 'admin-7');
+    choose(fixture, '#al-actor', 'admin-7');
+    buttonByText(fixture, 'Apply filters').click();
+    listRequest().flush(aPage([anAuditLog()]));
+    fixture.detectChanges();
 
-    buttonByText(fixture, 'Reset').click();
+    buttonByText(fixture, 'Clear filters').click();
 
     const request = listRequest();
     expect(request.request.params.keys().sort()).toEqual(['page', 'size']);
     request.flush(aPage([anAuditLog()]));
   });
 
-  it('reports an intact chain', () => {
+  it('reports an intact log', () => {
     const fixture = create(aPage([anAuditLog()]));
 
-    buttonByText(fixture, 'Verify chain').click();
+    buttonByText(fixture, 'Check integrity').click();
     http.expectOne(`${BASE}/verify`).flush(aVerification({ checked: 42 }));
     fixture.detectChanges();
 
-    expect(element(fixture).textContent).toContain('Chain intact: 42 records checked');
+    expect(element(fixture).textContent).toContain('The log is intact');
+    expect(element(fixture).textContent).toContain('All 42 records match');
   });
 
-  it('reports where the chain is broken', () => {
+  it('reports where the log was changed', () => {
     const fixture = create(aPage([anAuditLog()]));
 
-    buttonByText(fixture, 'Verify chain').click();
+    buttonByText(fixture, 'Check integrity').click();
     http
       .expectOne(`${BASE}/verify`)
       .flush(aVerification({ valid: false, checked: 5, firstBrokenSeq: 5, reason: 'The record does not match its hash' }));
     fixture.detectChanges();
 
     const text = element(fixture).textContent ?? '';
-    expect(text).toContain('Chain broken at record 5');
+    expect(text).toContain('Record 5 does not match');
     expect(text).toContain('The record does not match its hash');
   });
 
-  it('opens the details with the stored facts and both hashes', () => {
+  it('opens the details in words, with references and hashes only under Technical details', () => {
     const fixture = create(aPage([anAuditLog()]));
 
     buttonByText(fixture, 'Details').click();
@@ -148,17 +200,23 @@ describe('AuditLogPage', () => {
 
     const dialog = query<HTMLDialogElement>(fixture, 'app-audit-detail-dialog dialog');
     expect(dialog.open).toBeTrue();
-    const text = dialog.textContent ?? '';
-    expect(text).toContain('Audit record #1');
-    expect(text).toContain('merchantId');
-    expect(text).toContain('m-100');
-    expect(text).toContain('a'.repeat(64));
-    expect(text).toContain('0'.repeat(64));
+    expect(dialog.querySelector('h2')?.textContent).toContain('Merchant approved');
+    const facts = dialog.querySelector('.dialog__body > dl')?.textContent ?? '';
+    expect(facts).toContain('Kasun Silva');
+    expect(facts).not.toContain('admin-7');
+    expect(dialog.textContent).toContain('Decided by');
+
+    const technical = query<HTMLDetailsElement>(fixture, 'app-audit-detail-dialog details');
+    expect(technical.open).toBeFalse();
+    expect(technical.textContent).toContain('aaaaaaaa');
+    expect(technical.textContent).not.toContain('a'.repeat(64));
+    expect(technical.textContent).toContain('Concerning reference');
   });
 
   it('shows a message and lets the admin try again when loading fails', () => {
     const fixture = TestBed.createComponent(AuditLogPage);
     fixture.detectChanges();
+    peopleRequest().flush(aPage([kasun]));
     listRequest().flush({ message: 'Boom' }, { status: 500, statusText: 'Server Error' });
     fixture.detectChanges();
 

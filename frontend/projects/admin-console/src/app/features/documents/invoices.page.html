@@ -1,204 +1,417 @@
 <div class="page">
-  <div class="page__header">
+  <header class="page-head">
     <div>
-      <p class="rb-eyebrow">Documents</p>
       <h1>Invoices</h1>
-      <p class="page__lead">Every merchant invoice issued by SwiftDrop.</p>
+      <p class="page-head__lead">
+        Monthly invoices for businesses that ship with SwiftDrop, newest first. Each line is one delivered parcel.
+      </p>
+      <p class="page-head__count" aria-live="polite">{{ countLabel() }}</p>
     </div>
-  </div>
+  </header>
 
-  @if (showTestForm) {
-    <details class="card dev-panel">
-      <summary>Create a test invoice (development only)</summary>
-      <form class="stack" [formGroup]="testForm" (ngSubmit)="createTestInvoice()" novalidate>
-        <p class="alert alert--info small">
-          The merchant id must be the merchant owner's Identity user id, which is what decides who
-          can see the invoice. Each line is one parcel; a parcel can be billed on one invoice only.
-        </p>
-        <div class="grid-2">
-          <app-form-field label="Merchant id" [control]="testForm.controls.merchantId">
-            <input appFieldControl type="text" [formControl]="testForm.controls.merchantId" />
-          </app-form-field>
-          <app-form-field label="Merchant name" [control]="testForm.controls.merchantName">
-            <input appFieldControl type="text" [formControl]="testForm.controls.merchantName" />
-          </app-form-field>
-          <app-form-field label="Period start" [control]="testForm.controls.periodStart">
-            <input appFieldControl type="date" [formControl]="testForm.controls.periodStart" />
-          </app-form-field>
-          <app-form-field label="Period end" [control]="testForm.controls.periodEnd">
-            <input appFieldControl type="date" [formControl]="testForm.controls.periodEnd" />
-          </app-form-field>
-        </div>
-        @if (testForm.hasError('periodOrder')) {
-          <p class="alert alert--danger small" role="alert">
-            The period cannot end before it starts.
-          </p>
-        }
-
-        <fieldset class="stack invoice-lines">
-          <legend>Billing lines ({{ lines.length }} / {{ maxLines }})</legend>
-          @for (line of lines.controls; track line; let i = $index) {
-            <div class="invoice-line" [formGroup]="line">
-              <app-form-field label="Tracking number" [control]="line.controls.trackingNumber">
-                <input appFieldControl type="text" [formControl]="line.controls.trackingNumber" />
-              </app-form-field>
-              <app-form-field label="Description" [control]="line.controls.description">
-                <input appFieldControl type="text" [formControl]="line.controls.description" />
-              </app-form-field>
-              <app-form-field label="Amount (LKR)" [control]="line.controls.amount">
-                <input
-                  appFieldControl
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  [formControl]="line.controls.amount"
-                />
-              </app-form-field>
-              <button
-                type="button"
-                class="btn btn-sm btn-ghost"
-                [attr.aria-label]="'Remove line ' + (i + 1)"
-                (click)="removeLine(i)"
-              >
-                Remove
-              </button>
-            </div>
-          }
-          <div>
-            <button
-              type="button"
-              class="btn btn-sm"
-              [disabled]="lines.length >= maxLines"
-              (click)="addLine()"
-            >
-              Add line
-            </button>
-          </div>
-        </fieldset>
-
-        <p class="muted small">
-          Preview total {{ total() | money }} (the server calculates the real one).
-        </p>
-        <app-error-alert [error]="createError()" />
-        <div class="form-actions">
-          <button
-            class="btn btn-primary"
-            type="submit"
-            [disabled]="creating() || lines.length === 0"
-          >
-            {{ creating() ? 'Creating…' : 'Create invoice' }}
-          </button>
-        </div>
-      </form>
-    </details>
-  }
-
-  @if (loading()) {
-    <app-spinner label="Loading invoices" />
-  } @else if (error(); as error) {
-    <app-error-alert [error]="error" [retryable]="true" (retry)="load(0)" />
+  @if (loading() && !page()) {
+    <app-table-skeleton label="Loading invoices" [rows]="6" [columns]="5" />
+  } @else if (error(); as loadError) {
+    <app-error-alert
+      heading="We could not load the invoices"
+      [error]="loadError"
+      [retryable]="true"
+      (retry)="load(pageInfo()?.page ?? 0)"
+    />
   } @else if (page(); as page) {
     @if (page.items.length === 0) {
       <app-empty-state
+        icon="file-text"
         heading="No invoices yet"
-        message="Invoices appear here once SwiftDrop bills your deliveries."
+        message="Invoices appear here once a business has been billed for its deliveries."
       />
     } @else {
-      <div class="table-wrap">
-        <table class="table">
-          <caption class="visually-hidden">
-            Invoices
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col">Invoice</th>
-              <th scope="col">Merchant</th>
-              <th scope="col">Period</th>
-              <th scope="col">Parcels</th>
-              <th scope="col">Total</th>
-              <th scope="col"><span class="visually-hidden">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (invoice of page.items; track invoice.id) {
+      <form class="toolbar filters" role="search" aria-label="Filter invoices" [formGroup]="filters" novalidate>
+        <div class="filter toolbar__search">
+          <label class="field__label" for="invoice-search">Invoice number or business</label>
+          <input
+            id="invoice-search"
+            class="input"
+            type="search"
+            formControlName="search"
+            placeholder="e.g. INV-4F2A9C10 or Lanka Crafts"
+            autocomplete="off"
+            spellcheck="false"
+            enterkeyhint="search"
+          />
+        </div>
+        <div class="filter">
+          <label class="field__label" for="invoice-from">Billed from</label>
+          <input id="invoice-from" class="input" type="date" formControlName="from" />
+        </div>
+        <div class="filter">
+          <label class="field__label" for="invoice-to">Billed until</label>
+          <input
+            id="invoice-to"
+            class="input"
+            type="date"
+            formControlName="to"
+            [attr.aria-invalid]="rangeInvalid() ? 'true' : null"
+            [attr.aria-describedby]="rangeInvalid() ? 'invoice-range-error' : null"
+          />
+        </div>
+        @if (hasFilters()) {
+          <div class="toolbar__actions">
+            <button type="button" class="btn btn-ghost" (click)="clearFilters()">Clear filters</button>
+          </div>
+        }
+        @if (rangeInvalid()) {
+          <p class="filter__error filters__error" id="invoice-range-error" role="alert">
+            Choose an end date on or after the start date.
+          </p>
+        }
+        <p class="list-note filters__note">
+          Search and dates filter the invoices on this page. Dates match any invoice whose billing period overlaps them.
+        </p>
+      </form>
+
+      @if (visible().length === 0) {
+        <app-empty-state
+          icon="search"
+          heading="No invoices match"
+          message="Check the number or business name, or widen the dates. Older invoices may be on the next page."
+        >
+          <button type="button" class="btn btn-secondary" (click)="clearFilters()">Clear filters</button>
+        </app-empty-state>
+      } @else {
+        <div
+          class="table-wrap"
+          role="region"
+          aria-label="Invoices"
+          tabindex="0"
+          [attr.aria-busy]="loading() ? 'true' : null"
+        >
+          <table class="table table--stacked">
+            <caption class="visually-hidden">
+              Invoices, newest first
+            </caption>
+            <thead>
               <tr>
-                <td class="mono">{{ invoice.invoiceNo }}</td>
-                <td>{{ invoice.merchantName }}</td>
-                <td class="small">{{ invoice.periodStart }} → {{ invoice.periodEnd }}</td>
-                <td>{{ invoice.lineCount }}</td>
-                <td>{{ invoice.totalAmount | money: invoice.currency }}</td>
-                <td>
-                  <div class="row-actions">
-                    <button
-                      type="button"
-                      class="btn btn-sm"
-                      [attr.aria-expanded]="selected()?.invoice?.id === invoice.id"
-                      [disabled]="opening() === invoice.id"
-                      (click)="toggleLines(invoice)"
-                    >
-                      {{ selected()?.invoice?.id === invoice.id ? 'Hide lines' : 'Lines' }}
-                    </button>
-                    <button
-                      type="button"
-                      class="btn btn-sm"
-                      [disabled]="downloading() === invoice.id"
-                      (click)="download(invoice)"
-                    >
-                      {{ downloading() === invoice.id ? 'Downloading…' : 'PDF' }}
-                    </button>
-                  </div>
-                </td>
+                <th scope="col">Invoice</th>
+                <th scope="col">Business</th>
+                <th scope="col">Billing period</th>
+                <th scope="col" class="num">Parcels</th>
+                <th scope="col" class="num">Total</th>
+                <th scope="col"><span class="visually-hidden">Actions</span></th>
               </tr>
-            }
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              @for (invoice of visible(); track invoice.id) {
+                <tr>
+                  <th scope="row">
+                    <span class="entity__text">
+                      <span class="ref nowrap">{{ number(invoice.invoiceNo) }}</span>
+                      <span class="entity__sub">Issued {{ dateTime(invoice.generatedAt) }}</span>
+                    </span>
+                  </th>
+                  <td data-label="Business">{{ invoice.merchantName }}</td>
+                  <td data-label="Billing period">{{ period(invoice.periodStart, invoice.periodEnd) }}</td>
+                  <td data-label="Parcels" class="num">{{ invoice.lineCount }}</td>
+                  <td data-label="Total" class="num">
+                    <span class="nowrap">{{ invoice.totalAmount | money: invoice.currency }}</span>
+                  </td>
+                  <td data-label="Actions">
+                    <div class="table__actions">
+                      <button
+                        #viewButton
+                        type="button"
+                        class="btn btn-ghost btn-sm"
+                        (click)="open(invoice, viewButton)"
+                      >
+                        <app-icon name="eye" />
+                        View <span class="visually-hidden">invoice {{ number(invoice.invoiceNo) }}</span>
+                      </button>
+                      <button
+                        type="button"
+                        class="btn btn-secondary btn-sm"
+                        [disabled]="downloading() === invoice.id"
+                        [attr.aria-busy]="downloading() === invoice.id ? 'true' : null"
+                        (click)="download(invoice)"
+                      >
+                        @if (downloading() === invoice.id) {
+                          <app-icon class="spin" name="loader" />
+                          Preparing PDF
+                        } @else {
+                          <app-icon name="download" />
+                          Download PDF
+                        }
+                        <span class="visually-hidden">of invoice {{ number(invoice.invoiceNo) }}</span>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+
       @if (pageInfo(); as info) {
         @if (info.totalPages > 1) {
-          <app-pagination [info]="info" (pageChange)="load($event)" />
+          <app-pagination class="list-foot" [info]="info" (pageChange)="load($event)" />
         }
       }
     }
   }
 
-  @if (selected(); as detail) {
-    <section class="card stack" aria-label="Invoice lines">
-      <h2 class="lines-title">
-        {{ detail.invoice.invoiceNo }} · generated
-        {{ detail.invoice.generatedAt | date: 'd MMM y' : '+0530' }}
-      </h2>
-      <div class="table-wrap">
-        <table class="table">
-          <caption class="visually-hidden">
-            Lines of invoice
-            {{
-              detail.invoice.invoiceNo
-            }}
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col">#</th>
-              <th scope="col">Tracking number</th>
-              <th scope="col">Description</th>
-              <th scope="col">Amount</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (line of detail.lines; track line.lineNo) {
-              <tr>
-                <td>{{ line.lineNo }}</td>
-                <td class="mono">{{ line.trackingNumber }}</td>
-                <td>{{ line.description }}</td>
-                <td>{{ line.amount | money: detail.invoice.currency }}</td>
-              </tr>
+  @if (showTestForm) {
+    <details class="dev-panel">
+      <summary>
+        <app-icon class="dev-panel__chevron" name="chevron-right" />
+        Create a test invoice
+        <span class="badge badge--neutral">Development only</span>
+      </summary>
+      <form class="dev-panel__body" [formGroup]="testForm" (ngSubmit)="createTestInvoice()" novalidate>
+        <p class="form-note">
+          Bills a business for a list of parcels, the way the monthly run does. Each line is one parcel, and a parcel
+          can be billed on one invoice only. Development builds only.
+        </p>
+        <div class="form-grid">
+          <app-form-field
+            label="Business owner account reference"
+            [control]="testForm.controls.merchantId"
+            hint="The full owner account reference, from Merchants, the business, Technical details. It decides who can see the invoice."
+            [messages]="merchantMessages"
+          >
+            <input
+              appFieldControl
+              class="input"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Paste the full reference"
+              [formControl]="testForm.controls.merchantId"
+            />
+          </app-form-field>
+          <app-form-field label="Business name" [control]="testForm.controls.merchantName" [messages]="nameMessages">
+            <input
+              appFieldControl
+              class="input"
+              type="text"
+              autocomplete="organization"
+              placeholder="e.g. Lanka Crafts"
+              [formControl]="testForm.controls.merchantName"
+            />
+          </app-form-field>
+          <app-form-field label="Period starts" [control]="testForm.controls.periodStart">
+            <input appFieldControl class="input" type="date" [formControl]="testForm.controls.periodStart" />
+          </app-form-field>
+          <div>
+            <app-form-field label="Period ends" [control]="testForm.controls.periodEnd" hint="The last day billed.">
+              <input appFieldControl class="input" type="date" [formControl]="testForm.controls.periodEnd" />
+            </app-form-field>
+            @if (testForm.hasError('periodOrder')) {
+              <p class="field__error" role="alert">Choose an end date on or after the start of the period.</p>
             }
-          </tbody>
-        </table>
-      </div>
-      <p class="quote-total">
-        <span>Total</span>
-        <strong>{{ detail.invoice.totalAmount | money: detail.invoice.currency }}</strong>
-      </p>
-    </section>
+          </div>
+        </div>
+
+        <fieldset class="form-section">
+          <legend>Billing lines ({{ lines.length }} of {{ maxLines }})</legend>
+          <div class="invoice-lines">
+            @for (line of lines.controls; track line; let i = $index) {
+              <div class="invoice-line" [formGroup]="line">
+                <app-form-field
+                  label="Tracking number"
+                  [control]="line.controls.trackingNumber"
+                  [messages]="trackingMessages"
+                >
+                  <input
+                    appFieldControl
+                    class="input"
+                    type="text"
+                    autocomplete="off"
+                    autocapitalize="characters"
+                    spellcheck="false"
+                    placeholder="e.g. SD-1234-5678"
+                    [formControl]="line.controls.trackingNumber"
+                  />
+                </app-form-field>
+                <app-form-field
+                  label="Description"
+                  [control]="line.controls.description"
+                  [messages]="descriptionMessages"
+                >
+                  <input
+                    appFieldControl
+                    class="input"
+                    type="text"
+                    placeholder="e.g. Colombo to Kandy, Standard"
+                    [formControl]="line.controls.description"
+                  />
+                </app-form-field>
+                <app-form-field label="Amount" [control]="line.controls.amount" [messages]="amountMessages">
+                  <div class="input-group">
+                    <span class="input-group__affix">LKR</span>
+                    <input
+                      appFieldControl
+                      class="input"
+                      type="number"
+                      inputmode="decimal"
+                      min="0"
+                      step="0.01"
+                      placeholder="e.g. 550"
+                      [formControl]="line.controls.amount"
+                    />
+                  </div>
+                </app-form-field>
+                <button
+                  type="button"
+                  class="btn btn-ghost invoice-line__remove"
+                  [attr.aria-label]="'Remove line ' + (i + 1)"
+                  (click)="removeLine(i)"
+                >
+                  <app-icon name="trash-2" />
+                  Remove
+                </button>
+              </div>
+            }
+            <div>
+              <button
+                type="button"
+                class="btn btn-secondary"
+                [disabled]="lines.length >= maxLines"
+                (click)="addLine()"
+              >
+                <app-icon name="plus" />
+                Add line
+              </button>
+            </div>
+          </div>
+        </fieldset>
+
+        <p class="dev-total" aria-live="polite">
+          <span>Expected total</span>
+          <strong>{{ total() | money }}</strong>
+        </p>
+        <p class="form-note">The server adds up the lines itself; this is a preview.</p>
+        @if (lines.length === 0) {
+          <p class="field__error">Add at least one billing line.</p>
+        }
+        <app-error-alert heading="The test invoice was not created" [error]="createError()" />
+        <div class="form-actions">
+          <button
+            class="btn btn-dark"
+            type="submit"
+            [disabled]="creating() || lines.length === 0"
+            [attr.aria-busy]="creating() ? 'true' : null"
+          >
+            {{ creating() ? 'Creating' : 'Create invoice' }}
+          </button>
+        </div>
+      </form>
+    </details>
   }
 </div>
+
+<dialog
+  #detailDialog
+  class="dialog dialog--wide dialog--sections doc-dialog"
+  aria-labelledby="invoice-dialog-title"
+  (close)="onDetailClosed()"
+>
+  @if (selected(); as invoice) {
+    <div class="dialog__head">
+      <div class="dialog__title-block">
+        <p class="dialog__eyebrow">Invoice for {{ invoice.merchantName }}</p>
+        <h2 id="invoice-dialog-title" class="ref">{{ number(invoice.invoiceNo) }}</h2>
+      </div>
+      <button type="button" class="icon-btn dialog__close" (click)="closeDetail()">
+        <app-icon name="x" />
+        <span class="visually-hidden">Close</span>
+      </button>
+    </div>
+    <div class="dialog__body">
+      <dl class="details doc-facts">
+        <dt>Business</dt>
+        <dd>{{ invoice.merchantName }}</dd>
+        <dt>Billing period</dt>
+        <dd>{{ period(invoice.periodStart, invoice.periodEnd) }}</dd>
+        <dt>Issued</dt>
+        <dd>{{ dateTime(invoice.generatedAt) }}</dd>
+        <dt>Parcels</dt>
+        <dd>{{ invoice.lineCount }}</dd>
+      </dl>
+
+      <section class="doc-lines dialog__section" aria-labelledby="invoice-lines-title" aria-live="polite">
+        <h3 id="invoice-lines-title">Billed parcels</h3>
+        @if (detail(); as d) {
+          @if (d.lines.length === 0) {
+            <p class="doc-note">This invoice has no billed parcels.</p>
+          } @else {
+            <div class="table-wrap" role="region" aria-label="Billed parcels" tabindex="0">
+              <table class="table table--stacked">
+                <caption class="visually-hidden">
+                  Billed parcels on invoice {{ number(invoice.invoiceNo) }}
+                </caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Tracking number</th>
+                    <th scope="col">Description</th>
+                    <th scope="col" class="num">Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (line of d.lines; track line.lineNo) {
+                    <tr>
+                      <th scope="row"><span class="ref">{{ line.trackingNumber }}</span></th>
+                      <td data-label="Description">{{ line.description }}</td>
+                      <td data-label="Amount" class="num">
+                        <span class="nowrap">{{ line.amount | money: invoice.currency }}</span>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        } @else if (detailError(); as lineError) {
+          <app-error-alert
+            heading="We could not load the billed parcels"
+            [error]="lineError"
+            [retryable]="true"
+            (retry)="loadDetail(invoice)"
+          />
+        } @else {
+          <app-table-skeleton label="Loading the billed parcels" [rows]="3" [columns]="3" />
+        }
+      </section>
+
+      <p class="doc-total">
+        <span>Total</span>
+        <strong>{{ invoice.totalAmount | money: invoice.currency }}</strong>
+      </p>
+
+      <app-technical-details
+        [items]="[
+          { label: 'Full invoice number', value: invoice.invoiceNo },
+          { label: 'Invoice reference', value: invoice.id },
+          { label: 'Owner account reference', value: invoice.merchantId },
+        ]"
+      />
+    </div>
+    <div class="dialog__foot">
+      <button type="button" class="btn btn-ghost" (click)="closeDetail()">Close</button>
+      <button
+        type="button"
+        class="btn btn-primary"
+        [disabled]="downloading() === invoice.id"
+        [attr.aria-busy]="downloading() === invoice.id ? 'true' : null"
+        (click)="download(invoice)"
+      >
+        @if (downloading() === invoice.id) {
+          <app-icon class="spin" name="loader" />
+          Preparing PDF
+        } @else {
+          <app-icon name="download" />
+          Download PDF
+        }
+      </button>
+    </div>
+  }
+</dialog>

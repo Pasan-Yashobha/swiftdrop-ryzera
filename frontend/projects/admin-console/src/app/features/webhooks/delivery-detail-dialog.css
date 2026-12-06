@@ -1,26 +1,109 @@
-.detail__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
+.delivery-facts {
+  row-gap: var(--space-1);
 }
 
-.detail__section {
+.delivery-facts dd {
+  margin-bottom: var(--space-3);
+}
+
+.quiet {
+  color: var(--color-text-muted);
+}
+
+.attempt__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
 }
 
-.timeline {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  margin: 0;
-  padding: 0 0 0 var(--space-4);
-  border-left: 2px solid var(--color-border);
-  list-style: none;
+.attempt__answer {
+  font-size: var(--text-sm);
 }
 
-.timeline__item {
+/* "What was sent and received": raw material for developers, closed by default. */
+.raw {
+  border-top: 1px solid var(--color-border);
+}
+
+.raw__summary {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2.75rem;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  list-style: none;
+  cursor: pointer;
+}
+
+.raw__summary::-webkit-details-marker {
+  display: none;
+}
+
+.raw__summary:hover {
+  color: var(--sd-ink);
+}
+
+.raw__chevron {
+  transition: transform var(--dur-1) var(--ease);
+}
+
+.raw[open] .raw__chevron {
+  transform: rotate(90deg);
+}
+
+.raw__body {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding-bottom: var(--space-3);
+}
+
+.raw__body h4 {
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.raw__value,
+.raw__headers,
+.raw__errors {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.raw__headers {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0 var(--space-4);
+}
+
+.raw__headers dt {
+  color: var(--color-text-muted);
+}
+
+.raw__headers dd {
+  margin-bottom: var(--space-2);
+}
+
+@media (min-width: 40rem) {
+  .raw__headers {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .raw__headers dd {
+    margin-bottom: var(--space-1);
+  }
+}
+
+.raw__errors {
+  margin: 0;
+  padding-left: var(--space-5);
+}
+
+.raw pre {
+  max-height: 18rem;
 }

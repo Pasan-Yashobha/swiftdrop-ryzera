@@ -1,114 +1,189 @@
-<div class="page">
-  <div class="page__header">
-    <h1>Dashboard</h1>
-    <div class="cluster">
-      <a class="btn btn-primary" routerLink="/orders/new">Create order</a>
-      <a class="btn" routerLink="/orders/bulk">Bulk upload</a>
+<div class="page dash">
+  <header class="page-head">
+    <div>
+      @if (businessName()) {
+        <p class="eyebrow">{{ businessName() }}</p>
+      }
+      <h1>{{ greeting() }}</h1>
+      <p class="page-head__lead">
+        {{
+          isNewMerchant()
+            ? 'Your business account is ready for its first order.'
+            : 'Where your live orders stand today, and what came in this week.'
+        }}
+      </p>
     </div>
-  </div>
+    <div class="dash__actions">
+      <a class="btn btn-primary" routerLink="/orders/new"><app-icon name="plus" /> Create order</a>
+      <a class="btn btn-secondary" routerLink="/orders/bulk"><app-icon name="upload" /> Bulk upload</a>
+    </div>
+  </header>
 
   @if (error(); as problem) {
     <app-error-alert [error]="problem" [retryable]="true" (retry)="load()" />
   } @else if (loading()) {
-    <div class="stats" aria-hidden="true">
+    <div class="dash__kpis" aria-hidden="true">
       @for (placeholder of [1, 2, 3, 4]; track placeholder) {
-        <div class="card stat stat--loading"></div>
+        <div class="kpi dash__kpi--loading">
+          <span class="skeleton dash__skeleton-label"></span>
+          <span class="skeleton dash__skeleton-value"></span>
+        </div>
       }
     </div>
+    <div class="skeleton dash__skeleton-panel" aria-hidden="true"></div>
     <p class="visually-hidden" role="status">Loading your dashboard</p>
   } @else if (stats(); as totals) {
     @if (isNewMerchant()) {
-      <section class="card stack" aria-labelledby="getting-started">
-        <h2 id="getting-started">Welcome to SwiftDrop</h2>
-        <p class="muted">You have no live orders yet. Here is how to get started.</p>
-        <ol class="steps">
-          <li>
-            <a routerLink="/developers/keys">Create an API key</a> so your shop can talk to
-            SwiftDrop.
-          </li>
-          <li>
-            <a routerLink="/orders/new" [queryParams]="{ sandbox: true }">Send a test order</a>
-            in sandbox mode. Nothing is delivered and you can see how orders behave.
-          </li>
-          <li>
-            <a routerLink="/orders/new">Create your first live order</a>, and
-            <a routerLink="/developers/webhooks">set up a webhook</a> to get delivery updates.
-          </li>
-        </ol>
+      <section class="dash-start" aria-labelledby="start-heading">
+        <div class="dash-start__media">
+          <img
+            src="img/photos/packing-order.webp"
+            alt=""
+            width="1600"
+            height="1068"
+            loading="lazy"
+            decoding="async"
+          />
+        </div>
+        <div class="dash-start__body">
+          <h2 id="start-heading" class="dash-start__title">Send your first parcel</h2>
+          <p class="muted">
+            You have no live orders yet. Choose the way that suits how you sell; once an order is in, this
+            page fills with your numbers.
+          </p>
+          <ul class="dash-start__ways">
+            <li>
+              <a class="dash-start__way" routerLink="/orders/new">
+                <app-icon name="package" />
+                <span>
+                  <strong>Create an order</strong>
+                  <span class="muted">Type in one parcel: who it is for, where it goes, how heavy it is.</span>
+                </span>
+              </a>
+            </li>
+            <li>
+              <a class="dash-start__way" routerLink="/orders/bulk">
+                <app-icon name="file-text" />
+                <span>
+                  <strong>Upload a spreadsheet</strong>
+                  <span class="muted">Fill in our CSV template and create up to 500 orders at once.</span>
+                </span>
+              </a>
+            </li>
+            <li>
+              <a class="dash-start__way" routerLink="/developers/keys">
+                <app-icon name="code" />
+                <span>
+                  <strong>Connect your shop by API</strong>
+                  <span class="muted">Create an API key under Developers and send orders from your own system.</span>
+                </span>
+              </a>
+            </li>
+          </ul>
+          <p class="small muted">
+            Not ready for a real delivery?
+            <a routerLink="/orders/new" [queryParams]="{ sandbox: true }">Send a test order</a>. Nothing is
+            collected or charged.
+          </p>
+        </div>
       </section>
     } @else {
-      <ul class="stats" aria-label="Order totals">
-        <li class="card stat">
-          <span class="stat__label">Total orders</span>
-          <span class="stat__value">{{ totals.total | number }}</span>
+      <ul class="dash__kpis" aria-label="Live order totals">
+        <li class="kpi">
+          <span class="kpi__label">Total orders</span>
+          <span class="kpi__value">{{ totals.total | number }}</span>
         </li>
-        <li class="card stat">
-          <span class="stat__label">In progress</span>
-          <span class="stat__value">{{ totals.inProgress | number }}</span>
+        <li class="kpi">
+          <span class="kpi__label">In progress</span>
+          <span class="kpi__value">{{ totals.inProgress | number }}</span>
         </li>
-        <li class="card stat">
-          <span class="stat__label">Delivered</span>
-          <span class="stat__value stat__value--success">{{ totals.delivered | number }}</span>
+        <li class="kpi">
+          <span class="kpi__label">Delivered</span>
+          <span class="kpi__value">{{ totals.delivered | number }}</span>
         </li>
-        <li class="card stat">
-          <span class="stat__label">Failed</span>
-          <span class="stat__value stat__value--danger">{{ totals.failed | number }}</span>
+        <li class="kpi" [class.dash__kpi--alert]="totals.failed > 0">
+          <span class="kpi__label">Failed</span>
+          <span class="kpi__value">{{ totals.failed | number }}</span>
         </li>
       </ul>
 
-      <div class="grid-2">
-        <section class="card stack" aria-labelledby="chart-heading">
-          <h2 id="chart-heading">Last 7 days</h2>
+      <div class="dash__grid">
+        <section class="card dash__panel" aria-labelledby="chart-heading">
+          <h2 id="chart-heading" class="dash__title">Orders in the last 7 days</h2>
           <app-orders-chart [days]="totals.last7Days" />
         </section>
 
-        <section class="card stack" aria-labelledby="breakdown-heading">
-          <h2 id="breakdown-heading">Orders by status</h2>
-          <ul class="breakdown">
+        <section class="card dash__panel" aria-labelledby="breakdown-heading">
+          <h2 id="breakdown-heading" class="dash__title">Where orders stand</h2>
+          <div class="share-bar" aria-hidden="true">
             @for (entry of breakdown(); track entry.status) {
-              <li class="breakdown__item">
+              <span
+                [class]="'share-bar__part share-bar__part--' + entry.group"
+                [style.width.%]="entry.share"
+                [title]="entry.label + ': ' + entry.count"
+              ></span>
+            }
+          </div>
+          <ul class="share-legend">
+            @for (entry of breakdown(); track entry.status) {
+              <li>
                 <a
-                  class="breakdown__link"
+                  class="share-legend__link"
                   routerLink="/orders"
                   [queryParams]="{ status: entry.status }"
                 >
-                  <app-status-badge [status]="entry.status" />
-                  <span class="breakdown__count">{{ entry.count | number }}</span>
+                  <span [class]="'share-legend__swatch share-bar__part--' + entry.group" aria-hidden="true"></span>
+                  <span class="share-legend__label">{{ entry.label }}</span>
+                  <span class="share-legend__count">{{ entry.count | number }}</span>
+                  <span class="share-legend__percent">{{ entry.percent }}</span>
                 </a>
-                <span class="breakdown__track" aria-hidden="true">
-                  <span class="breakdown__bar" [style.width.%]="entry.share"></span>
-                </span>
               </li>
             }
           </ul>
         </section>
       </div>
 
-      <section class="card stack" aria-labelledby="recent-heading">
-        <div class="page__header">
-          <h2 id="recent-heading">Recent orders</h2>
-          <a routerLink="/orders">View all orders</a>
+      <section class="dash__recent" aria-labelledby="recent-heading">
+        <div class="dash__recent-head">
+          <h2 id="recent-heading" class="dash__title">Latest orders</h2>
+          <a class="link-arrow" routerLink="/orders">All orders</a>
         </div>
-        <ul class="recent">
-          @for (order of recentOrders(); track order.id) {
-            <li class="recent__item">
-              <a class="mono" [routerLink]="['/orders', order.id]">{{
-                order.trackingNo ?? 'Tracking number pending'
-              }}</a>
-              <span class="recent__recipient">{{ order.recipient.name }}</span>
-              <app-status-badge [status]="order.status" />
-              <time class="muted small" [attr.datetime]="order.createdAt">{{
-                order.createdAt | relativeTime
-              }}</time>
-            </li>
-          }
-        </ul>
+        <div class="table-wrap" role="region" aria-labelledby="recent-heading" tabindex="0">
+          <table class="table table--stacked">
+            <thead>
+              <tr>
+                <th scope="col">Tracking number</th>
+                <th scope="col">Recipient</th>
+                <th scope="col">Drop-off</th>
+                <th scope="col">Status</th>
+                <th scope="col">Created</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (order of recentOrders(); track order.id) {
+                <tr>
+                  <th scope="row">
+                    <a class="ref dash__ref" [routerLink]="['/orders', order.id]">{{
+                      order.trackingNo ?? 'Number pending'
+                    }}</a>
+                  </th>
+                  <td data-label="Recipient">{{ order.recipient.name }}</td>
+                  <td data-label="Drop-off">{{ order.dropoff.city }}</td>
+                  <td data-label="Status"><app-status-badge [status]="order.status" /></td>
+                  <td data-label="Created">
+                    <time [attr.datetime]="order.createdAt">{{ order.createdAt | when }}</time>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
       </section>
-    }
 
-    <p class="muted small">
-      These figures cover live orders only.
-      <a routerLink="/orders" [queryParams]="{ sandbox: 'sandbox' }">View your sandbox orders</a>.
-    </p>
+      <p class="muted small dash__note">
+        These figures count live orders only. Test orders are listed separately:
+        <a routerLink="/orders" [queryParams]="{ sandbox: 'sandbox' }">see your test orders</a>.
+      </p>
+    }
   }
 </div>

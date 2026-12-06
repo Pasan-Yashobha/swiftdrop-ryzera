@@ -1,141 +1,164 @@
 <dialog
   #dialog
-  class="dialog dialog--wide"
+  class="dialog dialog--wide dialog--sections"
   aria-labelledby="delivery-dialog-title"
   (close)="onClosed()"
 >
   @if (summary(); as d) {
-    <div class="detail__head">
-      <h2 id="delivery-dialog-title">Webhook delivery</h2>
-      <button type="button" class="btn btn-ghost btn-sm" (click)="close()">
-        Close <span class="visually-hidden">delivery details</span>
+    <div class="dialog__head">
+      <div class="dialog__title-block">
+        <p class="dialog__eyebrow">Webhook delivery</p>
+        <h2 id="delivery-dialog-title">{{ title() }}</h2>
+      </div>
+      <button type="button" class="icon-btn dialog__close" (click)="close()">
+        <svg class="icon" aria-hidden="true"><use href="img/icons.svg#x" /></svg>
+        <span class="visually-hidden">Close</span>
       </button>
     </div>
 
-    <dl class="details">
-      <dt>Status</dt>
-      <dd><app-status-badge [status]="d.status" /></dd>
-      <dt>Event</dt>
-      <dd class="mono">{{ d.eventType }}</dd>
-      <dt>Event id</dt>
-      <dd class="mono">{{ d.eventId }}</dd>
-      <dt>Merchant</dt>
-      <dd class="mono">{{ d.merchantId }}</dd>
-      <dt>URL</dt>
-      <dd class="mono">{{ d.url }}</dd>
-      <dt>Attempts</dt>
-      <dd>{{ d.attempts }}</dd>
-      <dt>Last HTTP status</dt>
-      <dd>{{ d.lastHttpStatus ?? '—' }}</dd>
-      <dt>Created</dt>
-      <dd>{{ d.createdAt | date: 'medium' }}</dd>
-      <dt>Last attempt</dt>
-      <dd>{{ d.lastAttemptAt ? (d.lastAttemptAt | date: 'medium') : '—' }}</dd>
-      <dt>Next attempt</dt>
-      <dd>{{ d.nextAttemptAt ? (d.nextAttemptAt | date: 'medium') : '—' }}</dd>
-      <dt>Replays</dt>
-      <dd>
-        {{ d.replayCount }}
-        @if (detail()?.lastReplayedBy; as by) {
-          <span class="muted small">(last by {{ by }})</span>
+    <div class="dialog__body">
+      <dl class="details delivery-facts">
+        <dt>Status</dt>
+        <dd><app-status-badge [status]="d.status" /></dd>
+        <dt>First sent</dt>
+        <dd>{{ dateTime(d.createdAt) }}</dd>
+        <dt>Attempts</dt>
+        <dd>{{ d.attempts }}</dd>
+        <dt>Last answer</dt>
+        <dd>{{ response(d.lastHttpStatus) }}</dd>
+        @if (d.lastAttemptAt) {
+          <dt>Last try</dt>
+          <dd>{{ dateTime(d.lastAttemptAt) }}</dd>
         }
-      </dd>
-      @if (d.error) {
-        <dt>Error</dt>
-        <dd class="cell-error">{{ d.error }}</dd>
-      }
-    </dl>
+        @if (d.nextAttemptAt) {
+          <dt>Next try</dt>
+          <dd>{{ dateTime(d.nextAttemptAt) }}</dd>
+        }
+        @if (d.replayCount > 0) {
+          <dt>Sent again by hand</dt>
+          <dd>{{ plural(d.replayCount, 'time') }}</dd>
+        }
+      </dl>
 
-    @if (d.status === 'FAILED') {
-      <div class="cluster">
+      @if (d.status === 'FAILED') {
+        <div class="alert alert--warning">
+          <svg class="icon" aria-hidden="true"><use href="img/icons.svg#triangle-alert" /></svg>
+          <div>
+            <strong>SwiftDrop gave up on this update</strong>
+            The business's system did not accept it after every retry. Once they confirm it is working again, use
+            Replay delivery to send it once more.
+          </div>
+        </div>
+      }
+
+      <app-error-alert
+        heading="We could not load the attempts"
+        [error]="error()"
+        [retryable]="true"
+        (retry)="load()"
+      />
+
+      @if (detail(); as full) {
+        <section class="dialog__section" aria-labelledby="delivery-attempts-title">
+          <h3 id="delivery-attempts-title">Attempts</h3>
+          @if (full.attemptLog.length > 0) {
+            <ol class="timeline">
+              @for (attempt of full.attemptLog; track attempt.attemptNo) {
+                <li
+                  class="timeline__item"
+                  [class.timeline__item--done]="attempt.outcome === 'SUCCESS'"
+                  [class.timeline__item--current]="attempt.outcome === 'FAILED'"
+                >
+                  <div class="attempt__head">
+                    <strong>Try {{ attempt.attemptNo }}</strong>
+                    <app-status-badge [status]="attempt.outcome" />
+                  </div>
+                  <p class="timeline__time">
+                    <time [attr.datetime]="attempt.attemptedAt">{{ dateTime(attempt.attemptedAt) }}</time>
+                  </p>
+                  <p class="attempt__answer">
+                    {{ response(attempt.httpStatus)
+                    }}{{ attempt.durationMs !== null ? ', ' + duration(attempt.durationMs) : '' }}
+                  </p>
+                </li>
+              }
+            </ol>
+          } @else {
+            <p class="quiet">Not tried yet. The first try usually happens within a few seconds.</p>
+          }
+        </section>
+
+        <details class="raw">
+          <summary class="raw__summary">
+            <svg class="icon raw__chevron" aria-hidden="true"><use href="img/icons.svg#chevron-right" /></svg>
+            What was sent and received
+          </summary>
+          <div class="raw__body">
+            <p class="quiet">
+              For checking the business's system with their developers. The update is signed, so they can confirm it
+              came from SwiftDrop.
+            </p>
+
+            <h4>Address</h4>
+            <p class="raw__value">{{ full.url }}</p>
+
+            <h4 id="delivery-headers-title">Headers</h4>
+            @if (headers().length > 0) {
+              <dl class="raw__headers" aria-labelledby="delivery-headers-title">
+                @for (header of headers(); track header[0]) {
+                  <dt>{{ header[0] }}</dt>
+                  <dd>{{ header[1] }}</dd>
+                }
+              </dl>
+            } @else {
+              <p class="quiet">None recorded.</p>
+            }
+
+            <h4 id="delivery-payload-title">Content</h4>
+            <pre class="code-block" tabindex="0" aria-labelledby="delivery-payload-title">{{ payload() }}</pre>
+
+            <h4 id="delivery-response-title">Last answer from their system</h4>
+            @if (full.responseSnippet) {
+              <pre class="code-block" tabindex="0" aria-labelledby="delivery-response-title">{{
+                full.responseSnippet
+              }}</pre>
+            } @else {
+              <p class="quiet">Nothing was recorded.</p>
+            }
+
+            @if (attemptErrors().length > 0) {
+              <h4>Errors</h4>
+              <ul class="raw__errors">
+                @for (group of attemptErrors(); track group.tries) {
+                  <li>{{ group.tries }}: {{ group.error }}</li>
+                }
+              </ul>
+            }
+          </div>
+        </details>
+      } @else if (loading()) {
+        <app-table-skeleton label="Loading the attempts" [rows]="3" [columns]="2" />
+      }
+
+      <app-technical-details
+        [items]="technical()"
+        intro="Quote these when you contact the business or the team that runs the servers."
+      />
+    </div>
+
+    <div class="dialog__foot">
+      <button type="button" class="btn btn-ghost" (click)="close()">Close</button>
+      @if (d.status === 'FAILED') {
         <button
           type="button"
-          class="btn btn-primary btn-sm"
+          class="btn btn-primary"
           [disabled]="replaying().has(d.id)"
+          [attr.aria-busy]="replaying().has(d.id) ? 'true' : null"
           (click)="replay.emit(d)"
         >
-          {{ replaying().has(d.id) ? 'Replaying…' : 'Replay delivery' }}
+          {{ replaying().has(d.id) ? 'Sending again' : 'Replay delivery' }}
         </button>
-      </div>
-    }
-
-    <app-error-alert [error]="error()" [retryable]="true" (retry)="load()" />
-
-    @if (detail(); as full) {
-      <section class="stack detail__section" aria-labelledby="delivery-headers-title">
-        <h3 id="delivery-headers-title">Request headers</h3>
-        @if (headers().length > 0) {
-          <div class="table-wrap">
-            <table class="table">
-              <caption class="visually-hidden">
-                Request headers sent with the delivery
-              </caption>
-              <thead>
-                <tr>
-                  <th scope="col">Header</th>
-                  <th scope="col">Value</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (header of headers(); track header[0]) {
-                  <tr>
-                    <th scope="row" class="mono">{{ header[0] }}</th>
-                    <td class="mono">{{ header[1] }}</td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          </div>
-        } @else {
-          <p class="muted">No headers recorded.</p>
-        }
-      </section>
-
-      <section class="stack detail__section" aria-labelledby="delivery-payload-title">
-        <h3 id="delivery-payload-title">Payload</h3>
-        <pre class="code" tabindex="0" aria-labelledby="delivery-payload-title">{{ payload() }}</pre>
-      </section>
-
-      <section class="stack detail__section" aria-labelledby="delivery-response-title">
-        <h3 id="delivery-response-title">Response snippet</h3>
-        @if (full.responseSnippet) {
-          <pre class="code" tabindex="0" aria-labelledby="delivery-response-title">{{
-            full.responseSnippet
-          }}</pre>
-        } @else {
-          <p class="muted">No response body was recorded.</p>
-        }
-      </section>
-
-      <section class="stack detail__section" aria-labelledby="delivery-attempts-title">
-        <h3 id="delivery-attempts-title">Attempts</h3>
-        @if (full.attemptLog.length > 0) {
-          <ol class="timeline">
-            @for (attempt of full.attemptLog; track attempt.attemptNo) {
-              <li class="timeline__item">
-                <div class="cluster">
-                  <strong>Attempt {{ attempt.attemptNo }}</strong>
-                  <app-status-badge [status]="attempt.outcome" />
-                  <time class="muted small" [attr.datetime]="attempt.attemptedAt">{{
-                    attempt.attemptedAt | date: 'medium'
-                  }}</time>
-                </div>
-                <p class="small">
-                  HTTP {{ attempt.httpStatus ?? '—' }} &middot;
-                  {{ attempt.durationMs !== null ? attempt.durationMs + ' ms' : '—' }}
-                </p>
-                @if (attempt.error) {
-                  <p class="small cell-error">{{ attempt.error }}</p>
-                }
-              </li>
-            }
-          </ol>
-        } @else {
-          <p class="muted">No attempts yet.</p>
-        }
-      </section>
-    } @else if (loading()) {
-      <app-spinner label="Loading delivery details" />
-    }
+      }
+    </div>
   }
 </dialog>

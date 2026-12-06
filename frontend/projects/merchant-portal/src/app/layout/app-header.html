@@ -1,51 +1,94 @@
-<header class="header">
-  <div class="container header__bar">
-    <a class="header__brand" routerLink="/"
-      >SwiftDrop <span class="header__brand-sub">Merchant</span></a
-    >
-
-    @if (auth.user(); as user) {
-      <p class="header__chip">
-        <span class="visually-hidden">Signed in as</span>
-        <span class="header__role">{{ user.role === 'MERCHANT' ? 'Merchant' : user.role }}</span>
-        @if (store.status(); as status) {
-          <app-status-badge [status]="status" />
-        }
-      </p>
-    }
-
-    <button
-      type="button"
-      class="header__toggle btn btn-ghost btn-sm"
-      aria-controls="primary-nav"
-      [attr.aria-expanded]="menuOpen()"
-      (click)="toggleMenu()"
-    >
-      Menu
-    </button>
-
-    <nav
-      id="primary-nav"
-      class="header__nav"
-      [class.header__nav--open]="menuOpen()"
-      aria-label="Primary"
-    >
-      <ul class="header__links">
+<header class="site-header" [class.is-open]="menuOpen()">
+  <div class="site-header__inner">
+    <a class="site-header__brand" [routerLink]="homePath()" aria-label="SwiftDrop home">
+      <app-brand-mark />
+    </a>
+    <div class="site-header__bar">
+      <nav class="site-nav" id="site-nav" aria-label="Main">
         @for (link of links(); track link.path) {
-          <li>
-            <a
-              [routerLink]="link.path"
-              routerLinkActive="header__link--active"
-              ariaCurrentWhenActive="page"
-              class="header__link"
-              >{{ link.label }}</a
-            >
-          </li>
+          <a
+            class="site-nav__link"
+            [routerLink]="link.path"
+            routerLinkActive
+            ariaCurrentWhenActive="page"
+            >{{ link.label }}</a
+          >
         }
-      </ul>
-      @if (auth.isAuthenticated()) {
-        <button type="button" class="btn btn-ghost btn-sm" (click)="logout()">Sign out</button>
-      }
-    </nav>
+        @if (!auth.isAuthenticated()) {
+          <a class="site-nav__link show-sm" routerLink="/signup">Create account</a>
+        }
+      </nav>
+
+      <div class="site-header__actions">
+        @if (auth.user(); as user) {
+          <div class="menu">
+            <button
+              type="button"
+              class="menu__trigger"
+              aria-controls="account-menu"
+              [attr.aria-expanded]="accountOpen()"
+              (click)="toggleAccount()"
+            >
+              <span class="avatar avatar--light" aria-hidden="true">{{ initials() }}</span>
+              <span class="menu__name">
+                <span class="account__name">{{ firstName() }}</span>
+                <span class="account__role">{{ roleText() }}</span>
+              </span>
+              <span class="visually-hidden">Account menu, signed in as {{ roleText() }}</span>
+              <svg class="icon account__chevron" aria-hidden="true">
+                <use href="img/icons.svg#chevron-down" />
+              </svg>
+            </button>
+
+            <div class="menu__panel" id="account-menu" [hidden]="!accountOpen()">
+              <div class="menu__head">
+                <strong>{{ user.fullName }}</strong>
+                <small>{{ user.email }}</small>
+                <p class="account__chip">
+                  <span class="tag account__tag">{{ roleText() }}</span>
+                  @if (isMerchant() && store.status(); as status) {
+                    <span class="visually-hidden">Business application:</span>
+                    <app-status-badge [status]="status" />
+                  }
+                </p>
+              </div>
+              @if (hasBusiness()) {
+                <a class="menu__item" routerLink="/profile">
+                  <svg class="icon" aria-hidden="true"><use href="img/icons.svg#store" /></svg>
+                  Business profile
+                </a>
+              }
+              @if (isMerchant() && store.status() !== null && store.status() !== 'APPROVED') {
+                <a class="menu__item" routerLink="/status">
+                  <svg class="icon" aria-hidden="true"><use href="img/icons.svg#hourglass" /></svg>
+                  Application status
+                </a>
+              }
+              <button type="button" class="menu__item" (click)="logout()">
+                <svg class="icon" aria-hidden="true"><use href="img/icons.svg#log-out" /></svg>
+                Sign out
+              </button>
+            </div>
+          </div>
+        } @else {
+          <a class="btn btn-light btn--arrow hide-sm" routerLink="/signup">Create account</a>
+        }
+
+        <button
+          type="button"
+          class="site-header__toggle"
+          aria-controls="site-nav"
+          [attr.aria-expanded]="menuOpen()"
+          (click)="toggleMenu()"
+        >
+          @if (menuOpen()) {
+            <svg class="icon" aria-hidden="true"><use href="img/icons.svg#x" /></svg>
+          } @else {
+            <svg class="icon" aria-hidden="true"><use href="img/icons.svg#menu" /></svg>
+          }
+          <span class="visually-hidden">Menu</span>
+        </button>
+      </div>
+    </div>
   </div>
 </header>

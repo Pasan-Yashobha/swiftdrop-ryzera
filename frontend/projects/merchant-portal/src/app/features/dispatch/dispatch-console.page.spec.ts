@@ -58,7 +58,7 @@ describe('DispatchConsolePage', () => {
 
   /** The text of the header's stream indicator. */
   const streamLabel = () =>
-    (fixture.nativeElement as HTMLElement).querySelector('.live-text')?.textContent?.trim();
+    (fixture.nativeElement as HTMLElement).querySelector('.dispatch__live-text')?.textContent?.trim();
 
   const pageText = () => (fixture.nativeElement as HTMLElement).textContent ?? '';
 
@@ -130,16 +130,17 @@ describe('DispatchConsolePage', () => {
 
     const offlineCourier = mockCouriers[1];
     component.onCourierCardClick(offlineCourier);
-    expect(component.errorMessage()).toContain('offline');
+    expect(component.errorMessage()).toContain('off duty');
+    expect(component.isAssignConfirmOpen()).toBeFalse();
   });
 
-  it('should calculate load percentage and color class correctly', () => {
+  it('describes workload in words and knows when a courier is full', () => {
     createPage();
 
-    expect(component.getLoadPercentage(2, 8)).toBe(25);
-    expect(component.getLoadColorClass(2, 8)).toBe('workload-bar--ok');
-    expect(component.getLoadColorClass(6, 8)).toBe('workload-bar--warning');
-    expect(component.getLoadColorClass(8, 8)).toBe('workload-bar--full');
+    expect(component.workloadText(mockCouriers[0])).toBe('2 of 8 stops');
+    expect(component.loadPercent(mockCouriers[0])).toBe(25);
+    expect(component.isFull({ ...mockCouriers[0], activeDeliveries: 8 })).toBeTrue();
+    expect(component.canTake(mockCouriers[1])).toBeFalse();
   });
 
   describe('when the backend cannot be reached', () => {
@@ -321,13 +322,13 @@ describe('DispatchConsolePage', () => {
       expect(dispatchApi.createStream).toHaveBeenCalledOnceWith('ticket-1');
       expect(component.streamStatus()).toBe('connecting');
       expect(streamLabel()).toBe('Connecting');
-      expect(streamLabel()).not.toBe('Live Sync');
+      expect(streamLabel()).not.toBe('Live');
 
       FakeEventSource.latest().open();
       fixture.detectChanges();
 
       expect(component.streamStatus()).toBe('live');
-      expect(streamLabel()).toBe('Live Sync');
+      expect(streamLabel()).toBe('Live');
     });
 
     it('does not say Live Sync when no ticket can be obtained', fakeAsync(() => {
@@ -364,7 +365,7 @@ describe('DispatchConsolePage', () => {
       expect(dispatchApi.createStream.calls.mostRecent().args).toEqual(['ticket-2']);
       FakeEventSource.latest().open();
       fixture.detectChanges();
-      expect(streamLabel()).toBe('Live Sync');
+      expect(streamLabel()).toBe('Live');
       fixture.destroy();
     }));
 
@@ -399,7 +400,7 @@ describe('DispatchConsolePage', () => {
       expect(dispatchApi.requestStreamTicket).toHaveBeenCalledTimes(4);
       FakeEventSource.latest().open();
       fixture.detectChanges();
-      expect(streamLabel()).toBe('Live Sync');
+      expect(streamLabel()).toBe('Live');
       fixture.destroy();
     }));
 
@@ -467,5 +468,128 @@ describe('DispatchConsolePage', () => {
 
       expect(dispatchApi.requestStreamTicket).toHaveBeenCalledTimes(1);
     }));
+  });
+  describe('presentation', () => {
+    const uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
+
+    it('has one h1 and a live summary in words', () => {
+      createPage();
+      const el = fixture.nativeElement as HTMLElement;
+
+      expect(el.querySelectorAll('h1').length).toBe(1);
+      expect(el.querySelector('h1')?.textContent?.trim()).toBe('Dispatch');
+      expect(pageText()).toContain('1 parcel waiting, 1 courier on shift.');
+    });
+
+    it('names couriers and parcels without ids, enum names or ISO times', () => {
+      dispatchApi.getAssignments.and.returnValue(
+        of([
+          anAssignment({
+            status: 'REASSIGNED',
+            reason: `Reassigned from ${mockCouriers[1].courierId}: bike broke down`,
+            assignedAt: '2026-12-05T09:10:00Z',
+          }),
+        ]),
+      );
+      createPage();
+      fixture.detectChanges();
+      const text = pageText();
+
+      expect(text).toContain('SWD-TEST-1');
+      expect(text).toContain('Courier 1');
+      expect(text).toContain('Moved from Courier 2: bike broke down');
+      expect(text).toContain('2 of 8 stops');
+      expect(text).toContain('Small, 1.5 kg');
+      expect(text).not.toMatch(uuid);
+      expect(text).not.toMatch(/[A-Z]+_[A-Z_]+/);
+      expect(text).not.toContain('2026-12-05T');
+    });
+
+    it('shows the empty state when nothing is waiting', () => {
+      dispatchApi.getUnassignedParcels.and.returnValue(of([]));
+      createPage();
+
+      expect(pageText()).toContain('Nothing is waiting for a courier.');
+    });
+
+    it('shows a panel error with a retry that loads the list again', () => {
+      dispatchApi.getCourierWorkloads.and.returnValue(refused(500, 'INTERNAL_ERROR', 'Try again later.'));
+      createPage();
+      const el = fixture.nativeElement as HTMLElement;
+      const retry = [...el.querySelectorAll('button')].find(
+        (b) => b.textContent?.trim() === 'Try again',
+      ) as HTMLButtonElement;
+      expect(retry).toBeTruthy();
+
+      dispatchApi.getCourierWorkloads.and.returnValue(of(mockCouriers));
+      retry.click();
+      fixture.detectChanges();
+
+      expect(component.couriersError()).toBeNull();
+      expect(pageText()).toContain('Courier 1');
+    });
+
+    it('labels the filters and keeps their placeholders and hints', () => {
+      createPage();
+      const el = fixture.nativeElement as HTMLElement;
+
+      expect(el.querySelector('label[for="filter-area"]')?.textContent).toContain('Pick-up area');
+      expect(el.querySelector('#filter-area')?.getAttribute('placeholder')).toBe('e.g. Colombo');
+      expect(el.querySelector('label[for="filter-size"]')?.textContent).toContain('Parcel size');
+    });
+
+    it('assigns by keyboard and button: select the parcel, then "Assign here" opens the confirmation', () => {
+      createPage();
+      const el = fixture.nativeElement as HTMLElement;
+      (el.querySelector('.dispatch__parcel-main') as HTMLButtonElement).click();
+      fixture.detectChanges();
+
+      expect(component.selectedParcel()).toEqual(mockParcels[0]);
+      const assign = el.querySelector('.dispatch__assign') as HTMLButtonElement;
+      expect(assign.disabled).toBeFalse();
+      assign.click();
+      fixture.detectChanges();
+
+      expect(component.isAssignConfirmOpen()).toBeTrue();
+      expect(component.selectedCourier()).toEqual(mockCouriers[0]);
+    });
+
+    it('opens the confirmation when a parcel is dropped on a courier who has room', () => {
+      createPage();
+      const drag = { preventDefault: () => undefined, dataTransfer: null } as unknown as DragEvent;
+      component.onParcelDragStart(drag, mockParcels[0]);
+      component.onCourierDrop(drag, mockCouriers[0]);
+
+      expect(component.isAssignConfirmOpen()).toBeTrue();
+    });
+
+    it('asks before assigning everything automatically and says what happened', () => {
+      dispatchApi.autoAssign.and.returnValue(
+        of({ assigned: [], skipped: [{ parcelId: mockParcels[0].parcelId, reason: 'NO_ELIGIBLE_COURIER' }] }),
+      );
+      createPage();
+
+      component.openAutoAssignDialog();
+      fixture.detectChanges();
+      expect(dispatchApi.autoAssign).not.toHaveBeenCalled();
+      expect(pageText()).toContain('Assign all waiting parcels?');
+
+      component.confirmAutoAssign();
+      fixture.detectChanges();
+      expect(component.successMessage()).toContain('0 parcels assigned automatically, 1 still waiting.');
+      expect(component.skippedText(component.autoAssignResult()!.skipped[0])).toBe(
+        'SWD-TEST-1: No eligible courier',
+      );
+    });
+
+    it('asks for a courier and a reason before reassigning', () => {
+      createPage();
+      component.openReassignModal(anAssignment());
+
+      component.confirmReassign();
+
+      expect(dispatchApi.reassign).not.toHaveBeenCalled();
+      expect(component.errorMessage()).toContain('Choose the courier');
+    });
   });
 });

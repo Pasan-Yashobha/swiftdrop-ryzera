@@ -4,6 +4,30 @@ import { WEBHOOK_EVENT_TYPES } from '../../../core/models/webhook.model';
 /** Public path of the OpenAPI document served by the merchant service. */
 export const OPENAPI_PATH = '/api/v1/merchant-api/openapi.yaml';
 
+/** A piece of documentation text: plain words, or an API token shown as code. */
+export interface DocSegment {
+  text: string;
+  code: boolean;
+  /** An API value in capitals, such as an error code: shown in a `data-technical` element. */
+  technical: boolean;
+}
+
+const API_CONSTANT = /\b[A-Z]{2,}(?:_[A-Z0-9]+)+\b/;
+
+/**
+ * Splits documentation text on backticks so API tokens (`Retry-After`, `DUPLICATE_EXTERNAL_REF`) can be shown as
+ * code: "Use `X` here" -> [Use ] [X, code] [ here].
+ */
+export function docSegments(text: string): DocSegment[] {
+  return text
+    .split('`')
+    .map((part, index) => {
+      const code = index % 2 === 1;
+      return { text: part, code, technical: code && API_CONSTANT.test(part) };
+    })
+    .filter((segment) => segment.text !== '');
+}
+
 export interface DocSection {
   /** Used as the heading id and the URL fragment. */
   id: string;
@@ -38,7 +62,7 @@ export const ORDER_FIELDS: readonly FieldDoc[] = [
     type: 'string',
     required: false,
     rules:
-      'Your own order reference. 1 to 100 characters from A-Z a-z 0-9 . _ : / # -. Unique per merchant; a repeat is rejected with DUPLICATE_EXTERNAL_REF.',
+      'Your own order reference: 1 to 100 letters, digits or `. _ : / # -`. Unique per merchant; a repeat is rejected with `DUPLICATE_EXTERNAL_REF`.',
   },
   { name: 'recipient.name', type: 'string', required: true, rules: '1 to 120 characters.' },
   {
@@ -46,7 +70,7 @@ export const ORDER_FIELDS: readonly FieldDoc[] = [
     type: 'string',
     required: true,
     rules:
-      '9 to 15 digits with an optional leading +, for example +94771234567. Spaces, dashes and brackets are stripped.',
+      '9 to 15 digits with an optional leading +, for example `+94771234567`. Spaces, dashes and brackets are removed.',
   },
   { name: 'pickup.addressLine', type: 'string', required: true, rules: '1 to 300 characters.' },
   { name: 'pickup.city', type: 'string', required: true, rules: '1 to 100 characters.' },
@@ -64,7 +88,7 @@ export const ORDER_FIELDS: readonly FieldDoc[] = [
     name: 'parcel.size',
     type: 'string',
     required: true,
-    rules: 'One of SMALL, MEDIUM or LARGE.',
+    rules: 'One of `SMALL`, `MEDIUM` or `LARGE`.',
   },
   { name: 'parcel.description', type: 'string', required: false, rules: 'Up to 200 characters.' },
   { name: 'notes', type: 'string', required: false, rules: 'Up to 500 characters.' },
@@ -85,7 +109,7 @@ export const ORDER_STATUS_DOCS: readonly StatusDoc[] = [
   {
     status: 'FAILED',
     meaning:
-      'The delivery attempt failed. failureReason says why; the parcel is rescheduled or returned.',
+      'The delivery attempt failed. `failureReason` says why; the parcel is rescheduled or returned.',
   },
   { status: 'RESCHEDULED', meaning: 'Another delivery attempt is planned after a failed one.' },
   {
@@ -106,7 +130,7 @@ export const ERROR_CODES: readonly ErrorCodeDoc[] = [
   {
     code: 'VALIDATION_FAILED',
     status: 400,
-    meaning: 'A field is missing or invalid. The details array lists each field.',
+    meaning: 'A field is missing or invalid. The `details` array lists each field.',
   },
   {
     code: 'MALFORMED_REQUEST',
@@ -154,13 +178,13 @@ export const ERROR_CODES: readonly ErrorCodeDoc[] = [
   {
     code: 'DUPLICATE_EXTERNAL_REF',
     status: 409,
-    meaning: 'An order with this externalRef already exists.',
+    meaning: 'An order with this `externalRef` already exists.',
   },
   {
     code: 'IDEMPOTENCY_KEY_IN_USE',
     status: 409,
     meaning:
-      'A request with this Idempotency-Key is still running. Retry after the Retry-After seconds.',
+      'A request with this `Idempotency-Key` is still running. Retry after the `Retry-After` seconds.',
   },
   {
     code: 'INVALID_STATE',
@@ -183,11 +207,11 @@ export const ERROR_CODES: readonly ErrorCodeDoc[] = [
     status: 413,
     meaning: 'The request body is larger than the allowed size.',
   },
-  { code: 'UNSUPPORTED_MEDIA_TYPE', status: 415, meaning: 'Send the body as application/json.' },
+  { code: 'UNSUPPORTED_MEDIA_TYPE', status: 415, meaning: 'Send the body as `application/json`.' },
   {
     code: 'IDEMPOTENCY_KEY_REUSED',
     status: 422,
-    meaning: 'The Idempotency-Key was already used with a different payload.',
+    meaning: 'The `Idempotency-Key` was already used with a different payload.',
   },
   {
     code: 'PARCEL_REJECTED',
@@ -204,17 +228,17 @@ export const ERROR_CODES: readonly ErrorCodeDoc[] = [
   {
     code: 'RATE_LIMITED',
     status: 429,
-    meaning: 'Too many requests. Wait for the Retry-After seconds.',
+    meaning: 'Too many requests. Wait for the `Retry-After` seconds.',
   },
   {
     code: 'INTERNAL_ERROR',
     status: 500,
-    meaning: 'Something went wrong on our side. Quote the correlationId when you contact support.',
+    meaning: 'Something went wrong on our side. Quote the `correlationId` when you contact support.',
   },
   {
     code: 'PARCEL_SERVICE_UNAVAILABLE',
     status: 503,
-    meaning: 'The order could not be placed right now. Retry with the same Idempotency-Key.',
+    meaning: 'The order could not be placed right now. Retry with the same `Idempotency-Key`.',
   },
 ];
 
@@ -231,7 +255,7 @@ export const RATE_LIMIT_HEADERS: readonly RateLimitHeaderDoc[] = [
   { header: 'X-RateLimit-Remaining', meaning: 'Requests left in the current window.' },
   {
     header: 'Retry-After',
-    meaning: 'Only on 429 responses: seconds to wait before the next request.',
+    meaning: 'Only on `429` responses: seconds to wait before the next request.',
   },
 ];
 
@@ -241,7 +265,7 @@ const EVENT_DESCRIPTIONS: Readonly<Record<(typeof WEBHOOK_EVENT_TYPES)[number], 
   'parcel.status.in_transit': 'The parcel is on its way.',
   'parcel.status.out_for_delivery': 'The parcel is out for delivery.',
   'parcel.status.delivered': 'The parcel was delivered.',
-  'parcel.status.failed': 'A delivery attempt failed; data.failureReason says why.',
+  'parcel.status.failed': 'A delivery attempt failed; `data.failureReason` says why.',
   'parcel.status.rescheduled': 'A new delivery attempt was scheduled.',
   'parcel.status.returned': 'The parcel is being returned to the sender.',
   'parcel.cancelled': 'The parcel was cancelled.',
@@ -258,7 +282,7 @@ export const WEBHOOK_HEADERS: readonly { header: string; meaning: string }[] = [
   },
   {
     header: 'X-SwiftDrop-Event-Type',
-    meaning: 'The event type, for example parcel.status.delivered.',
+    meaning: 'The event type, for example `parcel.status.delivered`.',
   },
   {
     header: 'X-SwiftDrop-Timestamp',
@@ -266,7 +290,7 @@ export const WEBHOOK_HEADERS: readonly { header: string; meaning: string }[] = [
   },
   {
     header: 'X-SwiftDrop-Signature',
-    meaning: 'Hex HMAC-SHA256 of timestamp + "." + raw body, keyed with your signing secret.',
+    meaning: 'Hex HMAC-SHA256 of `timestamp + "." + raw body`, keyed with your signing secret.',
   },
 ];
 

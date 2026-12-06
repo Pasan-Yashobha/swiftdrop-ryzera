@@ -105,7 +105,7 @@ describe('TrackPage (public tracking)', () => {
     expect(buttons.some((label) => /call/i.test(label))).toBeFalse();
     expect(page().querySelector('a[href^="tel:"]')).toBeNull();
     expect(text('.privacy-note')).toContain('never shown on public pages');
-    expect(text('.help a')).toBe('Log in to manage');
+    expect(text('.help a')).toBe('Sign in to manage');
   });
 
   it('explains a failed attempt', async () => {
@@ -135,7 +135,7 @@ describe('TrackPage (public tracking)', () => {
 
     expect(text('.notice h1')).toBe('No parcel found');
     expect(text('.notice')).toContain('SD-9999-9999');
-    expect(text('.checked-note')).toMatch(/^Last checked \d{2}:\d{2}:\d{2} · checking again every few seconds$/);
+    expect(text('.checked-note')).toMatch(/^Last checked \d{1,2}:\d{2} [ap]m · checking again every few seconds$/);
     expect(FakeEventSource.instances.length).toBe(0);
   });
 
@@ -144,7 +144,7 @@ describe('TrackPage (public tracking)', () => {
 
     page().querySelector<HTMLButtonElement>('.notice button')!.click();
     harness.detectChanges();
-    expect(text('.notice')).toContain('Finding SD-9999-9999');
+    expect(text('.notice')).toContain('Looking up SD-9999-9999');
 
     http.expectOne('/api/v1/public/tracking/SD-9999-9999').flush(aTracking({ trackingNo: 'SD-9999-9999' }));
     harness.detectChanges();
@@ -188,7 +188,7 @@ describe('TrackPage (public tracking)', () => {
     page().querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit'));
     harness.detectChanges();
 
-    expect(text('#tracking-number-error')).toContain('SD-2641-7788');
+    expect(text('#tracking-number-error')).toContain('SD260916RNB0E');
     expect(input.getAttribute('aria-invalid')).toBe('true');
     expect(TestBed.inject(Router).url).toBe('/track');
   });

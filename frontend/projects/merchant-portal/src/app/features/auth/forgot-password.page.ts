@@ -7,16 +7,17 @@ import {
   ViewEncapsulation,
 } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { RouterLink } from '@angular/router';
 import { AuthApiService } from '../../core/auth/auth-api.service';
 import { toAppError } from '../../core/http/app-error';
 import { focusFirstInvalid } from '../../shared/forms/focus-first-invalid';
 import { notBlank } from '../../shared/forms/validators';
-import { openTrackingPage } from '../../core/tracking/quick-track';
+import { FieldControl, FormField } from '../../shared/ui/form-field/form-field';
+import { AuthShell } from './auth-shell';
 
 @Component({
   selector: 'app-forgot-password-page',
-  imports: [ReactiveFormsModule, RouterLink],
+  imports: [ReactiveFormsModule, RouterLink, AuthShell, FormField, FieldControl],
   changeDetection: ChangeDetectionStrategy.OnPush,
   encapsulation: ViewEncapsulation.None,
   templateUrl: './forgot-password.page.html',
@@ -24,7 +25,6 @@ import { openTrackingPage } from '../../core/tracking/quick-track';
 })
 export class ForgotPasswordPage {
   private readonly authApi = inject(AuthApiService);
-  private readonly router = inject(Router);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   protected readonly form = new FormGroup({
@@ -35,12 +35,6 @@ export class ForgotPasswordPage {
   protected readonly submitted = signal(false);
   protected readonly feedbackMessage = signal<string | null>(null);
   protected readonly errorMessage = signal<string | null>(null);
-  protected readonly quickTrackStatus = signal<string | null>(null);
-
-  protected quickTrack(code: string): void {
-    // Opens the public tracking page (Member 8); only an impossible number leaves a hint here.
-    this.quickTrackStatus.set(openTrackingPage(this.router, code));
-  }
 
   protected submit(): void {
     if (this.form.invalid) {
@@ -54,18 +48,17 @@ export class ForgotPasswordPage {
     this.errorMessage.set(null);
 
     this.authApi.forgotPassword(email).subscribe({
-      next: (res) => {
+      next: () => {
         this.busy.set(false);
         this.submitted.set(true);
         this.feedbackMessage.set(
-          res.message ||
-            'If an account with that email exists, we have sent a password reset link to your inbox.',
+          `If an account with ${email} exists, we have sent it a link to choose a new password. The link works for a limited time.`,
         );
       },
       error: (err: unknown) => {
         this.busy.set(false);
         const appErr = toAppError(err);
-        this.errorMessage.set(appErr.message || 'Failed to dispatch recovery link. Please try again.');
+        this.errorMessage.set(appErr.message || 'We could not send the link. Please try again.');
       },
     });
   }

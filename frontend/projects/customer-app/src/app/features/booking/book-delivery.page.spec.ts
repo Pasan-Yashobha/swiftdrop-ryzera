@@ -1,7 +1,7 @@
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { ParcelApi } from '../../core/api/parcel.api';
 import { PricingApi } from '../../core/api/pricing.api';
@@ -337,5 +337,126 @@ describe('BookDeliveryPage', () => {
     expect(component['currentQuote']()).toBeNull();
     expect(component['bookingError']()).toContain('expired or has already been accepted');
     expect(component['submitting']()).toBeFalse();
+  });
+  it('lists zones by name only, never by code', () => {
+    const options = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLOptionElement>('#origin-zone option'),
+    ).map((o) => o.textContent?.trim());
+    expect(options).toEqual(['Choose an area', 'Colombo', 'Kandy']);
+  });
+
+  it('shows the price as a receipt with its expiry time and never the quote id', () => {
+    component['weightKg'].set(2.5);
+    component['currentQuote'].set(mockQuote);
+    fixture.detectChanges();
+
+    const text = (fixture.nativeElement as HTMLElement).querySelector('.booking__aside')!.textContent ?? '';
+    expect(text).toContain('LKR 495.00');
+    expect(text).toContain('Valid until');
+    expect(text).not.toContain(mockQuote.quoteId);
+  });
+
+  it('keeps what was typed in the weight field while parsing the number', () => {
+    component['onWeightChange']('2.');
+    expect(component['weightText']()).toBe('2.');
+    expect(component['weightKg']()).toBe(2);
+    component['onWeightChange']('25');
+    expect(component['isWeightValid']()).toBeFalse();
+  });
+
+  it('accepts a phone number typed with spaces and sends it without them', () => {
+    parcelApiSpy.create.and.returnValue(of(mockCreatedParcel));
+    component['recipientName'].set('Kasun Jayawardena');
+    component['recipientPhone'].set('077 123 4567');
+    component['pickupAddress'].set('12 Galle Rd');
+    component['pickupCity'].set('Colombo 03');
+    component['dropoffAddress'].set('45 Temple St');
+    component['dropoffCity'].set('Kandy');
+    component['currentQuote'].set(mockQuote);
+
+    expect(component['isPhoneValid']()).toBeTrue();
+    component['onConfirmBooking']();
+    expect(parcelApiSpy.create.calls.mostRecent().args[0].recipient.phone).toBe('0771234567');
+  });
+
+  it('does not move to the review step while details are missing', () => {
+    component['currentQuote'].set(mockQuote);
+    component['goToReview'](new Event('submit'));
+    fixture.detectChanges();
+
+    expect(component['step']()).toBe('details');
+    expect(fixture.nativeElement.textContent).toContain('Some details are missing');
+    expect(fixture.nativeElement.textContent).toContain('Enter the house number and street where the rider collects.');
+  });
+
+  it('moves to the review step once details and a price are ready, then books from there', () => {
+    parcelApiSpy.create.and.returnValue(of(mockCreatedParcel));
+    component['recipientName'].set('Kasun Jayawardena');
+    component['recipientPhone'].set('+94771234567');
+    component['pickupAddress'].set('12 Galle Rd');
+    component['pickupCity'].set('Colombo 03');
+    component['dropoffAddress'].set('45 Temple St');
+    component['dropoffCity'].set('Kandy');
+    component['weightKg'].set(2.5);
+    component['currentQuote'].set(mockQuote);
+
+    component['goToReview']();
+    fixture.detectChanges();
+    expect(component['step']()).toBe('review');
+    expect(fixture.nativeElement.querySelector('h1').textContent).toContain('Check and book');
+
+    const book = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('button')).find(
+      (b) => b.textContent?.trim() === 'Book delivery',
+    );
+    book!.click();
+    fixture.detectChanges();
+
+    expect(parcelApiSpy.create).toHaveBeenCalled();
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('Booking confirmed');
+    expect(text).toContain('SD260001001');
+    expect(text).toContain('LKR 495.00');
+    expect(text).not.toContain('CREATED');
+  });
+});
+
+describe('BookDeliveryPage prefilled from the landing page', () => {
+  it('applies the route, weight and service from the query parameters', async () => {
+    const pricingApiSpy = jasmine.createSpyObj<PricingApi>('PricingApi', ['getZones', 'estimate']);
+    pricingApiSpy.getZones.and.returnValue(
+      of([
+        { id: 'z1', code: 'COLOMBO', name: 'Colombo' },
+        { id: 'z2', code: 'KANDY', name: 'Kandy' },
+        { id: 'z3', code: 'GALLE', name: 'Galle' },
+      ]),
+    );
+    await TestBed.configureTestingModule({
+      imports: [BookDeliveryPage],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: PricingApi, useValue: pricingApiSpy },
+        { provide: ParcelApi, useValue: jasmine.createSpyObj<ParcelApi>('ParcelApi', ['create']) },
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            snapshot: {
+              queryParamMap: convertToParamMap({ from: 'Galle', to: 'colombo', weight: '3.5', service: 'EXPRESS' }),
+            },
+          },
+        },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(BookDeliveryPage);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+
+    expect(component['originZone']()).toBe('GALLE');
+    expect(component['destinationZone']()).toBe('COLOMBO');
+    expect(component['weightKg']()).toBe(3.5);
+    expect(component['weightText']()).toBe('3.5');
+    expect(component['deliveryType']()).toBe('EXPRESS');
+    expect(component['prefilled']()).toBeTrue();
   });
 });

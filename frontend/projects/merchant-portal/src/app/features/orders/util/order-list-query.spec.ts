@@ -1,12 +1,15 @@
 import { convertToParamMap } from '@angular/router';
 import {
+  activeFilterCount,
   hasActiveFilters,
   NO_FILTERS,
   OrderFilters,
   paramsFromState,
+  resultsSummary,
   sameFilters,
   stateFromParams,
   toOrderQuery,
+  todayInColombo,
 } from './order-list-query';
 
 describe('order list query state', () => {
@@ -135,5 +138,41 @@ describe('order list query state', () => {
     expect(hasActiveFilters({ ...NO_FILTERS, sandbox: 'all' })).toBeTrue();
     expect(sameFilters(filtered, { ...NO_FILTERS, search: 'x' })).toBeTrue();
     expect(sameFilters(filtered, NO_FILTERS)).toBeFalse();
+  });
+});
+
+describe('activeFilterCount', () => {
+  it('counts the filters that differ from the defaults, with or without the search box', () => {
+    const filters: OrderFilters = { ...NO_FILTERS, status: 'FAILED', search: 'x', from: '2026-10-01' };
+
+    expect(activeFilterCount(NO_FILTERS)).toBe(0);
+    expect(activeFilterCount(filters)).toBe(3);
+    expect(activeFilterCount(filters, false)).toBe(2);
+  });
+});
+
+describe('resultsSummary', () => {
+  const page = (pageNo: number, size: number, totalElements: number, numberOfItems: number) =>
+    resultsSummary({ page: pageNo, size, totalElements, numberOfItems });
+
+  it('says which orders of how many are shown', () => {
+    expect(page(0, 10, 23, 10)).toBe('Showing 1 to 10 of 23 orders');
+    expect(page(2, 10, 23, 3)).toBe('Showing 21 to 23 of 23 orders');
+  });
+
+  it('keeps it short when everything fits on one page', () => {
+    expect(page(0, 20, 1, 1)).toBe('Showing 1 order');
+    expect(page(0, 20, 7, 7)).toBe('Showing all 7 orders');
+  });
+
+  it('is empty when there is nothing to show', () => {
+    expect(page(0, 20, 0, 0)).toBe('');
+  });
+});
+
+describe('todayInColombo', () => {
+  it('gives the Sri Lankan calendar day, which can be ahead of UTC', () => {
+    expect(todayInColombo(new Date('2026-12-04T20:00:00Z'))).toBe('2026-12-05');
+    expect(todayInColombo(new Date('2026-12-04T10:00:00Z'))).toBe('2026-12-04');
   });
 });

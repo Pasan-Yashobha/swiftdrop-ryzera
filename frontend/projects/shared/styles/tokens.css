@@ -1,0 +1,125 @@
+/*
+ * SwiftDrop design tokens: one light theme in red, ink and paper.
+ *
+ * Older stylesheets in the three apps use the --color-*, --tone-*, --space-*, --text-* and --radius-* names,
+ * so those names stay and now point at the new look. New work can use the --sd-* brand values directly.
+ *
+ * Contrast (checked): --sd-red on white 4.9:1, white on --sd-red 4.9:1, --sd-red on --sd-paper 4.5:1,
+ * --sd-red-deep on paper 5.9:1, --sd-muted on white 6.9:1, --sd-on-dark-muted on --sd-ink 8.4:1.
+ */
+
+:root {
+  color-scheme: light;
+
+  /* ---------- Brand palette ---------- */
+  --sd-red: #d9290f;
+  --sd-red-hover: #b8210d;
+  --sd-red-deep: #b8210d;
+  --sd-red-tint: #fdece8;
+  --sd-ink: #161616;
+  --sd-ink-2: #212121;
+  --sd-ink-3: #2c2c2c;
+  --sd-ink-4: #3b3b3b;
+  --sd-white: #ffffff;
+  --sd-paper: #f6f5f2;
+  --sd-paper-2: #eceae5;
+  --sd-line: #e4e2dd;
+  --sd-line-strong: #cfccc5;
+  --sd-muted: #5a5a5a;
+  --sd-muted-2: #757575;
+  --sd-on-dark-muted: #b4b4b4;
+  --sd-on-dark-line: rgb(255 255 255 / 14%);
+
+  /* ---------- Colour roles (names kept from the earlier stylesheets) ---------- */
+  --color-bg: var(--sd-white);
+  --color-surface: var(--sd-white);
+  --color-surface-alt: var(--sd-paper);
+  --color-border: var(--sd-line);
+  --color-border-strong: #8a8780;
+  --color-text: var(--sd-ink);
+  --color-text-muted: var(--sd-muted);
+  --color-primary: var(--sd-red);
+  --color-primary-hover: var(--sd-red-hover);
+  --color-on-primary: #ffffff;
+  --color-link: var(--sd-red-deep);
+  --color-focus: var(--sd-ink);
+  --color-overlay: rgb(22 22 22 / 62%);
+
+  --tone-success-fg: #1b6b3a;
+  --tone-success-bg: #e4f3ea;
+  --tone-warning-fg: #8a4b00;
+  --tone-warning-bg: #fdf0d8;
+  --tone-danger-fg: #b42318;
+  --tone-danger-bg: #fdeceb;
+  --tone-info-fg: #1f4fbf;
+  --tone-info-bg: #e7eefc;
+  --tone-neutral-fg: #3d3d3d;
+  --tone-neutral-bg: #ecebe7;
+
+  /* ---------- Type ---------- */
+  --font-sans: 'DM Sans', 'DM Sans Fallback', system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans',
+    'Noto Sans Sinhala', 'Noto Sans Tamil', Arial, sans-serif;
+  --font-display: var(--font-sans);
+  --font-mono: 'DM Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+  --text-3xl: clamp(2rem, 1.45rem + 2.2vw, 3.25rem);
+  --text-4xl: clamp(2.5rem, 1.5rem + 4vw, 4.75rem);
+  --text-5xl: clamp(2.75rem, 1.2rem + 6.4vw, 6rem);
+  --line-height: 1.55;
+  --tracking-tight: -0.03em;
+  --tracking-display: -0.04em;
+
+  /* ---------- Space ---------- */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+  --space-8: 4rem;
+  --space-9: 6rem;
+  --space-10: 8rem;
+
+  /* ---------- Shape: square corners, flat surfaces. Pills only for avatars, dots and switches. ---------- */
+  --radius-sm: 0;
+  --radius-md: 0;
+  --radius-lg: 0;
+  --radius-pill: 999px;
+  --shadow-sm: 0 1px 2px rgb(22 22 22 / 6%);
+  --shadow-md: 0 10px 30px rgb(22 22 22 / 9%);
+  --shadow-lg: 0 24px 60px rgb(22 22 22 / 20%);
+
+  /* ---------- Layout ---------- */
+  --content-width: 77.5rem;
+  --content-wide: 90rem;
+  --gutter: clamp(1rem, 0.4rem + 2.6vw, 2.25rem);
+  --header-height: 4.5rem;
+  --header-gap: 1rem;
+  --section-y: clamp(3.5rem, 2rem + 6vw, 7rem);
+
+  /* ---------- Chart series (brand first, then neutrals) ---------- */
+  --chart-1: #d9290f;
+  --chart-2: #161616;
+  --chart-3: #8a8780;
+  --chart-4: #f0a08f;
+  --chart-5: #cfccc5;
+
+  /* ---------- Motion ---------- */
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --dur-1: 140ms;
+  --dur-2: 260ms;
+
+  /* ---------- Layers ---------- */
+  --z-sticky: 40;
+  --z-header: 60;
+  --z-drawer: 70;
+  --z-dialog: 80;
+  --z-toast: 90;
+}

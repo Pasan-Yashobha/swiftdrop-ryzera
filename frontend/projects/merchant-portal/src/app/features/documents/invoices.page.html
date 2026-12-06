@@ -1,62 +1,73 @@
-<div class="page">
-  <div class="page__header">
+<div class="page docs">
+  <header class="page-head">
     <div>
-      <p class="rb-eyebrow">Documents</p>
+      <p class="eyebrow">Documents</p>
       <h1>Invoices</h1>
-      <p class="page__lead">Your SwiftDrop invoices, with the parcels billed on each.</p>
+      <p class="page-head__lead">What SwiftDrop billed your business, with the parcels on each invoice.</p>
     </div>
-  </div>
+  </header>
 
   @if (loading()) {
-    <app-spinner label="Loading invoices" />
+    <app-skeleton label="Loading your invoices" [lines]="5" />
   } @else if (error(); as error) {
-    <app-error-alert [error]="error" [retryable]="true" (retry)="load(0)" />
+    <app-error-alert [error]="error" [retryable]="true" (retry)="load(currentPage())" />
   } @else if (page(); as page) {
     @if (page.items.length === 0) {
       <app-empty-state
+        icon="file-text"
         heading="No invoices yet"
-        message="Invoices appear here once SwiftDrop bills your deliveries."
-      />
+        message="We bill delivered parcels in batches. Your first invoice appears here after it is issued."
+      >
+        <a class="btn btn-secondary" routerLink="/orders">See your orders</a>
+      </app-empty-state>
     } @else {
+      <p class="muted small docs__count">
+        {{ page.totalElements }} {{ page.totalElements === 1 ? 'invoice' : 'invoices' }}
+      </p>
       <div class="table-wrap">
-        <table class="table">
-          <caption class="visually-hidden">
-            Invoices
-          </caption>
+        <table class="table table--stacked">
+          <caption class="visually-hidden">Your invoices</caption>
           <thead>
             <tr>
-              <th scope="col">Invoice</th>
+              <th scope="col">Invoice number</th>
+              <th scope="col">Issued</th>
               <th scope="col">Period</th>
-              <th scope="col">Parcels</th>
-              <th scope="col">Total</th>
+              <th scope="col" class="docs__num">Parcels</th>
+              <th scope="col" class="docs__num">Amount</th>
               <th scope="col"><span class="visually-hidden">Actions</span></th>
             </tr>
           </thead>
           <tbody>
             @for (invoice of page.items; track invoice.id) {
               <tr>
-                <td class="mono">{{ invoice.invoiceNo }}</td>
-                <td class="small">{{ invoice.periodStart }} → {{ invoice.periodEnd }}</td>
-                <td>{{ invoice.lineCount }}</td>
-                <td>{{ invoice.totalAmount | money: invoice.currency }}</td>
-                <td>
-                  <div class="row-actions">
+                <td data-label="Invoice number"><span class="mono">{{ ref(invoice.invoiceNo) }}</span></td>
+                <td data-label="Issued">{{ invoice.generatedAt | when: 'date' }}</td>
+                <td data-label="Period">{{ invoice.periodStart | when: 'date' }} to {{ invoice.periodEnd | when: 'date' }}</td>
+                <td data-label="Parcels" class="docs__num">{{ invoice.lineCount }}</td>
+                <td data-label="Amount" class="docs__num">{{ invoice.totalAmount | money: invoice.currency }}</td>
+                <td class="docs__action">
+                  <div class="docs__buttons">
                     <button
                       type="button"
-                      class="btn btn-sm"
+                      class="btn btn-ghost btn-sm"
                       [attr.aria-expanded]="selected()?.invoice?.id === invoice.id"
+                      aria-controls="invoice-lines"
                       [disabled]="opening() === invoice.id"
                       (click)="toggleLines(invoice)"
                     >
-                      {{ selected()?.invoice?.id === invoice.id ? 'Hide lines' : 'Lines' }}
+                      {{ selected()?.invoice?.id === invoice.id ? 'Hide parcels' : 'Show parcels' }}
+                      <span class="visually-hidden">on invoice {{ ref(invoice.invoiceNo) }}</span>
                     </button>
                     <button
                       type="button"
-                      class="btn btn-sm"
+                      class="btn btn-secondary btn-sm"
                       [disabled]="downloading() === invoice.id"
+                      [attr.aria-busy]="downloading() === invoice.id ? 'true' : null"
                       (click)="download(invoice)"
                     >
-                      {{ downloading() === invoice.id ? 'Downloading…' : 'PDF' }}
+                      <app-icon name="download" />
+                      {{ downloading() === invoice.id ? 'Downloading…' : 'Download PDF' }}
+                      <span class="visually-hidden">for invoice {{ ref(invoice.invoiceNo) }}</span>
                     </button>
                   </div>
                 </td>
@@ -74,40 +85,35 @@
   }
 
   @if (selected(); as detail) {
-    <section class="card stack" aria-label="Invoice lines">
-      <h2 class="lines-title">
-        {{ detail.invoice.invoiceNo }} · generated
-        {{ detail.invoice.generatedAt | date: 'd MMM y' : '+0530' }}
+    <section id="invoice-lines" class="card docs__lines" aria-labelledby="lines-heading">
+      <h2 id="lines-heading" class="docs__lines-title">
+        Parcels on invoice {{ ref(detail.invoice.invoiceNo) }}
       </h2>
+      <p class="muted small">Issued {{ detail.invoice.generatedAt | when: 'date' }}</p>
       <div class="table-wrap">
-        <table class="table">
-          <caption class="visually-hidden">
-            Lines of invoice
-            {{
-              detail.invoice.invoiceNo
-            }}
-          </caption>
+        <table class="table table--stacked">
+          <caption class="visually-hidden">Parcels on invoice {{ ref(detail.invoice.invoiceNo) }}</caption>
           <thead>
             <tr>
-              <th scope="col">#</th>
+              <th scope="col">Line</th>
               <th scope="col">Tracking number</th>
               <th scope="col">Description</th>
-              <th scope="col">Amount</th>
+              <th scope="col" class="docs__num">Amount</th>
             </tr>
           </thead>
           <tbody>
             @for (line of detail.lines; track line.lineNo) {
               <tr>
-                <td>{{ line.lineNo }}</td>
-                <td class="mono">{{ line.trackingNumber }}</td>
-                <td>{{ line.description }}</td>
-                <td>{{ line.amount | money: detail.invoice.currency }}</td>
+                <td data-label="Line">{{ line.lineNo }}</td>
+                <td data-label="Tracking number"><span class="mono">{{ line.trackingNumber }}</span></td>
+                <td data-label="Description">{{ line.description }}</td>
+                <td data-label="Amount" class="docs__num">{{ line.amount | money: detail.invoice.currency }}</td>
               </tr>
             }
           </tbody>
         </table>
       </div>
-      <p class="quote-total">
+      <p class="docs__total">
         <span>Total</span>
         <strong>{{ detail.invoice.totalAmount | money: detail.invoice.currency }}</strong>
       </p>

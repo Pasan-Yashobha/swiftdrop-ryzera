@@ -1,0 +1,149 @@
+:host {
+  display: block;
+}
+
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  align-self: flex-start;
+  min-height: 2.75rem;
+  color: var(--sd-ink);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.back-link:hover {
+  text-decoration: underline;
+}
+
+.detail-title {
+  margin-top: var(--space-1);
+}
+
+.detail-title .ref {
+  font-size: 0.85em;
+  letter-spacing: 0;
+}
+
+.detail-badge {
+  font-size: var(--text-sm);
+  padding: 0.35rem 0.75rem;
+}
+
+/* Facts and history on the left, money and actions on the right from 64rem. */
+.detail-grid {
+  display: grid;
+  gap: var(--space-6);
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+
+@media (min-width: 64rem) {
+  .detail-grid {
+    grid-template-columns: minmax(0, 1fr) 22rem;
+  }
+}
+
+/* Receipt-style price summary. */
+.receipt {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.receipt__rows {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-bottom: var(--space-4);
+  border-bottom: 1px dashed var(--sd-line-strong);
+}
+
+.receipt__rows > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  font-size: var(--text-sm);
+}
+
+.receipt__rows dt {
+  color: var(--color-text-muted);
+}
+
+.receipt__rows dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.receipt__discount dd {
+  color: var(--tone-success-fg);
+}
+
+.receipt__total {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  font-size: var(--text-xl);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.cancel-card {
+  border-color: var(--sd-line-strong);
+}
+
+/* Closed disclosure with the one id support may ask for. */
+.tech {
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-3);
+}
+
+.tech summary {
+  min-height: 2.75rem;
+  display: flex;
+  align-items: center;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.tech__body {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-2);
+}
+
+.tech__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.tech__row .icon-btn {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+
+.skeleton--block {
+  height: 10rem;
+}
+
+.skeleton--tall {
+  height: 18rem;
+}
+
+.cancel-dialog textarea {
+  min-height: 5.5rem;
+}
+
+/* A comfortable tap target for the share link. */
+.share-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}

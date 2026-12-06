@@ -2,192 +2,205 @@ import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   DestroyRef,
+  ElementRef,
   inject,
   OnInit,
   signal,
+  viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { TrackingApi } from '../../core/api/tracking.api';
-import { PublicTrackingResponse } from '../../core/models/tracking.model';
+import { PublicTrackingResponse, TrackingMilestone } from '../../core/models/tracking.model';
+import {
+  formatDateTime,
+  progressIndex,
+  PROGRESS_STAGES,
+  statusBadgeClass,
+  statusLabel,
+} from '../../core/util/format';
 
+export const NOT_FOUND_MESSAGE = 'We could not find that parcel. Check the tracking number and try again.';
+
+/** Public tracking: anyone with a tracking number (SD + 11 letters and digits) can follow a parcel. */
 @Component({
   selector: 'app-track-parcel-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  styleUrl: './track-parcel.page.css',
   template: `
-    <div class="page">
-      <header class="page__header">
-        <div>
-          <h1>Track Your Parcel</h1>
-          <p class="page__lead">Enter your SwiftDrop tracking number to check real-time status and delivery milestones.</p>
-        </div>
-      </header>
+    <section class="page-banner">
+      <img src="img/photos/van-road.webp" alt="" width="1600" height="1067" fetchpriority="high" />
+      <div class="container">
+        <h1>Track a parcel</h1>
+        <p>Enter the tracking number to see where the parcel is and every step so far. No account needed.</p>
+      </div>
+    </section>
 
-      <!-- Tracking Input Form -->
-      <section class="card stack" aria-labelledby="track-search-heading">
-        <h2 id="track-search-heading" class="visually-hidden">Enter Tracking Number</h2>
-        <form class="cluster" style="align-items: stretch; gap: var(--space-2);" (submit)="onTrackSubmit($event)">
-          <div class="form-group" style="flex: 1; margin: 0;">
-            <label for="tracking-number-input" class="visually-hidden">Tracking Number</label>
+    <div class="container page track">
+      <form class="card track__form" novalidate (submit)="onTrackSubmit($event)">
+        <div class="field">
+          <label class="field__label" for="tracking-number-input">Tracking number</label>
+          <div class="track__row">
             <input
+              #trackingInput
               id="tracking-number-input"
+              class="input ref track__input"
               type="text"
-              class="form-input form-input-lg mono"
-              placeholder="e.g. SD260001001"
+              placeholder="e.g. SD260916RNB0E"
+              autocomplete="off"
+              autocapitalize="characters"
+              spellcheck="false"
+              enterkeyhint="search"
+              maxlength="32"
+              aria-describedby="tracking-hint tracking-err"
+              [attr.aria-invalid]="inputError() ? true : null"
               [value]="trackingNumber()"
               (input)="onInputChange($event)"
-              [disabled]="loading()"
-              style="text-transform: uppercase;"
-              autocomplete="off"
             />
+            <button type="submit" class="btn btn-primary" [attr.aria-busy]="loading() ? true : null" [disabled]="loading()">
+              {{ loading() ? 'Tracking' : 'Track parcel' }}
+            </button>
           </div>
-          <button type="submit" class="btn btn-primary btn-lg" [disabled]="loading() || !trackingNumber().trim()">
-            @if (loading()) {
-              Tracking...
-            } @else {
-              Track Shipment
-            }
-          </button>
-        </form>
-
-        <div class="cluster" style="font-size: var(--text-sm); gap: var(--space-2);">
-          <span class="muted">Try sample:</span>
-          <button
-            type="button"
-            class="btn btn-link btn-sm mono"
-            (click)="quickTrack('SD260001001')"
-            style="padding: 0; text-decoration: underline; background: none; border: none; cursor: pointer; color: var(--color-primary);"
-          >
-            SD260001001
-          </button>
-        </div>
-      </section>
-
-      <!-- Loading State -->
-      @if (loading()) {
-        <section class="card stack" role="status" aria-live="polite" style="text-align: center; padding-block: var(--space-7);">
-          <p class="muted">Fetching real-time tracking details from Parcel Service...</p>
-        </section>
-      }
-
-      <!-- Error State -->
-      @if (error(); as err) {
-        <section class="card" role="alert" style="border-left: 4px solid var(--tone-danger-fg); background: var(--tone-danger-bg); color: var(--tone-danger-fg);">
-          <p><strong>Tracking Error:</strong> {{ err }}</p>
-        </section>
-      }
-
-      <!-- Tracking Results -->
-      @if (!loading() && result(); as res) {
-        <section class="card stack" aria-labelledby="status-summary-heading">
-          <div class="page__header" style="border-bottom: 1px solid var(--color-border); padding-bottom: var(--space-4);">
-            <div>
-              <span class="muted small">Tracking Number:</span>
-              <h2 id="status-summary-heading" class="mono" style="margin-top: var(--space-1);">{{ res.trackingNumber }}</h2>
-            </div>
-            <div class="cluster">
-              <span class="badge" [class]="'badge--' + res.status.toLowerCase()" style="font-size: var(--text-sm); padding: var(--space-1) var(--space-3);">
-                {{ formatStatus(res.status) }}
-              </span>
-            </div>
-          </div>
-
-          <div class="grid-3" style="margin-block: var(--space-3);">
-            <div>
-              <span class="muted small">Origin City</span>
-              <p><strong>{{ res.pickupCity }}</strong></p>
-            </div>
-            <div>
-              <span class="muted small">Destination City</span>
-              <p><strong>{{ res.dropoffCity }}</strong></p>
-            </div>
-            <div>
-              <span class="muted small">Booking Date</span>
-              <p class="mono small">{{ formatDateTime(res.createdAt) }}</p>
-            </div>
-          </div>
-
-          @if (res.deliveredAt) {
-            <div class="card" style="background: var(--tone-success-bg); color: var(--tone-success-fg); padding: var(--space-3);">
-              <strong>Delivered:</strong> Package successfully delivered at {{ formatDateTime(res.deliveredAt) }}
-            </div>
+          @if (inputError()) {
+            <p class="field__error" id="tracking-err">Enter the tracking number, for example SD260916RNB0E.</p>
           }
+          <p class="field__hint" id="tracking-hint">
+            It starts with SD and is in your booking email. Letters and numbers only.
+          </p>
+        </div>
+      </form>
 
-          <!-- Milestone Progress Timeline -->
-          <div class="stack" style="margin-top: var(--space-4);">
-            <h3>Milestone History ({{ res.milestones.length }})</h3>
-            @if (res.milestones.length === 0) {
-              <p class="muted">Parcel created. Awaiting courier pickup and dispatch milestones.</p>
-            } @else {
-              <ol class="timeline-list" style="list-style: none; padding: 0; margin: 0;">
-                @for (milestone of res.milestones; track milestone.occurredAt) {
-                  <li
-                    class="timeline-item"
-                    style="display: flex; gap: var(--space-4); margin-bottom: var(--space-4); position: relative;"
-                  >
-                    <div
-                      class="timeline-bullet"
-                      [style.background]="milestone.status === res.status ? 'var(--color-primary)' : 'var(--color-border)'"
-                      style="width: 16px; height: 16px; border-radius: 50%; flex-shrink: 0; margin-top: 4px;"
-                    ></div>
-                    <div class="timeline-content" style="flex: 1;">
-                      <div class="cluster" style="justify-content: space-between;">
-                        <span class="badge" [class]="'badge--' + milestone.status.toLowerCase()">
-                          {{ formatStatus(milestone.status) }}
-                        </span>
-                        <span class="muted small mono">{{ formatDateTime(milestone.occurredAt) }}</span>
-                      </div>
-                      @if (milestone.notes) {
-                        <p class="muted small" style="margin-top: var(--space-1);">{{ milestone.notes }}</p>
-                      }
-                    </div>
+      <div class="track__result" aria-live="polite">
+        @if (loading()) {
+          <div class="card stack" aria-busy="true">
+            <span class="visually-hidden">Looking up the parcel</span>
+            <div class="skeleton skeleton--line"></div>
+            <div class="skeleton skeleton--short"></div>
+            <div class="skeleton skeleton--block"></div>
+          </div>
+        } @else if (error(); as err) {
+          <div class="alert alert--danger" role="alert">
+            <div><strong>{{ notFound() ? 'Parcel not found' : 'Tracking is not available right now' }}</strong>{{ err }}</div>
+          </div>
+        } @else if (result(); as res) {
+          <article class="card result" aria-labelledby="result-title">
+            <header class="result__head">
+              <div>
+                <p class="muted small">Tracking number</p>
+                <h2 id="result-title" class="ref result__ref">{{ res.trackingNumber }}</h2>
+              </div>
+              <span class="badge badge--dot result__badge" [class]="badge(res.status)">{{ label(res.status) }}</span>
+            </header>
+
+            <dl class="details">
+              <dt>From</dt>
+              <dd>{{ res.pickupCity }}</dd>
+              <dt>To</dt>
+              <dd>{{ res.dropoffCity }}</dd>
+              <dt>Booked</dt>
+              <dd>{{ dateTime(res.createdAt) }}</dd>
+              @if (res.deliveredAt) {
+                <dt>Delivered</dt>
+                <dd>{{ dateTime(res.deliveredAt) }}</dd>
+              }
+            </dl>
+
+            @if (progress(); as step) {
+              <ol class="progress-steps" aria-label="Delivery progress">
+                @for (stage of stages; track stage; let i = $index) {
+                  <li [class.is-done]="i < step.index || step.done" [class.is-current]="i === step.index && !step.done">
+                    {{ stage }}
                   </li>
                 }
               </ol>
             }
-          </div>
-        </section>
-      }
+
+            <section class="stack" aria-labelledby="history-title">
+              <h3 id="history-title">History</h3>
+              @if (milestones().length === 0) {
+                <p class="muted">Booked. The next step shows here once a rider picks the parcel up.</p>
+              } @else {
+                <ol class="timeline">
+                  @for (m of milestones(); track $index; let first = $first) {
+                    <li class="timeline__item" [class.timeline__item--current]="first" [class.timeline__item--done]="!first">
+                      <strong>{{ label(m.status) }}</strong>
+                      <div class="timeline__time">{{ dateTime(m.occurredAt) }}</div>
+                      @if (m.notes) {
+                        <p class="small">{{ m.notes }}</p>
+                      }
+                    </li>
+                  }
+                </ol>
+              }
+            </section>
+          </article>
+        }
+      </div>
     </div>
   `,
 })
 export class TrackParcelPage implements OnInit {
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly trackingApi = inject(TrackingApi);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly trackingInput = viewChild<ElementRef<HTMLInputElement>>('trackingInput');
 
+  protected readonly stages = PROGRESS_STAGES;
   protected readonly trackingNumber = signal('');
   protected readonly loading = signal(false);
   protected readonly error = signal<string | null>(null);
+  protected readonly notFound = signal(false);
+  protected readonly inputError = signal(false);
   protected readonly result = signal<PublicTrackingResponse | null>(null);
+
+  /** Newest event first. */
+  protected readonly milestones = computed<TrackingMilestone[]>(() =>
+    [...(this.result()?.milestones ?? [])].sort(
+      (a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime(),
+    ),
+  );
+
+  protected readonly progress = computed(() => {
+    const status = this.result()?.status;
+    const index = progressIndex(status);
+    return index === null ? null : { index, done: status === 'DELIVERED' };
+  });
+
+  protected readonly label = statusLabel;
+  protected readonly badge = statusBadgeClass;
+  protected readonly dateTime = formatDateTime;
 
   ngOnInit(): void {
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
-      const qTracking = params.get('trackingNo');
+      const qTracking = clean(params.get('trackingNo'));
       if (qTracking) {
-        this.trackingNumber.set(qTracking.trim().toUpperCase());
-        this.executeTrack(qTracking.trim().toUpperCase());
+        this.trackingNumber.set(qTracking);
+        this.executeTrack(qTracking);
       }
     });
   }
 
   protected onInputChange(event: Event): void {
     const input = event.target as HTMLInputElement;
-    this.trackingNumber.set(input.value.trim().toUpperCase());
-  }
-
-  protected quickTrack(sampleNo: string): void {
-    this.trackingNumber.set(sampleNo);
-    this.executeTrack(sampleNo);
+    this.trackingNumber.set(input.value.toUpperCase());
+    this.inputError.set(false);
   }
 
   protected onTrackSubmit(event?: Event): void {
-    if (event) {
-      event.preventDefault();
+    event?.preventDefault();
+    const no = clean(this.trackingNumber());
+    if (!no) {
+      this.inputError.set(true);
+      this.trackingInput()?.nativeElement.focus();
+      return;
     }
-    const no = this.trackingNumber().trim().toUpperCase();
-    if (no) {
+    this.trackingNumber.set(no);
+    // Keep the number in the address so the result can be shared and survives a reload.
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { trackingNo: no }, replaceUrl: true });
+    if (this.route.snapshot?.queryParamMap?.get('trackingNo') === no) {
       this.executeTrack(no);
     }
   }
@@ -195,6 +208,7 @@ export class TrackParcelPage implements OnInit {
   private executeTrack(no: string): void {
     this.loading.set(true);
     this.error.set(null);
+    this.notFound.set(false);
     this.result.set(null);
 
     this.trackingApi
@@ -207,38 +221,18 @@ export class TrackParcelPage implements OnInit {
         },
         error: (err: unknown) => {
           this.loading.set(false);
-          if (err instanceof HttpErrorResponse) {
-            if (err.status === 404) {
-              this.error.set(
-                `Tracking number "${no}" was not found. Please verify the tracking number and try again.`,
-              );
-              return;
-            }
-            if (err.error?.message) {
-              this.error.set(err.error.message);
-              return;
-            }
+          if (err instanceof HttpErrorResponse && (err.status === 404 || err.status === 400)) {
+            this.notFound.set(true);
+            this.error.set(NOT_FOUND_MESSAGE);
+            return;
           }
-          this.error.set(
-            'Unable to communicate with the Parcel Tracking Service. Please verify the backend service is running.',
-          );
+          this.error.set('We could not look up the parcel just now. Check your connection and try again in a moment.');
         },
       });
   }
+}
 
-  protected formatStatus(status: string): string {
-    return status
-      .split('_')
-      .map((w) => w.charAt(0) + w.slice(1).toLowerCase())
-      .join(' ');
-  }
-
-  protected formatDateTime(instantString: string): string {
-    try {
-      const date = new Date(instantString);
-      return date.toLocaleString();
-    } catch {
-      return instantString;
-    }
-  }
+/** Upper case, without spaces or dashes people copy along. */
+function clean(value: string | null | undefined): string {
+  return (value ?? '').replace(/[\s-]+/g, '').toUpperCase();
 }

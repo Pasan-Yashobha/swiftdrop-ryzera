@@ -1,60 +1,110 @@
 <div class="page page--medium">
-  <h1>Application status</h1>
+  <header class="page-head">
+    <div>
+      <p class="eyebrow">Business account</p>
+      <h1>Application status</h1>
+      <p class="page-head__lead">Where your business application stands and what to do next.</p>
+    </div>
+  </header>
 
   @if (store.error(); as error) {
     <app-error-alert [error]="error" [retryable]="true" (retry)="refresh()" />
   } @else if (store.merchant(); as merchant) {
-    <section class="card stack" aria-labelledby="status-heading">
-      <div class="cluster">
-        <h2 id="status-heading">{{ merchant.businessName }}</h2>
+    <ol class="progress-steps" aria-label="Application progress">
+      <li class="is-done">Create your sign-in</li>
+      <li class="is-done">Business details</li>
+      @switch (merchant.status) {
+        @case ('PENDING') {
+          <li class="is-current" aria-current="step">Review by SwiftDrop</li>
+          <li>Start shipping</li>
+        }
+        @case ('REJECTED') {
+          <li class="is-current" aria-current="step">Changes needed</li>
+          <li>Start shipping</li>
+        }
+        @default {
+          <li class="is-done">Review by SwiftDrop</li>
+          <li class="is-current" aria-current="step">On hold</li>
+        }
+      }
+    </ol>
+
+    <section class="card status-card" aria-labelledby="status-heading">
+      <div class="status-card__head">
+        <div class="stack stack-1">
+          <p class="muted small status-card__label">Business</p>
+          <h2 id="status-heading" class="status-card__name">{{ merchant.businessName }}</h2>
+        </div>
         <app-status-badge [status]="merchant.status" />
       </div>
 
       @switch (merchant.status) {
         @case ('PENDING') {
           <p>
-            Your application is waiting for review. You can look around your profile in the
-            meantime, but orders and API keys unlock once a SwiftDrop administrator approves it.
+            Your application is waiting for review. A SwiftDrop administrator checks every business,
+            usually within one working day, and we email the decision to {{ merchant.contactEmail }}.
           </p>
-          <p class="muted small">Last updated {{ merchant.updatedAt | relativeTime }}</p>
+          <p>
+            Until then you can look at your business profile. Orders and API keys open once the
+            application is approved.
+          </p>
+          <p class="muted small">Sent {{ merchant.updatedAt | when }}</p>
         }
         @case ('REJECTED') {
-          <div class="alert alert--danger stack">
-            <p><strong>Your application was not approved.</strong></p>
-            @if (merchant.decisionReason) {
-              <p>Reason: {{ merchant.decisionReason }}</p>
-            }
-            @if (merchant.decidedAt) {
-              <p class="small">Decided on {{ merchant.decidedAt | date: 'mediumDate' }}</p>
-            }
+          <div class="alert alert--danger">
+            <div class="stack stack-2">
+              <p><strong>Your application was not approved.</strong></p>
+              @if (merchant.decisionReason) {
+                <p>Reason given: {{ merchant.decisionReason }}</p>
+              } @else {
+                <p>No reason was given. Check your details carefully or write to us.</p>
+              }
+              @if (merchant.decidedAt) {
+                <p class="small">Decided on {{ merchant.decidedAt | when: 'date' }}</p>
+              }
+            </div>
           </div>
-          <p>Correct your details below and resubmit. We will review them again.</p>
+          <p>Correct the details below and send the application again. We review it from the start.</p>
         }
         @case ('SUSPENDED') {
-          <div class="alert alert--warning stack">
-            <p>
-              <strong>Your account is suspended.</strong> New orders and API requests are blocked
-              until it is reinstated.
-            </p>
-            @if (merchant.decisionReason) {
-              <p>Reason: {{ merchant.decisionReason }}</p>
-            }
-            <p class="small">Contact SwiftDrop support if you think this is a mistake.</p>
+          <div class="alert alert--warning">
+            <div class="stack stack-2">
+              <p>
+                <strong>Your account is suspended.</strong> New orders and API requests are blocked
+                until it is reinstated. Parcels already on the road are still delivered.
+              </p>
+              @if (merchant.decisionReason) {
+                <p>Reason given: {{ merchant.decisionReason }}</p>
+              }
+              <p class="small">
+                Contact SwiftDrop support at
+                <a href="mailto:hello@swiftdrop.lk">hello&#64;swiftdrop.lk</a> if you think this is a
+                mistake.
+              </p>
+            </div>
           </div>
         }
       }
 
       @if (merchant.status !== 'REJECTED') {
-        <div>
-          <button type="button" class="btn" [disabled]="refreshing()" (click)="refresh()">
-            {{ refreshing() ? 'Checking...' : 'Check status' }}
+        <div class="cluster">
+          <button
+            type="button"
+            class="btn btn-secondary"
+            [disabled]="refreshing()"
+            [attr.aria-busy]="refreshing() ? 'true' : null"
+            (click)="refresh()"
+          >
+            {{ refreshing() ? 'Checking…' : 'Check status' }}
           </button>
+          <a class="btn btn-ghost" routerLink="/profile">View business profile</a>
         </div>
       }
     </section>
 
     @if (merchant.status === 'REJECTED') {
-      <section class="card" aria-label="Edit and resubmit">
+      <section class="card" aria-labelledby="resubmit-heading">
+        <h2 id="resubmit-heading" class="status-card__name status-form__title">Correct your details</h2>
         <app-merchant-form
           submitLabel="Save and resubmit"
           [merchant]="merchant"

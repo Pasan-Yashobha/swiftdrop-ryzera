@@ -52,21 +52,29 @@ describe('OrderCreatePage', () => {
   function fillValidOrder(): void {
     type(field('Recipient name'), 'Nimali Perera');
     type(field('Recipient phone'), '+94 77 123 4567');
-    type(field('Pickup address'), '12 Galle Rd');
-    type(field('Pickup city'), 'Colombo');
-    type(field('Delivery address'), '45 Temple St');
-    type(field('Delivery city'), 'Kandy');
-    type(field('Delivery postal code'), '20000');
-    type(field('Weight (kg)'), '2.5');
+    type(field('Pick-up address'), '12 Galle Rd');
+    type(field('Pick-up city'), 'Colombo');
+    type(field('Drop-off address'), '45 Temple St');
+    type(field('Drop-off city'), 'Kandy');
+    type(field('Drop-off postal code'), '20000');
+    type(field('Weight'), '2.5');
     selectSize('SMALL');
-    type(field('Your reference'), 'ORDER-1001');
+    type(field('Reference'), 'ORDER-1001');
     harness.detectChanges();
   }
 
+  const sizeRadios = () =>
+    Array.from(root().querySelectorAll<HTMLInputElement>('input[type="radio"][formcontrolname="size"]'));
+  const typeRadios = () =>
+    Array.from(root().querySelectorAll<HTMLInputElement>('input[type="radio"][formcontrolname="sandbox"]'));
+
   function selectSize(value: string): void {
-    const select = query<HTMLSelectElement>(harness.fixture, 'select');
-    select.value = value;
-    select.dispatchEvent(new Event('change'));
+    sizeRadios()[['SMALL', 'MEDIUM', 'LARGE'].indexOf(value)].click();
+  }
+
+  /** Switches the order to a test (sandbox) order. */
+  function chooseTestOrder(): void {
+    typeRadios()[1].click();
   }
 
   function submit(): void {
@@ -88,25 +96,49 @@ describe('OrderCreatePage', () => {
     for (const label of [
       'Recipient name',
       'Recipient phone',
-      'Pickup address',
-      'Pickup city',
-      'Pickup postal code',
-      'Delivery address',
-      'Delivery city',
-      'Delivery postal code',
-      'Weight (kg)',
-      'Parcel description',
-      'Your reference',
-      'Notes for the courier',
+      'Pick-up address',
+      'Pick-up city',
+      'Pick-up postal code',
+      'Drop-off address',
+      'Drop-off city',
+      'Drop-off postal code',
+      'Weight',
+      'What is inside',
+      'Reference',
+      'Note for the rider',
     ]) {
-      expect(field(label)).withContext(label).toBeTruthy();
+      const input = field(label);
+      expect(input).withContext(label).toBeTruthy();
+      expect(input.placeholder).withContext(label).toMatch(/^e\.g\. /);
     }
-    const sizes = Array.from(root().querySelectorAll('select option')).map((o) =>
+    const sizes = Array.from(root().querySelectorAll('.create__choice .option__title')).map((o) =>
       o.textContent?.trim(),
     );
-    expect(sizes).toEqual(['Select a size', 'Small', 'Medium', 'Large']);
-    expect(query<HTMLInputElement>(harness.fixture, 'input[type="checkbox"]').checked).toBeFalse();
-    expect(root().textContent).toContain('no real parcel is created');
+    expect(sizes).toEqual(['Small', 'Medium', 'Large', 'Live order', 'Test order']);
+    expect(sizeRadios().some((radio) => radio.checked)).toBeFalse();
+    expect(typeRadios().map((radio) => radio.checked)).toEqual([true, false]);
+    expect(root().textContent).toContain('Nothing is collected or charged');
+  });
+
+  it('groups the form into named sections and uses the right keyboards', async () => {
+    await open();
+
+    expect(Array.from(root().querySelectorAll('fieldset.form-section > legend')).map((l) => l.textContent?.trim())).toEqual([
+      'Recipient',
+      'Pick-up',
+      'Drop-off',
+      'Parcel',
+      'Delivery options',
+      'Your reference',
+    ]);
+    expect(field('Recipient phone').type).toBe('tel');
+    expect(field('Recipient phone').inputMode).toBe('tel');
+    expect(field('Weight').inputMode).toBe('decimal');
+    expect(field('Drop-off postal code').inputMode).toBe('numeric');
+    expect(root().querySelector(`#${field('Recipient phone').getAttribute('aria-describedby')}`)?.textContent).toContain(
+      'Spaces are fine',
+    );
+    expect(root().textContent).toContain('Fields marked * are required.');
   });
 
   it('starts the pickup address as the business address', async () => {
@@ -118,9 +150,9 @@ describe('OrderCreatePage', () => {
 
     await open();
 
-    expect(field('Pickup address').value).toBe('9 Main St');
-    expect(field('Pickup city').value).toBe('Galle');
-    expect(field('Delivery address').value).toBe('');
+    expect(field('Pick-up address').value).toBe('9 Main St');
+    expect(field('Pick-up city').value).toBe('Galle');
+    expect(field('Drop-off address').value).toBe('');
   });
 
   it('shows what is missing and sends nothing when submitted empty', async () => {
@@ -129,13 +161,12 @@ describe('OrderCreatePage', () => {
     submit();
 
     http.expectNone((request) => request.url === CREATE_URL);
-    expect(errorFor('Recipient name')).toBe('Recipient name is required.');
-    expect(errorFor('Recipient phone')).toBe('Recipient phone is required.');
-    expect(errorFor('Weight (kg)')).toBe('Weight (kg) is required.');
-    expect(
-      root().querySelector('select')?.closest('.field')?.querySelector('.field__error')
-        ?.textContent,
-    ).toContain('Choose a parcel size.');
+    expect(errorFor('Recipient name')).toBe('Enter the name of the person who receives the parcel.');
+    expect(errorFor('Recipient phone')).toBe('Enter the recipient’s phone number.');
+    expect(errorFor('Drop-off city')).toBe('Enter the town or city we deliver to.');
+    expect(errorFor('Weight')).toBe('Enter the weight in kg, for example 1.5.');
+    expect(root().querySelector('#size-error')?.textContent).toContain('Choose a parcel size.');
+    expect(sizeRadios()[0].getAttribute('aria-invalid')).toBe('true');
     expect(document.activeElement).toBe(field('Recipient name'));
     expect(field('Recipient name').getAttribute('aria-invalid')).toBe('true');
   });
@@ -144,24 +175,26 @@ describe('OrderCreatePage', () => {
     await open();
 
     type(field('Recipient phone'), '12345');
-    type(field('Weight (kg)'), '2.555');
-    type(field('Your reference'), 'has space');
-    type(field('Notes for the courier'), 'tab\there');
+    type(field('Weight'), '2.555');
+    type(field('Reference'), 'has space');
+    type(field('Note for the rider'), 'tab\there');
     harness.detectChanges();
 
     expect(errorFor('Recipient phone')).toBe(
-      'Enter a phone number with 9 to 15 digits, for example +94771234567.',
+      'Enter 9 to 15 digits, for example 077 123 4567 or +94 77 123 4567.',
     );
-    expect(errorFor('Weight (kg)')).toBe('Use at most 2 decimal places, for example 2.25.');
-    expect(errorFor('Your reference')).toBe('Use only letters, numbers and . _ : / # -');
-    expect(errorFor('Notes for the courier')).toBe(
-      'Notes for the courier contains characters that are not allowed.',
+    expect(errorFor('Weight')).toBe('Use at most 2 decimal places, for example 2.25.');
+    expect(errorFor('Reference')).toBe('Use only letters, numbers and . _ : / # -');
+    expect(errorFor('Note for the rider')).toBe(
+      'Note for the rider contains characters that are not allowed.',
     );
 
-    type(field('Weight (kg)'), '51');
+    type(field('Weight'), '51');
     type(field('Recipient name'), 'x'.repeat(121));
     harness.detectChanges();
-    expect(errorFor('Weight (kg)')).toBe('Weight (kg) must be at most 50.');
+    expect(errorFor('Weight')).toBe(
+      'We carry parcels up to 50 kg. Split heavier shipments into several orders.',
+    );
     expect(errorFor('Recipient name')).toBe('Recipient name must be at most 120 characters.');
   });
 
@@ -191,17 +224,18 @@ describe('OrderCreatePage', () => {
     fillValidOrder();
 
     submit();
-    const button = buttonByText(harness.fixture, 'Creating order...');
+    const button = buttonByText(harness.fixture, 'Creating order…');
     submit();
 
     expect(button.disabled).toBeTrue();
+    expect(button.getAttribute('aria-busy')).toBe('true');
     const request = createRequest();
     request.flush(anOrder());
     harness.detectChanges();
     http.expectNone((r) => r.url === CREATE_URL);
   });
 
-  it('shows the tracking number with copy buttons, the tracking link and next actions on success', async () => {
+  it('shows the tracking number with copy buttons and next actions on success, without printing the link', async () => {
     await open();
     fillValidOrder();
     submit();
@@ -210,15 +244,14 @@ describe('OrderCreatePage', () => {
     harness.detectChanges();
 
     expect(root().querySelector('form')).toBeNull();
-    expect(root().querySelector('h2')?.textContent).toBe('Order created');
+    expect(root().querySelector('h2')?.textContent?.trim()).toBe('Order created');
     expect(document.activeElement).toBe(root().querySelector('#created-heading'));
-    expect(root().querySelector('.mono')?.textContent).toBe('SD24000123');
+    expect(root().querySelector('.create-done .ref')?.textContent).toBe('SD24000123');
     expect(
       Array.from(root().querySelectorAll('app-copy-button')).map((b) => b.textContent?.trim()),
-    ).toEqual(['Copy number', 'Copy link']);
-    const link = query<HTMLAnchorElement>(harness.fixture, 'dd a');
-    expect(link.href).toBe('http://localhost:4200/track/SD24000123');
-    expect(link.rel).toContain('noopener');
+    ).toEqual(['Copy number', 'Copy tracking link']);
+    expect(root().textContent).not.toContain('localhost');
+    expect(root().querySelectorAll('h1').length).toBe(1);
     expect(root().textContent).toContain('LKR 450.00');
     expect(buttonByText(harness.fixture, 'Create another order')).toBeTruthy();
     expect(
@@ -229,26 +262,27 @@ describe('OrderCreatePage', () => {
   it('starts a clean form for another order and keeps the chosen environment', async () => {
     await open();
     fillValidOrder();
-    query<HTMLInputElement>(harness.fixture, 'input[type="checkbox"]').click();
+    chooseTestOrder();
     submit();
     createRequest().flush(anOrder({ sandbox: true }), { status: 201, statusText: 'Created' });
     harness.detectChanges();
-    expect(root().textContent).toContain('This is a sandbox order');
+    expect(root().textContent).toContain('This is a test order');
 
     buttonByText(harness.fixture, 'Create another order').click();
     harness.detectChanges();
 
     expect(field('Recipient name').value).toBe('');
-    expect(field('Weight (kg)').value).toBe('');
-    expect(query<HTMLInputElement>(harness.fixture, 'input[type="checkbox"]').checked).toBeTrue();
+    expect(field('Weight').value).toBe('');
+    expect(typeRadios()[1].checked).toBeTrue();
     expect(errorFor('Recipient name')).toBeUndefined();
+    expect(root().querySelector('#size-error')).toBeNull();
   });
 
   describe('environment', () => {
-    it('creates a sandbox order when the switch is on', async () => {
+    it('creates a sandbox order when "Test order" is chosen', async () => {
       await open();
       fillValidOrder();
-      query<HTMLInputElement>(harness.fixture, 'input[type="checkbox"]').click();
+      chooseTestOrder();
 
       submit();
 
@@ -260,7 +294,7 @@ describe('OrderCreatePage', () => {
     it('opens in sandbox mode when the link asks for it', async () => {
       await open('/orders/new?sandbox=true');
 
-      expect(query<HTMLInputElement>(harness.fixture, 'input[type="checkbox"]').checked).toBeTrue();
+      expect(typeRadios()[1].checked).toBeTrue();
     });
   });
 
@@ -310,7 +344,7 @@ describe('OrderCreatePage', () => {
       const first = createRequest();
       failWith(first, 503, 'PARCEL_SERVICE_UNAVAILABLE');
 
-      type(field('Delivery city'), 'Galle');
+      type(field('Drop-off city'), 'Galle');
       submit();
       const second = createRequest();
 
@@ -327,7 +361,7 @@ describe('OrderCreatePage', () => {
       const first = createRequest();
       failWith(first, 503, 'PARCEL_SERVICE_UNAVAILABLE');
 
-      query<HTMLInputElement>(harness.fixture, 'input[type="checkbox"]').click();
+      chooseTestOrder();
       submit();
       const second = createRequest();
 
@@ -370,16 +404,16 @@ describe('OrderCreatePage', () => {
       );
       harness.detectChanges();
 
-      expect(errorFor('Your reference')).toBe(
+      expect(errorFor('Reference')).toBe(
         'You already have an order with this reference. Use a different reference or leave it empty.',
       );
-      expect(document.activeElement).toBe(field('Your reference'));
+      expect(document.activeElement).toBe(field('Reference'));
       expect(root().querySelector('[role="alert"]')?.textContent).toContain('different reference');
       expect(buttonByText(harness.fixture, 'Create order').disabled).toBeFalse();
 
-      type(field('Your reference'), 'ORDER-1002');
+      type(field('Reference'), 'ORDER-1002');
       harness.detectChanges();
-      expect(errorFor('Your reference')).toBeUndefined();
+      expect(errorFor('Reference')).toBeUndefined();
     });
 
     it('explains a rejected parcel without offering a blind retry', async () => {
@@ -418,24 +452,30 @@ describe('OrderCreatePage', () => {
       );
       harness.detectChanges();
 
-      expect(errorFor('Delivery city')).toBe('is outside the delivery area');
+      expect(errorFor('Drop-off city')).toBe('is outside the delivery area');
       const alert = root().querySelector('[role="alert"]');
       expect(alert?.textContent).toContain('Fix the highlighted fields');
-      expect(alert?.querySelector('li')?.textContent).toBe('somethingElse: is odd');
+      expect(alert?.querySelector('li')?.textContent).toBe('Something else: is odd');
+      expect(document.activeElement).toBe(field('Drop-off city'));
     });
 
-    it('shows the support reference of a failure', async () => {
+    it('keeps the support reference in a closed Technical details disclosure, cut to 8 characters', async () => {
       await open();
       fillValidOrder();
       submit();
 
       createRequest().flush(
-        { code: 'INTERNAL_ERROR', message: 'x', correlationId: 'corr-123' },
+        { code: 'INTERNAL_ERROR', message: 'x', correlationId: '9f8e7d6c-1111-2222-3333-444455556666' },
         { status: 500, statusText: 'Server Error' },
       );
       harness.detectChanges();
 
-      expect(root().querySelector('[role="alert"]')?.textContent).toContain('corr-123');
+      const alert = root().querySelector('[role="alert"]') as HTMLElement;
+      const details = alert.querySelector('details') as HTMLDetailsElement;
+      expect(details.open).toBeFalse();
+      expect(details.querySelector('.ref')?.textContent).toBe('9f8e7d6c');
+      expect(alert.textContent).not.toContain('1111-2222');
+      expect(document.activeElement).toBe(alert);
     });
   });
 });

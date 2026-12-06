@@ -1,34 +1,25 @@
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 
-/** Inline loading indicator with a visible, screen-reader-announced label. */
+/** Inline loading indicator with a visible, screen-reader-announced label (shared `.spinner` ring). */
 @Component({
   selector: 'app-spinner',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <span class="spinner" role="status">
-      <span class="spinner__ring" aria-hidden="true"></span>
+    <span class="loading" role="status">
+      <span class="spinner" aria-hidden="true"></span>
       <span>{{ label() }}</span>
     </span>
   `,
   styles: `
-    .spinner {
+    .loading {
       display: inline-flex;
       align-items: center;
-      gap: var(--space-2);
+      gap: var(--space-3);
       color: var(--color-text-muted);
+      font-size: var(--text-sm);
     }
-    .spinner__ring {
-      width: 1.25rem;
-      height: 1.25rem;
-      border: 3px solid var(--color-border);
-      border-top-color: var(--color-primary);
-      border-radius: 50%;
-      animation: spin 0.8s linear infinite;
-    }
-    @keyframes spin {
-      to {
-        transform: rotate(360deg);
-      }
+    .spinner {
+      color: var(--sd-red);
     }
   `,
 })

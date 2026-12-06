@@ -18,9 +18,14 @@ export interface ReasonOptions {
   confirmLabel: string;
   /** Longest reason the API accepts. Defaults to 500. */
   maxLength?: number;
+  /** Example text shown in the empty box. */
+  placeholder?: string;
+  /** Who reads the reason or why it is asked, shown under the box before the length rule. */
+  hint?: string;
 }
 
 const DEFAULT_MAX_LENGTH = 500;
+const DEFAULT_PLACEHOLDER = 'e.g. The business registration number could not be verified.';
 
 let nextDialogId = 0;
 
@@ -34,28 +39,49 @@ let nextDialogId = 0;
   imports: [ReactiveFormsModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <dialog #dialog class="dialog" [attr.aria-labelledby]="titleId" (close)="onClosed()">
+    <dialog
+      #dialog
+      class="dialog dialog--sections"
+      [attr.aria-labelledby]="titleId"
+      (close)="onClosed()"
+    >
       @if (options(); as o) {
-        <h2 [id]="titleId">{{ o.title }}</h2>
-        <p class="dialog__message">{{ o.message }}</p>
         <form class="reason" (submit)="onSubmit($event)" novalidate>
-          <label [for]="reasonId">
-            {{ o.label }} <span aria-hidden="true">*</span
-            ><span class="visually-hidden">(required)</span>
-          </label>
-          <textarea
-            #reason
-            [id]="reasonId"
-            rows="3"
-            [formControl]="reasonControl"
-            [attr.maxlength]="o.maxLength ?? defaultMaxLength"
-            [attr.aria-invalid]="showError() ? 'true' : null"
-            [attr.aria-describedby]="showError() ? errorId : null"
-          ></textarea>
-          @if (showError()) {
-            <p class="reason__error small" [id]="errorId">{{ o.label }} is required.</p>
-          }
-          <div class="dialog__actions">
+          <div class="dialog__head">
+            <h2 [id]="titleId">{{ o.title }}</h2>
+          </div>
+          <div class="dialog__body">
+            <p class="dialog__message">{{ o.message }}</p>
+            <div class="field">
+              <label class="field__label" [for]="reasonId">
+                {{ o.label }}
+                <span class="field__req" aria-hidden="true">*</span
+                ><span class="visually-hidden">(required)</span>
+              </label>
+              <textarea
+                #reason
+                class="input"
+                [id]="reasonId"
+                rows="4"
+                required
+                [formControl]="reasonControl"
+                [attr.placeholder]="o.placeholder ?? defaultPlaceholder"
+                [attr.maxlength]="maxLength()"
+                [attr.aria-invalid]="showError() ? 'true' : null"
+                [attr.aria-describedby]="showError() ? hintId + ' ' + errorId : hintId"
+              ></textarea>
+              <p class="field__hint" [id]="hintId">
+                @if (o.hint) {
+                  {{ o.hint }}
+                }
+                Up to {{ maxLength() }} characters.
+              </p>
+              @if (showError()) {
+                <p class="field__error" [id]="errorId">{{ o.label }} is required.</p>
+              }
+            </div>
+          </div>
+          <div class="dialog__foot">
             <button type="button" class="btn btn-ghost" (click)="answer(null)">Cancel</button>
             <button type="submit" class="btn btn-danger">{{ o.confirmLabel }}</button>
           </div>
@@ -68,22 +94,19 @@ let nextDialogId = 0;
     .reason {
       display: flex;
       flex-direction: column;
-      gap: var(--space-2);
-    }
-    .reason__error {
-      margin: 0;
-      color: var(--tone-danger-fg);
-      font-weight: 600;
+      min-height: 0;
     }
   `,
 })
 export class ReasonDialog {
   protected readonly titleId = `reason-dialog-title-${nextDialogId}`;
   protected readonly reasonId = `reason-dialog-reason-${nextDialogId}`;
+  protected readonly hintId = `reason-dialog-hint-${nextDialogId}`;
   protected readonly errorId = `reason-dialog-error-${nextDialogId++}`;
-  protected readonly defaultMaxLength = DEFAULT_MAX_LENGTH;
+  protected readonly defaultPlaceholder = DEFAULT_PLACEHOLDER;
   protected readonly options = signal<ReasonOptions | null>(null);
   protected readonly showError = signal(false);
+  protected readonly maxLength = signal(DEFAULT_MAX_LENGTH);
   protected readonly reasonControl = new FormControl('', {
     nonNullable: true,
     validators: [notBlank, Validators.maxLength(DEFAULT_MAX_LENGTH)],
@@ -99,10 +122,8 @@ export class ReasonDialog {
     this.settle(null);
     this.options.set(options);
     this.showError.set(false);
-    this.reasonControl.setValidators([
-      notBlank,
-      Validators.maxLength(options.maxLength ?? DEFAULT_MAX_LENGTH),
-    ]);
+    this.maxLength.set(options.maxLength ?? DEFAULT_MAX_LENGTH);
+    this.reasonControl.setValidators([notBlank, Validators.maxLength(this.maxLength())]);
     this.reasonControl.reset('');
     // Render the content first so the text box exists and can take focus.
     this.changeDetector.detectChanges();

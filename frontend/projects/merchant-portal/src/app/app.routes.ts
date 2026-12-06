@@ -39,18 +39,26 @@ export const routes: Routes = [
       import('./features/auth/reset-password.page').then((m) => m.ResetPasswordPage),
   },
 
-  // Dedicated landing hub for non-merchant roles (Customer, Courier, Admin, Dispatcher)
+  // Identity sends the browser here after a Google sign-in; the page restores the session and moves on.
+  {
+    path: 'auth/callback',
+    title: 'Signing in',
+    loadComponent: () =>
+      import('./features/auth/oauth-callback.page').then((m) => m.OAuthCallbackPage),
+  },
+
+  // Home for the roles that have no merchant account (customer, courier, administrator, dispatcher).
   {
     path: 'welcome',
-    title: 'Welcome to SwiftDrop',
+    title: 'Home',
     canActivate: [userAuthGuard],
     loadComponent: () => import('./features/welcome/welcome.page').then((m) => m.WelcomePage),
   },
 
-  // Dispatcher Console (Member 6)
+  // Dispatch console for administrators and dispatchers.
   {
     path: 'admin/dispatch',
-    title: 'Dispatcher Console',
+    title: 'Dispatch',
     canActivate: [roleGuard('ADMIN', 'DISPATCHER')],
     loadComponent: () =>
       import('./features/dispatch/dispatch-console.page').then((m) => m.DispatchConsolePage),
@@ -61,7 +69,7 @@ export const routes: Routes = [
     pathMatch: 'full',
   },
 
-  // Fee estimate, receipts and invoices (Member 5). Admin pricing and documents are in the admin console.
+  // Fee estimate, receipts and invoices. Pricing and document administration live in the admin console.
   {
     path: 'estimate',
     title: 'Fee estimate',
@@ -81,7 +89,7 @@ export const routes: Routes = [
     loadComponent: () => import('./features/documents/invoices.page').then((m) => m.InvoicesPage),
   },
 
-  // Public parcel tracking (Member 8): anyone with a tracking number, no sign-in, full-screen layout.
+  // Public parcel tracking: anyone with a tracking number, no sign-in needed.
   {
     path: 'track',
     title: 'Track a parcel',
@@ -93,10 +101,10 @@ export const routes: Routes = [
     loadComponent: () => import('./features/tracking/track.page').then((m) => m.TrackPage),
   },
 
-  // Courier PWA (Member 7): Mobile-first Route Board for couriers on duty
+  // Route board for couriers on duty, built for phones.
   {
     path: 'courier',
-    title: 'Courier Route Board',
+    title: 'Route board',
     canActivate: [roleGuard('COURIER', 'ADMIN')],
     loadComponent: () =>
       import('./features/courier/courier-pwa.page').then((m) => m.CourierPwaPage),

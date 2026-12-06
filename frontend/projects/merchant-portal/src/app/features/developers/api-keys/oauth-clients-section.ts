@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -21,11 +20,12 @@ import {
 } from '../../../core/models/credential.model';
 import { focusFirstInvalid } from '../../../shared/forms/focus-first-invalid';
 import { noControlCharacters, notBlank } from '../../../shared/forms/validators';
-import { RelativeTimePipe } from '../../../shared/pipes/relative-time.pipe';
+import { WhenPipe } from '../../../shared/pipes/when.pipe';
 import { ConfirmDialog } from '../../../shared/ui/confirm-dialog/confirm-dialog';
 import { CopyButton } from '../../../shared/ui/copy-button/copy-button';
 import { EmptyState } from '../../../shared/ui/empty-state/empty-state';
 import { FieldControl, FormField } from '../../../shared/ui/form-field/form-field';
+import { Icon } from '../../../shared/ui/icon/icon';
 import { SecretOnceDialog } from '../../../shared/ui/secret-once-dialog/secret-once-dialog';
 import { Skeleton } from '../../../shared/ui/spinner/skeleton';
 import { StatusBadge } from '../../../shared/ui/status-badge/status-badge';
@@ -34,29 +34,37 @@ import { focusAfterRender } from '../../../shared/util/focus';
 import { DeveloperError } from '../shared/developer-error';
 import { countActive, MAX_ACTIVE_CREDENTIALS } from './credential-format';
 import { EnvironmentBadge } from './environment-badge';
+import { ENVIRONMENT_OPTIONS } from './environment-options';
 
-const ENVIRONMENT_EXPLANATIONS: Readonly<Record<CredentialEnvironment, string>> = {
-  TEST: 'Sandbox: tokens from this client create simulated orders only.',
-  LIVE: 'Production: tokens from this client create real parcels.',
-};
+export interface ScopeDescription {
+  /** What the scope allows, in words, for example "Create orders". */
+  title: string;
+  text: string;
+}
 
-const SCOPE_DESCRIPTIONS: Readonly<Record<OAuthScope, string>> = {
-  'orders:write': 'Create orders and advance sandbox orders',
-  'orders:read': 'Read and list orders',
+export const SCOPE_DESCRIPTIONS: Readonly<Record<OAuthScope, ScopeDescription>> = {
+  'orders:write': {
+    title: 'Create orders',
+    text: 'Book deliveries, and move test orders along with the sandbox endpoint.',
+  },
+  'orders:read': {
+    title: 'Read orders',
+    text: 'Look up one order or list your orders and their status.',
+  },
 };
 
 /** Lists, creates, rotates and revokes OAuth2 client-credentials clients. The client secret is shown once. */
 @Component({
   selector: 'app-oauth-clients-section',
   imports: [
-    DatePipe,
     ReactiveFormsModule,
-    RelativeTimePipe,
+    WhenPipe,
     ConfirmDialog,
     CopyButton,
     EmptyState,
     FormField,
     FieldControl,
+    Icon,
     SecretOnceDialog,
     Skeleton,
     StatusBadge,
@@ -65,30 +73,14 @@ const SCOPE_DESCRIPTIONS: Readonly<Record<OAuthScope, string>> = {
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './oauth-clients-section.html',
-  styles: `
-    .scopes {
-      display: flex;
-      flex-direction: column;
-      gap: var(--space-2);
-      margin: 0;
-      padding: 0;
-      border: 0;
-    }
-    .scopes legend {
-      padding: 0;
-      font-weight: 600;
-    }
-    .scopes__error {
-      color: var(--tone-danger-fg);
-      font-weight: 600;
-    }
-  `,
+  styleUrls: ['../shared/developers.css', './credentials.css', '../../../shared/ui/dialog.css'],
 })
 export class OAuthClientsSection {
   protected readonly maxActive = MAX_ACTIVE_CREDENTIALS;
+  protected readonly environments = ENVIRONMENT_OPTIONS;
   protected readonly scopeOptions = OAUTH_SCOPES.map((scope) => ({
     value: scope,
-    description: SCOPE_DESCRIPTIONS[scope],
+    ...SCOPE_DESCRIPTIONS[scope],
   }));
   protected readonly clients = signal<OAuthClient[] | null>(null);
   protected readonly loadError = signal<AppError | null>(null);
@@ -110,12 +102,6 @@ export class OAuthClientsSection {
     }),
   });
 
-  private readonly selectedEnvironment = toSignal(this.form.controls.environment.valueChanges, {
-    initialValue: this.form.controls.environment.value,
-  });
-  protected readonly environmentExplanation = computed(
-    () => ENVIRONMENT_EXPLANATIONS[this.selectedEnvironment()],
-  );
   private readonly selectedScopes = toSignal(this.form.controls.scopes.valueChanges, {
     initialValue: this.form.controls.scopes.value,
   });
@@ -124,14 +110,41 @@ export class OAuthClientsSection {
 
   private readonly api = inject(CredentialApi);
   private readonly toasts = inject(ToastService);
-  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
   private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
+  private readonly createDialog = viewChild.required<ElementRef<HTMLDialogElement>>('createDialog');
+  private readonly nameInput = viewChild<ElementRef<HTMLInputElement>>('nameInput');
   private readonly secretDialog = viewChild.required(SecretOnceDialog);
   private readonly confirmDialog = viewChild.required(ConfirmDialog);
 
   constructor() {
     this.load();
+  }
+
+  /** Scopes in words for the list, for example "Create orders, Read orders". */
+  protected scopeTitles(scopes: readonly OAuthScope[]): string[] {
+    return OAUTH_SCOPES.filter((scope) => scopes.includes(scope)).map(
+      (scope) => SCOPE_DESCRIPTIONS[scope].title,
+    );
+  }
+
+  /** Opens the create dialog with an empty name and both scopes; the environment is kept from last time. */
+  protected openCreate(): void {
+    this.createError.set(null);
+    this.form.reset({
+      label: '',
+      environment: this.form.controls.environment.value,
+      scopes: [...OAUTH_SCOPES],
+    });
+    const dialog = this.createDialog().nativeElement;
+    if (!dialog.open) {
+      dialog.showModal();
+    }
+    this.nameInput()?.nativeElement.focus();
+  }
+
+  protected closeCreate(): void {
+    this.createDialog().nativeElement.close();
   }
 
   protected isScopeSelected(scope: OAuthScope): boolean {
@@ -160,7 +173,7 @@ export class OAuthClientsSection {
   protected create(): void {
     if (this.form.invalid) {
       this.form.markAllAsTouched();
-      focusFirstInvalid(this.host.nativeElement);
+      focusFirstInvalid(this.createDialog().nativeElement);
       return;
     }
     const { label, environment, scopes } = this.form.getRawValue();
@@ -170,12 +183,13 @@ export class OAuthClientsSection {
       next: (created) => {
         this.creating.set(false);
         this.form.reset({ label: '', environment, scopes: [...OAUTH_SCOPES] });
+        this.closeCreate();
         this.load();
         void this.secretDialog().reveal({
           title: 'OAuth client created',
           label: 'client secret',
           secret: created.clientSecret,
-          description: `Your client ID is ${created.clientId}. Use it together with this secret to request access tokens.`,
+          description: `Your client ID is ${created.clientId}. Use it with this secret to request access tokens. The client ID stays in the list; the secret is shown only here.`,
         });
       },
       error: (error: unknown) => {
@@ -189,7 +203,7 @@ export class OAuthClientsSection {
     const confirmed = await this.confirmDialog().ask({
       title: `Rotate the secret of "${client.label}"?`,
       message:
-        'The current secret stops working immediately, so update your server with the new secret straight away. Access tokens that were already issued stay valid until they expire.',
+        'The current secret stops working immediately: apps using it cannot request new tokens until you give them the new secret. Tokens they already have keep working until they expire, within the hour.',
       confirmLabel: 'Rotate secret',
     });
     if (!confirmed) {
@@ -204,7 +218,7 @@ export class OAuthClientsSection {
           title: 'Client secret rotated',
           label: 'client secret',
           secret: rotated.clientSecret,
-          description: 'The previous secret no longer works.',
+          description: 'The previous secret no longer works. Update your apps with this one now.',
         });
       },
       error: (error: unknown) => {
@@ -218,7 +232,7 @@ export class OAuthClientsSection {
     const confirmed = await this.confirmDialog().ask({
       title: `Revoke "${client.label}"?`,
       message:
-        'The client can no longer request tokens and its existing tokens stop working. This cannot be undone.',
+        'Apps using this client will stop working straight away: it can no longer request tokens and the tokens it already has are refused. This cannot be undone.',
       confirmLabel: 'Revoke client',
       danger: true,
     });

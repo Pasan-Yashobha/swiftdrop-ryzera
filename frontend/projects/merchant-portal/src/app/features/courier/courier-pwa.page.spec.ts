@@ -3,13 +3,14 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { NEVER, of } from 'rxjs';
 import { API_BASE_URL } from '../../core/config/app-config';
 import { AuthService } from '../../core/auth/auth.service';
 import { AuthApiService } from '../../core/auth/auth-api.service';
 import { authInterceptor } from '../../core/auth/auth.interceptor';
 import { errorInterceptor } from '../../core/http/error.interceptor';
 import { MerchantStore } from '../../core/merchant/merchant.store';
+import { TrackingApi } from '../../core/tracking/tracking.api';
 import { AssignedDeliveryResponse, DeliveryStatus, FAILURE_REASONS } from './courier.models';
 import { CourierPwaPage } from './courier-pwa.page';
 import { CourierService } from './courier.service';
@@ -61,6 +62,8 @@ describe('Courier live API integration', () => {
         { provide: AuthService, useValue: auth },
         { provide: AuthApiService, useValue: { isAuthUrl: () => false } },
         { provide: MerchantStore, useValue: { invalidate: jasmine.createSpy() } },
+        // Route lines come from public tracking; these specs cover the courier API only.
+        { provide: TrackingApi, useValue: { get: () => NEVER } },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(CourierPwaPage);
@@ -111,15 +114,16 @@ describe('Courier live API integration', () => {
     detectChanges();
     const text = fixture.nativeElement.textContent;
     expect(text).toContain('SD-123');
-    expect(text).toContain('Recipient and address details are not provided');
+    expect(text).toContain("The recipient's name and address are on the parcel label.");
     expect(text).not.toContain('Temple Rd');
-    expect(fixture.nativeElement.querySelectorAll('.stop-row').length).toBe(1);
+    expect(fixture.nativeElement.querySelectorAll('.board__stop').length).toBe(1);
+    expect(text).not.toContain('parcel-1');
     expect(page.receivedBy()).toBe('');
   });
 
   it('shows a real empty state and refresh, without a sample route', () => {
     load([]);
-    expect(fixture.nativeElement.textContent).toContain('No Deliveries Assigned');
+    expect(fixture.nativeElement.textContent).toContain('No parcels on your route today');
     expect(fixture.nativeElement.textContent).not.toContain('Load Sample');
     page.reload();
     http.expectOne(url + '/today').flush([delivery()]);
@@ -129,7 +133,7 @@ describe('Courier live API integration', () => {
   it('shows loading errors and can retry', () => {
     detectChanges();
     http.expectOne(url + '/today').error(new ProgressEvent('offline'));
-    expect(service.error()).toContain('Cannot reach Courier');
+    expect(service.error()).toContain('could not reach SwiftDrop');
     page.reload();
     http.expectOne(url + '/today').flush([]);
     expect(service.error()).toBeNull();
@@ -174,7 +178,7 @@ describe('Courier live API integration', () => {
     page.markStatusAction('PICKED_UP');
     http.expectOne(url + '/parcel-1/status').flush(null, { status: 204, statusText: 'No Content' });
     expect(service.selectedStop()?.status).toBe('ASSIGNED');
-    expect(service.notice()).toContain('accepted');
+    expect(service.notice()).toContain('Saved');
     refresh('IN_TRANSIT');
     expect(service.selectedStop()?.status).toBe('IN_TRANSIT');
   });
@@ -239,7 +243,7 @@ describe('Courier live API integration', () => {
       selectPhoto();
       page.receivedBy.set(name);
       page.markDeliveredAction();
-      expect(page.formError()).toContain('recipient name');
+      expect(page.formError()).toContain('name of the person');
       http.expectNone(url + '/parcel-1/status');
     });
   }
@@ -296,15 +300,15 @@ describe('Courier live API integration', () => {
     for (const code of ['', 'RESCHEDULE']) {
       page.failureReason.set(code);
       page.markFailedAction();
-      expect(page.formError()).toContain('supported failure reason');
+      expect(page.formError()).toContain('Choose what happened');
     }
     http.expectNone(url + '/parcel-1/status');
   });
 
   for (const [status, expected] of [
-    [403, 'Access denied'],
-    [409, 'transition was rejected'],
-    [503, 'Courier or Parcel'],
+    [403, 'no longer on your route'],
+    [409, 'no longer possible'],
+    [503, 'could not confirm this update'],
   ] as const) {
     it('reports API ' + status + ' without false success and requires refresh', () => {
       load();
@@ -332,7 +336,7 @@ describe('Courier live API integration', () => {
     load();
     submitProof();
     http.expectOne(url + '/parcel-1/status').error(new ProgressEvent('offline'));
-    expect(service.actionError()).toContain('outcome is unknown');
+    expect(service.actionError()).toContain('do not know whether the update was saved');
     expect(service.needsRefresh()).toBeTrue();
     expect(service.notice()).toBeNull();
     http.expectNone(url + '/parcel-1/status');
@@ -343,7 +347,7 @@ describe('Courier live API integration', () => {
     submitProof();
     http.expectOne(url + '/parcel-1/status').flush(response('DELIVERED'));
     http.expectOne(url + '/today').error(new ProgressEvent('offline'));
-    expect(service.actionError()).toContain('Update accepted');
+    expect(service.actionError()).toContain('update was saved');
     expect(service.needsRefresh()).toBeTrue();
     expect(service.selectedStop()?.status).toBe('OUT_FOR_DELIVERY');
     expect(page.proofPhoto()).toBeNull();
@@ -357,7 +361,7 @@ describe('Courier live API integration', () => {
     page.markDeliveredAction();
     service.updateStatus('parcel-1', { status: 'DELIVERED' }).subscribe();
     http.expectNone(url + '/parcel-1/status');
-    expect(service.actionError()).toContain('unavailable');
+    expect(service.actionError()).toContain('not possible');
   });
 
   it('clears a proof draft on manual refresh so it cannot move to another assignment', () => {
@@ -394,9 +398,8 @@ describe('Courier live API integration', () => {
 
   it('labels results as today only and provides no invented history endpoint', () => {
     load([delivery('DELIVERED')]);
-    page.setTab('history');
-    detectChanges();
-    expect(fixture.nativeElement.textContent).toContain("TODAY'S RESULTS");
+    expect(fixture.nativeElement.textContent).toContain("Today's results");
+    expect(fixture.nativeElement.textContent).toContain('1 of 1 stop done');
     expect(service.historyStops().length).toBe(1);
     http.expectNone(url + '/history');
   });
@@ -406,7 +409,7 @@ describe('Courier live API integration', () => {
     submitProof();
     detectChanges();
     expect(
-      fixture.nativeElement.querySelector('.proof-section .btn-hivis-primary').disabled,
+      fixture.nativeElement.querySelector('.board__deliver').disabled,
     ).toBeTrue();
     http.expectOne(url + '/parcel-1/status').flush(response('DELIVERED'));
     refresh('DELIVERED');
@@ -424,7 +427,8 @@ describe('Courier live API integration', () => {
     http.expectOne(url + '/today').flush([]);
     fixture.detectChanges();
     expect(service.available()).toBeFalse();
-    expect(fixture.nativeElement.textContent).toContain('Unavailable');
+    expect(fixture.nativeElement.textContent).toContain('You are off duty');
+    expect(fixture.nativeElement.querySelector('[aria-labelledby="duty-title"]').getAttribute('aria-checked')).toBe('false');
   });
 
   it('saves exact boolean availability and waits for the refreshed state', () => {
@@ -443,7 +447,7 @@ describe('Courier live API integration', () => {
     http.expectOne(profileUrl).flush({ isAvailable: false });
     expect(service.available()).toBeFalse();
     expect(service.availabilitySaving()).toBeFalse();
-    expect(service.availabilityNotice()).toContain('unavailable');
+    expect(service.availabilityNotice()).toBe('You are off duty.');
     expect(service.selectedStop()?.status).toBe('OUT_FOR_DELIVERY');
     expect(service.notice()).toBeNull();
   });
@@ -454,7 +458,7 @@ describe('Courier live API integration', () => {
     http.expectOne(profileUrl + '/availability').flush({ isAvailable: false });
     http.expectOne(profileUrl).flush({ isAvailable: true });
     expect(service.available()).toBeTrue();
-    expect(service.availabilityNotice()).toBe('Courier profile refreshed: available.');
+    expect(service.availabilityNotice()).toBe('You are on duty.');
   });
 
   it('suppresses unchanged availability and overlapping reads', () => {
@@ -497,7 +501,7 @@ describe('Courier live API integration', () => {
         { status: 400, statusText: 'Bad Request' },
       );
     expect(service.available()).toBeTrue();
-    expect(service.availabilityError()).toContain('available: Invalid value');
+    expect(service.availabilityError()).toContain('Available: Invalid value');
     expect(service.availabilityNotice()).toBeNull();
     expect(service.availabilitySaving()).toBeFalse();
     http.expectNone(profileUrl);
@@ -527,7 +531,7 @@ describe('Courier live API integration', () => {
     page.setAvailability(false);
     http.expectOne(profileUrl + '/availability').error(new ProgressEvent('offline'));
     expect(service.available()).toBeNull();
-    expect(service.availabilityError()).toContain('Reload availability');
+    expect(service.availabilityError()).toContain('Reload before');
     expect(service.availabilityNotice()).toBeNull();
     page.setAvailability(false);
     http.expectNone(profileUrl + '/availability');
@@ -539,7 +543,7 @@ describe('Courier live API integration', () => {
     http.expectOne(profileUrl + '/availability').flush({ isAvailable: false });
     http.expectOne(profileUrl).error(new ProgressEvent('offline'));
     expect(service.available()).toBeNull();
-    expect(service.availabilityError()).toContain('update accepted');
+    expect(service.availabilityError()).toContain('could not confirm it');
     expect(service.availabilityNotice()).toBeNull();
     expect(service.availabilitySaving()).toBeFalse();
     page.reloadAvailability();
@@ -580,13 +584,9 @@ describe('Courier live API integration', () => {
     load();
     expect(getPosition).not.toHaveBeenCalled();
     expect(watch).not.toHaveBeenCalled();
-    expect(fixture.nativeElement.textContent).toContain(
-      'Location permission has not been requested',
-    );
-    expect(fixture.nativeElement.textContent).toContain('Report my location');
-    expect(fixture.nativeElement.textContent).toContain(
-      'Dispatch synchronization is not yet connected',
-    );
+    expect(fixture.nativeElement.textContent).toContain('Share my location while I deliver');
+    expect(fixture.nativeElement.textContent).toContain('Off. Turn it on when you set out');
+    expect(page.sharingLocation()).toBeFalse();
     http.expectNone((r) => r.url.includes('/dev/') || r.url.includes('/location'));
   });
   it('does not request GPS permission until the user presses report', () => {
@@ -608,10 +608,10 @@ describe('Courier live API integration', () => {
     expect(req.request.body.lat).toBe(6.9);
     expect(req.request.body.lng).toBe(79.8);
     expect(req.request.body.courierId).toBeUndefined();
-    expect(page.locationNotice()).not.toContain('confirmed');
+    expect(page.locationNotice()).not.toContain('shared at');
     req.flush(null, { status: 204, statusText: 'No Content' });
     expect(page.locationBusy()).toBeFalse();
-    expect(page.locationNotice()).toContain('confirmed');
+    expect(page.locationNotice()).toContain('Location shared at');
     page.reportLocation();
     expect(gps).toHaveBeenCalledTimes(1);
     expect(page.locationError()).toContain('10 seconds');
@@ -664,13 +664,13 @@ describe('Courier live API integration', () => {
     http.expectOne('/api/v1/courier/location').flush(null, { status: 401, statusText: 'Unauthorized' });
     expect(page.locationBusy()).toBeFalse();
     expect(page.locationNotice()).toBe('');
-    expect(page.locationError()).toContain('Sign in');
+    expect(page.locationError()).toContain('Sign in again');
   });
 
   for (const [status, code, expected, blocksRetry] of [
-    [409, 'COURIER_MISMATCH', 'contact Dispatch', true],
-    [409, 'IDEMPOTENCY_KEY_IN_USE', 'outcome must be checked', true],
-    [422, 'IDEMPOTENCY_KEY_REUSED', 'do not bypass', true],
+    [409, 'COURIER_MISMATCH', 'assigned to another rider', true],
+    [409, 'IDEMPOTENCY_KEY_IN_USE', 'still being saved', true],
+    [422, 'IDEMPOTENCY_KEY_REUSED', 'different update saved', true],
     [422, 'PARCEL_REJECTED', 'Request data rejected', false],
   ] as const) {
     it(`handles Parcel ${code} without success or an automatic retry`, () => {
@@ -691,4 +691,86 @@ describe('Courier live API integration', () => {
     });
   }
 
+  describe('route board presentation', () => {
+    const uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
+    const row = (n: number, status: DeliveryStatus): AssignedDeliveryResponse => ({
+      ...delivery(status),
+      assignmentId: `a${n}`,
+      parcelId: `9b2f6a1c-0d4e-4f5a-8b6c-00000000000${n}`,
+      trackingNo: `SD-00${n}`,
+    });
+
+    it('selects the next open stop, lists it first and finished stops last, without ids or enum names', () => {
+      load([row(1, 'DELIVERED'), row(2, 'ASSIGNED'), row(3, 'PICKED_UP')]);
+      const el = fixture.nativeElement as HTMLElement;
+      const refs = [...el.querySelectorAll('.board__stop-ref')].map((n) => n.textContent?.trim());
+
+      expect(service.selectedStop()?.trackingNo).toBe('SD-002');
+      expect(refs).toEqual(['SD-002', 'SD-003', 'SD-001']);
+      expect(el.querySelector('.board__item--next')?.textContent).toContain('SD-002');
+      expect(page.progressText()).toBe('1 of 3 stops done');
+      expect(el.textContent).not.toMatch(uuid);
+      expect(el.textContent).not.toMatch(/[A-Z]+_[A-Z_]+/);
+    });
+
+    it('offers one plain primary action per status', () => {
+      load([row(1, 'ASSIGNED')]);
+      expect(page.primaryAction()).toBe('PICKED_UP');
+      expect(fixture.nativeElement.querySelector('.board__actions .btn-primary').textContent).toContain(
+        'Mark picked up',
+      );
+
+      page.reload();
+      http.expectOne(url + '/today').flush([row(1, 'PICKED_UP')]);
+      detectChanges();
+      expect(page.primaryAction()).toBe('OUT_FOR_DELIVERY');
+      expect(page.secondaryActions()).toEqual(['IN_TRANSIT']);
+      expect(fixture.nativeElement.querySelector('.board__actions .btn-primary').textContent).toContain(
+        'Start delivery',
+      );
+    });
+
+    it('lists the failure reasons as radio choices', () => {
+      load();
+      page.toggleFailedSection();
+      detectChanges();
+      const radios = fixture.nativeElement.querySelectorAll('input[type="radio"][name="failure-reason"]');
+      expect(radios.length).toBe(FAILURE_REASONS.length);
+      expect(fixture.nativeElement.textContent).toContain('Nobody was home');
+    });
+
+    it('shares the location every minute while the switch is on and stops when it is turned off', () => {
+      jasmine.clock().install();
+      jasmine.clock().mockDate(new Date('2026-12-05T08:00:00Z'));
+      try {
+        const gps = spyOn(navigator.geolocation, 'getCurrentPosition');
+        page.toggleLocationSharing();
+        expect(page.sharingLocation()).toBeTrue();
+        expect(gps).toHaveBeenCalledTimes(1);
+        gps.calls.mostRecent().args[0]({ coords: { latitude: 6.9, longitude: 79.8 }, timestamp: Date.now() } as GeolocationPosition);
+        http.expectOne('/api/v1/courier/location').flush(null, { status: 204, statusText: 'No Content' });
+
+        jasmine.clock().tick(60_000);
+        expect(gps).toHaveBeenCalledTimes(2);
+        gps.calls.mostRecent().args[0]({ coords: { latitude: 6.9, longitude: 79.8 }, timestamp: Date.now() } as GeolocationPosition);
+        http.expectOne('/api/v1/courier/location').flush(null, { status: 204, statusText: 'No Content' });
+
+        page.toggleLocationSharing();
+        jasmine.clock().tick(120_000);
+        expect(page.sharingLocation()).toBeFalse();
+        expect(gps).toHaveBeenCalledTimes(2);
+      } finally {
+        jasmine.clock().uninstall();
+      }
+    });
+
+    it('turns location sharing off when the browser blocks it', () => {
+      spyOn(navigator.geolocation, 'getCurrentPosition').and.callFake((_ok, failure) =>
+        failure!({ code: 1 } as GeolocationPositionError),
+      );
+      page.toggleLocationSharing();
+      expect(page.sharingLocation()).toBeFalse();
+      expect(page.locationError()).toContain('blocked');
+    });
+  });
 });

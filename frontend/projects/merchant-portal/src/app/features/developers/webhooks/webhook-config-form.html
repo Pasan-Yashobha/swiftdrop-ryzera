@@ -1,59 +1,90 @@
-<form class="stack" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+<form class="hook-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
   <app-developer-error [error]="submitError()" />
 
   <app-form-field
     label="Endpoint URL"
-    hint="A public address that starts with https://. SwiftDrop sends each event to it as a JSON POST."
+    hint="An address on your server that starts with https://. We send each event to it as a JSON POST request."
     [control]="form.controls.url"
     [messages]="{
-      required: 'Enter the URL that should receive events.',
-      httpsUrl: 'Enter a full https:// address without a username or password.',
-      maxlength: 'The URL can be at most 500 characters.',
+      required: 'Enter the address that should receive events, for example https://shop.example.com/swiftdrop/webhook.',
+      httpsUrl:
+        'Enter a full https:// address without a username or password, for example https://shop.example.com/swiftdrop/webhook.',
+      maxlength: 'The address can be at most 500 characters. Use a shorter path.',
     }"
   >
     <input
       appFieldControl
+      class="input"
       type="url"
+      inputmode="url"
       formControlName="url"
       autocomplete="off"
-      placeholder="https://shop.example.com/hooks/swiftdrop"
+      autocapitalize="off"
+      spellcheck="false"
+      placeholder="e.g. https://shop.example.com/swiftdrop/webhook"
     />
   </app-form-field>
 
-  <label class="checkbox">
+  <label class="checkbox hook-form__active">
     <input type="checkbox" formControlName="active" />
-    <span>Active: deliver events to this URL. Turn off to pause deliveries.</span>
+    <span class="hook-form__check-text">
+      <span>Active: send events to this address</span>
+      <small>Turn it off to pause deliveries without losing your settings.</small>
+    </span>
   </label>
 
-  <fieldset>
-    <legend>Events</legend>
-    <label class="checkbox">
-      <input type="checkbox" formControlName="allEvents" />
-      <span>All events, including any that SwiftDrop adds later</span>
-    </label>
-    <div class="events" role="group" aria-label="Specific events">
-      @for (type of eventTypes; track type) {
-        <label class="checkbox">
-          <input
-            #box
-            type="checkbox"
-            [checked]="isEventSelected(type)"
-            [disabled]="allEvents()"
-            (change)="toggleEvent(type, box.checked)"
-          />
-          <code>{{ type }}</code>
-        </label>
-      }
+  <fieldset class="hook-form__events">
+    <legend class="field__label">Events to receive</legend>
+    <div class="option-grid">
+      <label class="option">
+        <input type="radio" formControlName="allEvents" [value]="true" />
+        <span class="option__body">
+          <span class="option__title">All events</span>
+          <span class="option__text">Every change to your orders, including events we add later.</span>
+        </span>
+      </label>
+      <label class="option">
+        <input type="radio" formControlName="allEvents" [value]="false" />
+        <span class="option__body">
+          <span class="option__title">Only the events I choose</span>
+          <span class="option__text">Pick them from a list. Nothing else is sent.</span>
+        </span>
+      </label>
     </div>
+
+    @if (!allEvents()) {
+      <div class="events" role="group" aria-label="Events to send">
+        @for (event of events; track event.type) {
+          <label class="checkbox events__item">
+            <input
+              #box
+              type="checkbox"
+              [checked]="isEventSelected(event.type)"
+              (change)="toggleEvent(event.type, box.checked)"
+            />
+            <span class="hook-form__check-text">
+              <span>{{ event.title }}</span>
+              <small>{{ event.text }}</small>
+              <code class="events__code">{{ event.type }}</code>
+            </span>
+          </label>
+        }
+      </div>
+    }
     @if (form.touched && form.hasError('noEvents')) {
-      <p class="events-error small" role="alert">
-        Select at least one event, or choose all events.
+      <p class="events-error" role="alert">
+        Select at least one event, or choose All events.
       </p>
     }
   </fieldset>
 
   <div class="form-actions">
-    <button type="submit" class="btn btn-primary" [disabled]="busy()">
+    <button
+      type="submit"
+      class="btn btn-primary"
+      [disabled]="busy()"
+      [attr.aria-busy]="busy() ? 'true' : null"
+    >
       {{ busy() ? 'Saving...' : config() ? 'Save changes' : 'Save and create signing secret' }}
     </button>
   </div>

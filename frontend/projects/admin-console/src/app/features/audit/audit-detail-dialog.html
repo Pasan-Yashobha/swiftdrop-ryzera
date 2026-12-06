@@ -1,84 +1,67 @@
 <dialog
   #dialog
-  class="dialog dialog--wide"
+  class="dialog dialog--wide dialog--sections"
   aria-labelledby="audit-dialog-title"
   (close)="onClosed()"
 >
   @if (entry(); as e) {
-    <div class="detail__head">
-      <h2 id="audit-dialog-title">Audit record #{{ e.seq }}</h2>
-      <button type="button" class="btn btn-ghost btn-sm" (click)="close()">
-        Close <span class="visually-hidden">audit record details</span>
+    <div class="dialog__head">
+      <div class="dialog__title-block">
+        <p class="dialog__eyebrow">Audit record</p>
+        <h2 id="audit-dialog-title">{{ title() }}</h2>
+      </div>
+      <button type="button" class="icon-btn dialog__close" (click)="close()">
+        <svg class="icon" aria-hidden="true"><use href="img/icons.svg#x" /></svg>
+        <span class="visually-hidden">Close</span>
       </button>
     </div>
 
-    <dl class="details">
-      <dt>Action</dt>
-      <dd class="mono">{{ e.action }}</dd>
-      <dt>Happened</dt>
-      <dd>{{ e.occurredAt | date: 'medium' }}</dd>
-      <dt>Recorded</dt>
-      <dd>{{ e.recordedAt | date: 'medium' }}</dd>
-      <dt>Actor</dt>
-      <dd class="mono">
-        {{ e.actorId ?? '—' }}
-        @if (e.actorRole) {
-          <span class="muted small">({{ e.actorRole }})</span>
+    <div class="dialog__body">
+      <dl class="details audit-facts">
+        <dt>When</dt>
+        <dd>{{ dateTime(e.occurredAt) }}</dd>
+        @if (who(); as person) {
+          <dt>Who</dt>
+          <dd>
+            {{ person.name }}
+            @if (person.sub) {
+              <span class="audit-facts__sub">{{ person.sub }}</span>
+            }
+          </dd>
         }
-      </dd>
-      <dt>Entity</dt>
-      <dd class="mono">{{ e.entityType ?? '—' }} {{ e.entityId ?? '' }}</dd>
-      <dt>IP address</dt>
-      <dd class="mono">{{ e.ipAddress ?? '—' }}</dd>
-      <dt>Producer</dt>
-      <dd class="mono">{{ e.producer ?? '—' }}</dd>
-      <dt>Correlation id</dt>
-      <dd class="mono">{{ e.correlationId ?? '—' }}</dd>
-      <dt>Event id</dt>
-      <dd class="mono">{{ e.eventId }}</dd>
-    </dl>
-
-    <section class="stack detail__section" aria-labelledby="audit-details-title">
-      <h3 id="audit-details-title">Details</h3>
-      @if (details().length > 0) {
-        <div class="table-wrap">
-          <table class="table">
-            <caption class="visually-hidden">
-              Facts stored with the record (secrets and personal data are never stored)
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">Name</th>
-                <th scope="col">Value</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (item of details(); track item[0]) {
-                <tr>
-                  <th scope="row" class="mono">{{ item[0] }}</th>
-                  <td class="mono">{{ item[1] }}</td>
-                </tr>
-              }
-            </tbody>
-          </table>
-        </div>
-      } @else {
-        <p class="muted">No extra details were recorded.</p>
-      }
-    </section>
-
-    <section class="stack detail__section" aria-labelledby="audit-hash-title">
-      <h3 id="audit-hash-title">Hash chain</h3>
-      <p class="muted small">
-        Each record's hash covers the previous record's hash, so changing or removing any record breaks the
-        chain after it.
-      </p>
-      <dl class="details">
-        <dt>Previous hash</dt>
-        <dd class="mono hash">{{ e.prevHash }}</dd>
-        <dt>This record's hash</dt>
-        <dd class="mono hash">{{ e.rowHash }}</dd>
+        @if (subject(); as concerned) {
+          <dt>Concerning</dt>
+          <dd>
+            {{ concerned.name }}
+            @if (concerned.sub) {
+              <span class="audit-facts__sub">{{ concerned.sub }}</span>
+            }
+          </dd>
+        }
       </dl>
-    </section>
+
+      <section class="dialog__section" aria-labelledby="audit-details-title">
+        <h3 id="audit-details-title">Stored with the record</h3>
+        @if (facts().length > 0) {
+          <dl class="details audit-facts">
+            @for (fact of facts(); track fact.label) {
+              <dt>{{ fact.label }}</dt>
+              <dd>{{ fact.value }}</dd>
+            }
+          </dl>
+        } @else {
+          <p class="audit-facts__none">Nothing else was stored. Passwords and other personal data are never kept here.</p>
+        }
+      </section>
+
+      <app-technical-details
+        [items]="technical()"
+        intro="For support and integrity checks. Each record's hash covers the one before it, so changing or removing a record shows up in the check."
+      />
+    </div>
+
+    <div class="dialog__foot">
+      <button type="button" class="btn btn-secondary" (click)="close()">Close</button>
+    </div>
   }
 </dialog>

@@ -1,26 +1,138 @@
-.steps {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-  max-width: 46rem;
+:host {
+  display: block;
 }
 
-.dropzone {
-  display: flex;
-  flex-direction: column;
+/* Room under the last element for the floating "Ask SwiftDrop" button. */
+.bulk {
+  max-width: 60rem;
+  margin-inline: auto;
+  padding-bottom: calc(var(--space-8) + var(--space-5));
+}
+
+.bulk__back {
+  display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-6) var(--space-4);
-  border: 2px dashed var(--color-border-strong);
-  border-radius: var(--radius-md);
+  align-self: flex-start;
+  gap: var(--space-2);
+  min-height: 2.75rem;
+  margin-bottom: calc(var(--space-3) * -1);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  text-decoration: none;
+}
+
+.bulk__back:hover {
+  color: var(--sd-ink);
+  text-decoration: underline;
+}
+
+/* ---------- The three steps: a numbered rail on the left, content on the right ---------- */
+
+.bulk-steps {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bulk-step {
+  position: relative;
+  display: grid;
+  gap: var(--space-4);
+  padding: 0 0 var(--space-7) 3.25rem;
+}
+
+/* The line that joins one step to the next. */
+.bulk-step:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  top: 2.5rem;
+  bottom: var(--space-3);
+  left: 1.1875rem;
+  width: 1px;
+  background: var(--sd-line-strong);
+}
+
+.bulk-step__head {
+  display: flex;
+  align-items: center;
+  min-height: 2.5rem;
+}
+
+.bulk-step__number {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  background: var(--sd-ink);
+  color: var(--sd-white);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.bulk-step--done .bulk-step__number {
+  background: var(--sd-white);
+  box-shadow: inset 0 0 0 1px var(--sd-line-strong);
+  color: var(--color-text-muted);
+}
+
+.bulk-step__title {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 500;
+  letter-spacing: var(--tracking-tight);
+}
+
+.bulk-step__title:focus {
+  outline: none;
+}
+
+.bulk-step__body {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.bulk-step__body > p {
+  margin: 0;
+  max-width: 42rem;
+}
+
+.bulk-step__body .btn {
+  gap: var(--space-2);
+}
+
+@media (min-width: 48rem) {
+  .bulk-step {
+    padding-left: 4rem;
+  }
+}
+
+/* ---------- File picker ---------- */
+
+.dropzone {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  padding: var(--space-7) var(--space-4);
+  border: 1px dashed var(--sd-line-strong);
+  background: var(--sd-paper);
   text-align: center;
   cursor: pointer;
+  transition: border-color var(--dur-1) var(--ease), background-color var(--dur-1) var(--ease);
+}
+
+.dropzone app-icon {
+  color: var(--sd-muted-2);
 }
 
 .dropzone--active,
 .dropzone:hover {
-  border-color: var(--color-primary);
-  background: var(--tone-info-bg);
+  border-color: var(--sd-ink);
+  background: var(--sd-paper-2);
 }
 
 /* The real file input is visually hidden, so its focus ring is shown on the drop area. */
@@ -35,41 +147,57 @@
 }
 
 .dropzone__title {
-  font-weight: 600;
+  font-size: var(--text-lg);
+  font-weight: 500;
 }
 
-.selected {
+.dropzone__pick {
+  color: var(--color-link);
+  text-decoration: underline;
+}
+
+.bulk-step__body > .field__hint {
+  margin-top: calc(var(--space-2) * -1);
+}
+
+.bulk__selected {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  overflow-wrap: anywhere;
 }
+
+.bulk__hint {
+  margin: 0;
+}
+
+.bulk__actions {
+  gap: var(--space-4);
+}
+
+/* ---------- Result ---------- */
 
 .counts {
   display: grid;
-  gap: var(--space-4);
+  gap: var(--space-3);
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  max-width: 28rem;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.counts li {
-  display: flex;
-  flex-direction: column;
+.counts .kpi {
+  padding: var(--space-3) var(--space-4);
 }
 
-.counts__value {
-  font-size: var(--text-2xl);
-  font-weight: 700;
-  line-height: 1.2;
+.counts__bad {
+  border-top: 3px solid var(--tone-danger-fg);
 }
 
-.counts__value--success {
-  color: var(--tone-success-fg);
-}
-
-.counts__value--danger {
+.counts__bad .kpi__value {
   color: var(--tone-danger-fg);
 }

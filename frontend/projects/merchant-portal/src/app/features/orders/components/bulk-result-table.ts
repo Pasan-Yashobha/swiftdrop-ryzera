@@ -1,12 +1,12 @@
 import { ChangeDetectionStrategy, Component, computed, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { BulkRowResult } from '../../../core/models/order.model';
-import { StatusBadge } from '../../../shared/ui/status-badge/status-badge';
+import { describeRowError } from '../util/bulk-row-message';
 
-/** One line per file row: created (with a link to the order) or failed (with the reasons). */
+/** One line per file row: created (with a link to the order) or rejected (with the reasons in words). */
 @Component({
   selector: 'app-bulk-result-table',
-  imports: [RouterLink, StatusBadge],
+  imports: [RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './bulk-result-table.html',
   styleUrl: './bulk-result-table.css',
@@ -19,9 +19,10 @@ export class BulkResultTable {
     () => this.results().filter((result) => result.status === 'FAILED').length,
   );
   protected readonly visibleRows = computed(() =>
-    this.failedOnly()
+    (this.failedOnly()
       ? this.results().filter((result) => result.status === 'FAILED')
-      : this.results(),
+      : this.results()
+    ).map((result) => ({ ...result, messages: (result.errors ?? []).map(describeRowError) })),
   );
 
   protected setFailedOnly(event: Event): void {
