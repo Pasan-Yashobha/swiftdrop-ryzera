@@ -34,6 +34,14 @@ public class RoutesConfig {
                                       @Qualifier("credentialKeyResolver") KeyResolver credentialKey) {
         RouteLocatorBuilder.Builder routes = builder.routes()
                 // ---- Identity (Member 2) ----
+                // "Which sign-in buttons to show": a harmless public GET that every sign-in and sign-up page makes. It has
+                // the public limiter, so page views do not use up the strict per-IP budget (10 per minute) of the real
+                // sign-in calls, which would lock out people who share one address (a classroom, an office). Listed before
+                // identity-auth, which matches the same prefix.
+                .route("identity-auth-providers", r -> r
+                        .method(HttpMethod.GET).and().path("/api/v1/auth/providers")
+                        .filters(guarded("identity", publicLimiter, ipKey))
+                        .uri(props.uri("identity")))
                 .route("identity-auth", r -> r
                         .path("/api/v1/auth/**", "/.well-known/**")
                         .filters(guarded("identity", authLimiter, ipKey))
@@ -93,6 +101,13 @@ public class RoutesConfig {
                         .path("/api/v1/public/tracking/**")
                         .filters(guarded("tracking", publicLimiter, ipKey))
                         .uri(props.uri("tracking")))
+                // The customer app's public lookup, GET /api/v1/tracking/{trackingNo}: the Parcel service answers it (status,
+                // both cities and the milestones, no personal data) and it needs no token. Listed before tracking-stream,
+                // which matches the same prefix; sub-paths such as /{trackingNo}/stream still go to the Tracking service.
+                .route("parcel-public-tracking", r -> r
+                        .method(HttpMethod.GET).and().path("/api/v1/tracking/{trackingNo}")
+                        .filters(guarded("parcel", publicLimiter, ipKey))
+                        .uri(props.uri("parcel")))
                 .route("tracking-stream", r -> r
                         .path("/api/v1/tracking/**")
                         .filters(streaming(userLimiter, userKey))

@@ -157,6 +157,30 @@ class GatewayIntegrationTest {
     }
 
     @Test
+    void signInProvidersAndTheGoogleRedirectsNeedNoToken() {
+        for (String path : List.of("/api/v1/auth/providers", "/api/v1/auth/google?app=merchant",
+                "/api/v1/auth/google/callback?state=s&code=c")) {
+            client.get().uri(path)
+                    .exchange()
+                    .expectStatus().isOk();
+            assertThat(LAST_CALL.get()).isEqualTo("GET " + path);
+        }
+    }
+
+    @Test
+    void theProvidersLookupHasThePublicLimitSoPageViewsDoNotUseUpTheSignInBudget() {
+        // public limiter: burst 10; sign-in limiter: burst 600 (10 requests of 60 tokens)
+        client.get().uri("/api/v1/auth/providers")
+                .exchange()
+                .expectStatus().isOk()
+                .expectHeader().valueEquals("X-RateLimit-Burst-Capacity", "10");
+        client.post().uri("/api/v1/auth/login")
+                .exchange()
+                .expectStatus().isOk()
+                .expectHeader().valueEquals("X-RateLimit-Burst-Capacity", "600");
+    }
+
+    @Test
     void expiredTokenOnPublicRouteIsIgnored() throws Exception {
         String expired = token("user-expired-public", List.of("CUSTOMER"), ISSUER, minutes(-10), KEY);
         client.post().uri("/api/v1/auth/refresh")
@@ -433,6 +457,42 @@ class GatewayIntegrationTest {
         client.post().uri("/api/v1/dispatch/stream").exchange().expectStatus().isUnauthorized();
         client.get().uri("/api/v1/dispatch/stream/other").exchange().expectStatus().isUnauthorized();
         client.get().uri("/api/v1/dispatch/assignments").exchange().expectStatus().isUnauthorized();
+    }
+
+    // ---------------------------------------------------------------- public parcel lookup of the customer app
+
+    @Test
+    void parcelLookupByTrackingNumberNeedsNoToken() {
+        // The customer app calls GET /api/v1/tracking/{trackingNo} without a token; it used to get 401 "Authentication is required".
+        client.get().uri("/api/v1/tracking/SD260916RNB0E")
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody().jsonPath("$.ok").isEqualTo(true);
+        assertThat(LAST_CALL.get()).isEqualTo("GET /api/v1/tracking/SD260916RNB0E");
+    }
+
+    @Test
+    void expiredTokenOnTheParcelLookupIsIgnored() throws Exception {
+        String expired = token("user-expired-lookup", List.of("CUSTOMER"), ISSUER, minutes(-10), KEY);
+        client.get().uri("/api/v1/tracking/SD260916RNB0E")
+                .header("Authorization", "Bearer " + expired)
+                .exchange()
+                .expectStatus().isOk();
+    }
+
+    @Test
+    void onlyTheSingleSegmentGetLookupIsOpenAndTheRestOfTheTrackingPrefixStaysProtected() {
+        client.get().uri("/api/v1/tracking/SD260916RNB0E/stream").exchange().expectStatus().isUnauthorized();
+        client.post().uri("/api/v1/tracking/SD260916RNB0E").exchange().expectStatus().isUnauthorized();
+        client.get().uri("/api/v1/tracking").exchange().expectStatus().isUnauthorized();
+    }
+
+    @Test
+    void parcelLookupRouteComesBeforeTheTrackingStreamRoute() {
+        List<String> ids = routeLocator.getRoutes().map(Route::getId).collectList().block(Duration.ofSeconds(10));
+
+        assertThat(ids).contains("parcel-public-tracking", "tracking-stream");
+        assertThat(ids.indexOf("parcel-public-tracking")).isLessThan(ids.indexOf("tracking-stream"));
     }
 
     // ---------------------------------------------------------------- resilience and errors

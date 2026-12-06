@@ -68,6 +68,13 @@ public class SecurityConfig {
     private static final String DISPATCH_STREAM = "/api/v1/dispatch/stream";
 
     /**
+     * The public parcel lookup of the customer app (GET only, exactly one path segment). The customer app sends no token
+     * there, and the Parcel service that answers it shows the status, the two cities and the milestones only. Longer paths
+     * under /api/v1/tracking, such as /{trackingNo}/stream, stay behind the normal token rules.
+     */
+    private static final String TRACKING_LOOKUP = "/api/v1/tracking/{trackingNo}";
+
+    /**
      * Verifies Identity's RS256 access tokens with the public keys Identity publishes (JWKS).
      * Only when DEV_JWT_HMAC_SECRET is set (local development) it also accepts the HS256 development tokens that
      * Merchant's /api/v1/dev/tokens endpoint issues, so the admin console's dev sign-in works through the gateway.
@@ -116,7 +123,8 @@ public class SecurityConfig {
         // /auth/refresh must not turn into a 401).
         ServerWebExchangeMatcher publicMatcher = ServerWebExchangeMatchers.matchers(
                 ServerWebExchangeMatchers.pathMatchers(publicPaths),
-                ServerWebExchangeMatchers.pathMatchers(HttpMethod.GET, DISPATCH_STREAM));
+                ServerWebExchangeMatchers.pathMatchers(HttpMethod.GET, DISPATCH_STREAM),
+                ServerWebExchangeMatchers.pathMatchers(HttpMethod.GET, TRACKING_LOOKUP));
         ServerBearerTokenAuthenticationConverter bearer = new ServerBearerTokenAuthenticationConverter();
         ServerAuthenticationConverter converter = exchange -> publicMatcher.matches(exchange)
                 .flatMap(match -> match.isMatch() ? Mono.<Authentication>empty() : bearer.convert(exchange));
@@ -133,6 +141,7 @@ public class SecurityConfig {
                                 "/actuator/prometheus").permitAll()
                         .pathMatchers(publicPaths).permitAll()
                         .pathMatchers(HttpMethod.GET, DISPATCH_STREAM).permitAll()
+                        .pathMatchers(HttpMethod.GET, TRACKING_LOOKUP).permitAll()
                         .pathMatchers("/internal/**").denyAll()
                         // coarse role rules; each service still enforces its own fine-grained rules
                         .pathMatchers("/api/v1/admin/reports/**").hasAnyRole("ADMIN", "DISPATCHER")

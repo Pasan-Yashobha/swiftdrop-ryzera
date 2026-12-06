@@ -46,6 +46,7 @@ When `DEV_JWT_HMAC_SECRET` is set, the gateway accepts those tokens **in additio
 
 | Path prefix | Service | Rate limit |
 |---|---|---|
+| `GET /api/v1/auth/providers` | identity | 5 req/s per IP (public limit: every sign-in page makes this call, so it must not use up the sign-in budget below) |
 | `/api/v1/auth/**`, `/.well-known/**` | identity | 10 req/min per IP |
 | `/api/v1/users/**`, `/api/v1/admin/users/**` | identity | 10 req/s per user |
 | `/api/v1/merchants/**`, `/api/v1/admin/merchants/**` | merchant | 10 req/s per user |
@@ -56,7 +57,8 @@ When `DEV_JWT_HMAC_SECRET` is set, the gateway accepts those tokens **in additio
 | `GET /api/v1/dispatch/stream` (live feed, no token, no breaker) | dispatch | per IP |
 | `/api/v1/courier/**` | courier | per user |
 | `/api/v1/public/tracking/**` | tracking | 5 req/s per IP |
-| `/api/v1/tracking/**` (live stream, no breaker) | tracking | per user |
+| `GET /api/v1/tracking/{trackingNo}` (the customer app's lookup, no token) | parcel | 5 req/s per IP |
+| `/api/v1/tracking/**` (live stream, no breaker; every other path under the prefix) | tracking | per user |
 | `/api/v1/admin/audit-logs/**` | audit | per user |
 | `/api/v1/admin/notifications/**` | notification | per user |
 | `/api/v1/admin/webhooks/**` | webhook | per user |
