@@ -8,7 +8,8 @@ Enterprise application development group project (10 members).
 ## Quick start (whole platform)
 
 Docker Desktop needs about 7 GB of memory: the 14 Spring Boot services, PostgreSQL, RabbitMQ and Redis use roughly 5 GB
-when they all run. No `.env` file is needed.
+when they all run. No `.env` file is needed; to change ports or switch on Google sign-in and Gemini, copy
+[`.env.example`](.env.example) to `.env` and edit it.
 
 ```bash
 docker compose up -d --build   # Postgres, RabbitMQ, Redis, Mailpit, the 14 services and the three web apps (the first build takes a while)
@@ -67,7 +68,7 @@ All demo accounts share the default password: **`Password123!`**
 | **Reporting** | http://localhost:8090 | reports built from events |
 | **Audit** | http://localhost:8091 | audit trail built from events |
 | **Document** | http://localhost:8092 | receipts and invoices (PDF) |
-| **Assistant** | http://localhost:8093 | chat assistant (needs `GEMINI_API_KEY` in `.env`; the MCP tools work without it) |
+| **Assistant** | http://localhost:8093 | AI delivery assistant: the chat window of the customer app and the merchant portal, and the MCP tools at `/mcp`. Works without any key; `GEMINI_API_KEY` switches the wording to Gemini (see [AI delivery assistant](#ai-delivery-assistant)) |
 | **Parcel** | http://localhost:8094 | parcel life cycle, quote acceptance |
 | **Courier** | http://localhost:8095 | courier profile, route board, proof of delivery |
 | **RabbitMQ UI** | http://localhost:15672 | user/pass from `.env` (default: `swiftdrop` / `dev_rabbit_pw`) |
@@ -86,9 +87,15 @@ To change a value, create a `.env` file next to it (it is git-ignored). Useful s
 | Variable | Default | Meaning |
 |---|---|---|
 | `POSTGRES_PORT`, `GATEWAY_PORT` | `5433`, `8080` | host ports; change them when something else on your machine already uses them |
+| `POSTGRES_MAX_CONNECTIONS` | `200` | connection limit of the Postgres container; eleven services keep 10 connections each, more than PostgreSQL's default of 100 |
 | `JWT_PRIVATE_KEY_PEM` | empty | RS256 key of the Identity service. Empty = a new key per start, which invalidates every issued token on each restart. Make one with `openssl genrsa -out jwt-private.pem 2048` and put it on one line with `\n` for newlines (see `services/identity/README.md`) |
 | `JVM_OPTS` | `-Xmx384m -XX:+UseSerialGC -Xss512k -XX:MaxMetaspaceSize=192m` | JVM options of every Spring Boot service (`JAVA_TOOL_OPTIONS`). The cap keeps the 14 services inside a 7-8 GB Docker VM; raise `-Xmx` if a service needs more |
-| `GEMINI_API_KEY` | empty | enables the chat assistant |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | empty | with both set, Gemini phrases the assistant's answers; without them the built-in assistant answers (see [AI delivery assistant](#ai-delivery-assistant)) |
+| `ASSISTANT_PARCEL_URL`, `ASSISTANT_TRACKING_URL` | `http://parcel:8080`, `http://tracking:8080` | where the assistant's `get_history` and `track_parcel` tools read; blank = clearly labelled sample data |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | empty | switch on "Continue with Google" (see [Sign in with Google](#sign-in-with-google)) |
+| `GOOGLE_REDIRECT_URI` | `http://localhost:8081/api/v1/auth/google/callback` | register exactly this URI in the Google Cloud Console |
+| `FRONTEND_URL`, `MERCHANT_FRONTEND_URL` | `http://localhost:4200`, `http://localhost:4201` | where a finished Google sign-in lands (customer app, merchant portal) |
+| `COOKIE_SECURE` | `false` | `true` only when the apps are served over HTTPS: the auth cookies then get the `Secure` flag |
 | `GATEWAY_DEV_ROUTES` | `true` | `/api/v1/dev/**` token shortcuts; **must be `false` on anything others can reach** |
 | `DEV_JWT_HMAC_SECRET` | public dev value | secret of the HS256 development tokens; use a random value elsewhere |
 | `ADMIN_CONSOLE_CONFIGURATION`, `MERCHANT_PORTAL_CONFIGURATION` | `development` | Angular build configuration; `production` removes the dev sign-in |
@@ -97,12 +104,49 @@ To change a value, create a `.env` file next to it (it is git-ignored). Useful s
 token secrets, a generated Identity signing key, no development routes and production Angular builds. SSH, the Mailpit inbox and
 the RabbitMQ page stay closed unless you pass `admin_cidr_blocks` to Terraform.
 
+## AI delivery assistant
+
+A chat window in the customer app and the merchant portal (bottom right, after sign-in). It answers questions such as
+"Where is my parcel?" and "How much to send 2 kg to Kandy?" by calling the real backend through MCP tools:
+`track_parcel`, `get_history`, `list_zones` and `estimate_fee`, always with the signed-in user's own token. The same tools
+are exposed as an MCP server at `http://localhost:8093/mcp` for any MCP client.
+
+- **It works out of the box.** Without a key, a built-in rule-based assistant answers (English replies; it understands common
+  English, Sinhala, Tamil and Singlish phrasings). No network, nothing to configure.
+- **Gemini is optional.** Put `GEMINI_API_KEY` and `GEMINI_MODEL` (a current Flash-class model name from Google AI Studio)
+  in `.env`, then `docker compose up -d assistant`. Gemini then phrases the answers; the tools and the rules stay the same.
+- **SwiftDrop topics only.** A scope guard before the model, a strict system prompt and an output check after it keep it on
+  parcels, fees, history and how SwiftDrop works. Anything else, and any attempt to change or read its rules, gets one
+  fixed refusal. "Tuning" here means prompt, generation settings and guardrails; no model is trained.
+
+Details, scope policy, example conversations and limits: [`services/assistant/README.md`](services/assistant/README.md).
+
+## Sign in with Google
+
+"Continue with Google" appears on the sign-in and sign-up pages of the customer app and the merchant portal once Google is
+configured. It is off by default, because it needs an OAuth client that only you can create in your own Google Cloud
+project. The step-by-step guide (about 15 minutes, no API to enable) is
+[`docs/auth/google-oauth-setup.md`](docs/auth/google-oauth-setup.md). In short: create the client, register the redirect URI
+`http://localhost:8081/api/v1/auth/google/callback`, put `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env`, then run
+`docker compose up -d identity`. Open the apps at `http://localhost:…` (not `127.0.0.1`), so the cookies match the redirect URI.
+
+## Kubernetes
+
+The whole system (14 services, the three web apps, PostgreSQL, RabbitMQ, Redis, Mailpit) is described for Kubernetes in
+[`infra/k8s/`](infra/k8s/README.md): Kustomize manifests with ConfigMaps, Secrets, Services, Deployments and an Ingress, a
+local overlay (kind, minikube or Docker Desktop with ingress-nginx), an optional monitoring overlay, and a Helm chart
+(`infra/k8s/helm/swiftdrop`). The README there covers the cluster steps, the hosts file, secrets, sizing and troubleshooting.
+
+```bash
+kubectl apply -k infra/k8s/overlays/local      # after building the images and installing an ingress controller, see the README
+```
+
 ## Repository layout
 
 ```
 services/      one folder per microservice (Spring Boot, Maven)
 frontend/      Angular workspace: merchant-portal, admin-console, customer-app
-infra/         local Postgres init, RabbitMQ definitions, Prometheus, Grafana config, plus cloud/ and k8s/
+infra/         local Postgres init, RabbitMQ definitions, Prometheus, Grafana config, plus cloud/ and k8s/ (manifests and Helm chart)
 templates/     Dockerfile template for services
 .github/       CI workflows
 docs/          design documents, event catalogue and diagrams
