@@ -9,6 +9,9 @@ services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
+    # Eleven services keep a Hikari pool of 10 connections each, which is more than the default max_connections of 100:
+    # the service that starts last then crash-loops with "remaining connection slots are reserved".
+    command: [ "postgres", "-c", "max_connections=${POSTGRES_MAX_CONNECTIONS:-200}" ]
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-swiftdrop_admin}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dev_admin_pw}
@@ -115,10 +118,19 @@ services:
       # issued tokens: put a key in .env (one line, newlines as \n; see services/identity/README.md).
       JWT_PRIVATE_KEY_PEM: ${JWT_PRIVATE_KEY_PEM:-}
       CORS_ALLOWED_ORIGINS: ${IDENTITY_CORS_ALLOWED_ORIGINS:-http://localhost:4200,http://localhost:4201,http://localhost:4202}
+      # Google sign-in (docs/auth/google-oauth-setup.md). Off until both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set
+      # in .env; the apps then show "Continue with Google". The redirect URI must be registered at Google exactly as
+      # written here. The default goes straight to Identity's own port: browsers share cookies across the ports of one
+      # host, so the session cookie it sets reaches both apps on localhost.
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-http://localhost:8081/api/v1/auth/google/callback}
+      # Where a Google sign-in returns to: the customer app, or the merchant portal when it started there.
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:4200}
+      MERCHANT_FRONTEND_URL: ${MERCHANT_FRONTEND_URL:-http://localhost:4201}
+      # true only when the apps are served over HTTPS: every auth cookie then gets the Secure flag (browsers drop Secure
+      # cookies on plain http://localhost, which would break sign-in).
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
     ports:
       - "8081:8080"
     networks: [ swiftdrop ]
@@ -430,11 +442,12 @@ services:
       IDENTITY_JWKS_URI: ${IDENTITY_JWKS_URI:-http://identity:8080/.well-known/jwks.json}
       DEV_JWT_HMAC_SECRET: ${DEV_JWT_HMAC_SECRET:-dev-only-hmac-secret-change-me-0123456789}
       PRICING_SERVICE_URL: ${PRICING_SERVICE_URL:-http://pricing:8080}
-      # track_parcel uses Member 8's Tracking service (public lookup, no token). Blank = labelled sample data.
+      # track_parcel: the Tracking service's public lookup (no token). Blank = labelled sample data.
       TRACKING_SERVICE_URL: ${ASSISTANT_TRACKING_URL:-http://tracking:8080}
-      # get_history stays on labelled sample data until the Parcel service (Member 4) exists.
-      PARCEL_SERVICE_URL: ${ASSISTANT_PARCEL_URL:-}
-      # Set these in your local .env (never committed). Without both, chat answers 503 and the MCP tools still work.
+      # get_history: the Parcel service's customer list (GET /api/v1/parcels, with the user's token). Blank = sample data.
+      PARCEL_SERVICE_URL: ${ASSISTANT_PARCEL_URL:-http://parcel:8080}
+      # Optional, in your local .env (never committed). With both set Gemini answers; without them the built-in
+      # assistant answers (no network, same tools, English replies).
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-}
     extra_hosts:
