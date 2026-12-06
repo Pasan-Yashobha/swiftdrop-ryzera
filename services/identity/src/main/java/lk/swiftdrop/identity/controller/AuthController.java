@@ -10,10 +10,9 @@ import lk.swiftdrop.identity.dto.AuthSessionResponse;
 import lk.swiftdrop.identity.dto.LoginRequest;
 import lk.swiftdrop.identity.dto.RefreshRequest;
 import lk.swiftdrop.identity.dto.SignupRequest;
+import lk.swiftdrop.identity.security.AuthCookies;
 import lk.swiftdrop.identity.service.AuthService;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -26,12 +25,14 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/auth")
 public class AuthController {
 
-    public static final String REFRESH_COOKIE_NAME = "refreshToken";
+    public static final String REFRESH_COOKIE_NAME = AuthCookies.REFRESH_COOKIE;
 
     private final AuthService authService;
+    private final AuthCookies cookies;
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService, AuthCookies cookies) {
         this.authService = authService;
+        this.cookies = cookies;
     }
 
     @PostMapping("/signup")
@@ -39,7 +40,7 @@ public class AuthController {
     public ResponseEntity<AuthSessionResponse> signup(@Valid @RequestBody SignupRequest request,
                                                       HttpServletResponse response) {
         AuthSessionResponse session = authService.signup(request);
-        attachRefreshCookie(response, session.refreshToken(), session.expiresIn());
+        cookies.setRefreshToken(response, session.refreshToken());
         return ResponseEntity.status(HttpStatus.CREATED).body(session);
     }
 
@@ -49,7 +50,7 @@ public class AuthController {
                                                      HttpServletResponse response) {
         String clientIp = resolveClientIp(httpRequest);
         AuthSessionResponse session = authService.login(request, clientIp);
-        attachRefreshCookie(response, session.refreshToken(), session.expiresIn());
+        cookies.setRefreshToken(response, session.refreshToken());
         return ResponseEntity.ok(session);
     }
 
@@ -69,7 +70,7 @@ public class AuthController {
         }
 
         AuthSessionResponse session = authService.refresh(rawToken);
-        attachRefreshCookie(response, session.refreshToken(), session.expiresIn());
+        cookies.setRefreshToken(response, session.refreshToken());
         return ResponseEntity.ok(session);
     }
 
@@ -98,30 +99,8 @@ public class AuthController {
         }
 
         authService.logout(rawToken, userId);
-        clearRefreshCookie(response);
+        cookies.clearRefreshToken(response);
         return ResponseEntity.ok().build();
-    }
-
-    private void attachRefreshCookie(HttpServletResponse response, String refreshToken, long expiresIn) {
-        ResponseCookie cookie = ResponseCookie.from(REFRESH_COOKIE_NAME, refreshToken)
-                .httpOnly(true)
-                .secure(false) // allows local development over HTTP; production reverse proxy sets secure
-                .path("/api/v1/auth")
-                .maxAge(7 * 24 * 3600)
-                .sameSite("Lax")
-                .build();
-        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
-    }
-
-    private void clearRefreshCookie(HttpServletResponse response) {
-        ResponseCookie cookie = ResponseCookie.from(REFRESH_COOKIE_NAME, "")
-                .httpOnly(true)
-                .secure(false)
-                .path("/api/v1/auth")
-                .maxAge(0)
-                .sameSite("Lax")
-                .build();
-        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
     }
 
     private String resolveClientIp(HttpServletRequest request) {

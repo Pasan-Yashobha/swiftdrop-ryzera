@@ -158,8 +158,8 @@ class RsaKeyProviderTest {
     private static AppProperties properties(String privatePem, String publicPem) {
         AppProperties.Security security = new AppProperties.Security("swiftdrop-identity", privatePem, publicPem,
                 900, 7, 30, "test-token", List.of(), 5, 15, 4);
-        return new AppProperties(security, new AppProperties.GoogleOAuth("", "", "", ""),
-                new AppProperties.Recovery(15, "http://localhost:4200"));
+        return new AppProperties(security, new AppProperties.GoogleOAuth("", "", "", "", "http://localhost:4201"),
+                new AppProperties.Recovery(15, "http://localhost:4200"), new AppProperties.Cookies(false));
     }
 
     private static KeyPair newKeyPair() throws Exception {

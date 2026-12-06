@@ -71,8 +71,9 @@ class PasswordRecoveryServiceTest {
                         "swiftdrop-identity", "", "", 900, 7, 30,
                         "test-internal-token", List.of("http://localhost:4200"), 5, 15, 12
                 ),
-                new AppProperties.GoogleOAuth("", "", "", "http://localhost:4200"),
-                new AppProperties.Recovery(15, "http://localhost:4200")
+                new AppProperties.GoogleOAuth("", "", "", "http://localhost:4200", "http://localhost:4201"),
+                new AppProperties.Recovery(15, "http://localhost:4200"),
+                new AppProperties.Cookies(false)
         );
 
         recoveryService = new PasswordRecoveryService(

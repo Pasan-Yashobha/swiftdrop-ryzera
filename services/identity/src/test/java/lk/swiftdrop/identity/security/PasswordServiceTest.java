@@ -16,9 +16,9 @@ class PasswordServiceTest {
         AppProperties.Security sec = new AppProperties.Security(
                 "test-issuer", "", "", 900, 7, 30, "test-token", List.of(), 5, 15, 4
         );
-        AppProperties.GoogleOAuth google = new AppProperties.GoogleOAuth("", "", "", "");
+        AppProperties.GoogleOAuth google = new AppProperties.GoogleOAuth("", "", "", "", "http://localhost:4201");
         AppProperties.Recovery recovery = new AppProperties.Recovery(15, "http://localhost:4200");
-        AppProperties props = new AppProperties(sec, google, recovery);
+        AppProperties props = new AppProperties(sec, google, recovery, new AppProperties.Cookies(false));
         this.passwordService = new PasswordService(props);
     }
 

@@ -17,8 +17,30 @@ enforcement across all platform roles (`CUSTOMER`, `MERCHANT`, `COURIER`, `ADMIN
 ## Sign-up and roles
 
 `POST /api/v1/auth/signup` (and the first Google sign-in) let a person pick `CUSTOMER` (the default), `MERCHANT` or
-`COURIER`. Any other role, `ADMIN` and `DISPATCHER` included, is refused with `400 VALIDATION_FAILED`. An admin gives
+`COURIER`. Any other role, `ADMIN` and `DISPATCHER` included, is refused with `400 VALIDATION_FAILED` (Google sign-in
+ignores it and creates a customer). An admin gives
 those roles with `PUT /api/v1/admin/users/{id}/role`.
+
+## Google sign-in
+
+Server-side authorization-code flow; setup for the owner in `docs/auth/google-oauth-setup.md`.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/v1/auth/providers` | `{"google": true}` only when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are both set. Public. |
+| `GET /api/v1/auth/google?app=customer\|merchant&role=...` | Sets the `oauth_state`, `oauth_app` and `oauth_role` cookies (10 minutes) and redirects to Google. Not configured: `302` to `<app>/login?error=google_unavailable`. |
+| `GET /api/v1/auth/google/callback` | Checks the state (constant time, single use), exchanges the code, signs the person in, sets the `refreshToken` cookie and redirects to `<app>/auth/callback`. |
+
+`app` picks `FRONTEND_URL` (customer app, the default) or `MERCHANT_FRONTEND_URL` (merchant portal); no URL is ever taken
+from the request. Failures redirect to `<app>/login?error=` `google_denied` (cancelled at Google), `google_failed` (state,
+code exchange or anything unexpected), `google_unverified` (Google has not verified the email) or `google_blocked`
+(administrator accounts, and accounts linked to a different Google account). Only a verified Google email creates or
+links an account; a new account is `CUSTOMER` unless `MERCHANT` or `COURIER` was requested; an existing account keeps its
+role. A Google sign-in that matches an existing password account links it, removes the password and revokes its sessions
+(anti pre-hijacking). At start-up Identity logs the redirect URI to register at Google, or one warning when Google is off.
+
+Every auth cookie is `HttpOnly`, `SameSite=Lax`, `Path=/api/v1/auth`; `Secure` follows `COOKIE_SECURE` (default `false`,
+set `true` behind HTTPS).
 
 ## Signing key
 

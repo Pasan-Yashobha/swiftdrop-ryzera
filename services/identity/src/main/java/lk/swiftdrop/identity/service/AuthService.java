@@ -138,57 +138,80 @@ public class AuthService {
         return handleGoogleLogin(googleUser, null);
     }
 
+    /**
+     * Signs a person in with the Google account Google just confirmed, creating or linking the SwiftDrop account first.
+     *
+     * <ul>
+     *   <li>Only a verified Google email is trusted: anyone can create a Google account with an address they do not own.</li>
+     *   <li>Administrator accounts never sign in with Google (and are never linked or changed by it). An admin account
+     *       is the most valuable one to take over, so it keeps exactly one way in, its password, and a Google account
+     *       that someone else controls (a recycled or shared address) cannot reach it.</li>
+     *   <li>A new account gets the requested role only if people may pick it themselves (customer, merchant, courier);
+     *       otherwise it is a customer. An existing account keeps its role.</li>
+     *   <li>An existing password account with the same email is linked, and its password is wiped and its sessions are
+     *       revoked (anti pre-hijacking: whoever registered the address before its owner arrived loses access).</li>
+     * </ul>
+     */
     public AuthSessionResponse handleGoogleLogin(GoogleUserInfo googleUser, Role requestedRole) {
-        if (googleUser == null || googleUser.email() == null || googleUser.email().isBlank()) {
-            throw new BadRequestException(ErrorCode.VALIDATION_FAILED, "Google account does not provide an email address");
+        if (googleUser == null || googleUser.email() == null || googleUser.email().isBlank()
+                || googleUser.googleId() == null || googleUser.googleId().isBlank()) {
+            throw new GoogleSignInException(GoogleSignInException.Reason.FAILED,
+                    "Google did not return an account id and email address");
+        }
+        if (!googleUser.emailVerified()) {
+            throw new GoogleSignInException(GoogleSignInException.Reason.UNVERIFIED,
+                    "Google has not verified the email address of this account");
         }
 
         String email = googleUser.email().trim().toLowerCase();
         Instant now = clock.instant();
 
-        // 1. Look up by Google ID
-        Optional<User> userOpt = userRepository.findByGoogleIdAndDeletedAtIsNull(googleUser.googleId());
-        User user;
+        Optional<User> byGoogleId = userRepository.findByGoogleIdAndDeletedAtIsNull(googleUser.googleId());
+        Optional<User> existing = byGoogleId.isPresent() ? byGoogleId : userRepository.findByEmailAndDeletedAtIsNull(email);
+        existing.ifPresent(found -> refuseIfGoogleSignInNotAllowed(found, googleUser));
 
-        if (userOpt.isPresent()) {
-            user = userOpt.get();
+        User user;
+        if (byGoogleId.isPresent()) {
+            user = byGoogleId.get();
             user.linkGoogle(googleUser.googleId(), googleUser.picture(), now);
             user = userRepository.saveAndFlush(user);
+        } else if (existing.isPresent()) {
+            user = existing.get();
+            boolean hadPassword = user.getPasswordHash() != null;
+            user.linkGoogle(googleUser.googleId(), googleUser.picture(), now);
+            user.wipePasswordForPreHijackingProtection(now);
+            user = userRepository.saveAndFlush(user);
+            refreshTokenRepository.revokeAllForUser(user.getId(), now);
+            log.info("Linked Google to existing user {}{}", user.getId(),
+                    hadPassword ? ": password removed and earlier sessions revoked (anti pre-hijacking)" : "");
         } else {
-            // 2. Look up by Email
-            Optional<User> byEmailOpt = userRepository.findByEmailAndDeletedAtIsNull(email);
-            if (byEmailOpt.isPresent()) {
-                // Anti-Pre-Hijacking defense:
-                // An existing password account matches this Google email.
-                // 1. Link the legitimate Google account
-                // 2. Wipe the existing password hash to lock out any potential attacker who pre-registered the email
-                // 3. Revoke all previous active refresh token session families
-                user = byEmailOpt.get();
-                user.linkGoogle(googleUser.googleId(), googleUser.picture(), now);
-                user.wipePasswordForPreHijackingProtection(now);
-                user = userRepository.saveAndFlush(user);
-
-                refreshTokenRepository.revokeAllForUser(user.getId(), now);
-                log.info("Anti-pre-hijacking defense executed for user {}: password wiped and previous sessions revoked", user.getId());
-            } else {
-                // 3. New user registration via Google
-                String name = (googleUser.name() != null && !googleUser.name().isBlank())
-                        ? googleUser.name()
-                        : email.split("@")[0];
-                Role assignedRole = (requestedRole != null && requestedRole.isSelfRegisterable())
-                        ? requestedRole
-                        : Role.CUSTOMER;
-                user = User.registerGoogle(name, email, googleUser.googleId(), googleUser.picture(), assignedRole, now);
-                user = userRepository.saveAndFlush(user);
-                events.userRegistered(user, IdentityEvents.METHOD_GOOGLE);
-                log.info("Registered new user {} via Google OAuth with role {}", user.getId(), user.getRole());
-            }
+            String name = (googleUser.name() != null && !googleUser.name().isBlank())
+                    ? googleUser.name().trim()
+                    : email.split("@")[0];
+            Role assignedRole = (requestedRole != null && requestedRole.isSelfRegisterable())
+                    ? requestedRole
+                    : Role.CUSTOMER;
+            user = User.registerGoogle(name, email, googleUser.googleId(), googleUser.picture(), assignedRole, now);
+            user = userRepository.saveAndFlush(user);
+            events.userRegistered(user, IdentityEvents.METHOD_GOOGLE);
+            log.info("Registered new user {} via Google with role {}", user.getId(), user.getRole());
         }
 
         user.resetLockout(now);
         userRepository.save(user);
 
         return createSession(user, now);
+    }
+
+    private static void refuseIfGoogleSignInNotAllowed(User user, GoogleUserInfo googleUser) {
+        if (user.getRole() == Role.ADMIN) {
+            throw new GoogleSignInException(GoogleSignInException.Reason.BLOCKED,
+                    "Administrator accounts sign in with their password only");
+        }
+        if (user.getGoogleId() != null && !user.getGoogleId().equals(googleUser.googleId())) {
+            throw new GoogleSignInException(GoogleSignInException.Reason.BLOCKED,
+                    "The account is already linked to a different Google account");
+        }
     }
 
     /** CUSTOMER unless the request names a role people may pick for themselves; any other value is rejected. */

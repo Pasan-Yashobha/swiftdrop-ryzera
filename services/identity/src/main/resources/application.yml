@@ -80,11 +80,17 @@ swiftdrop:
     max-failed-attempts: 5
     lockout-duration-minutes: 15
     bcrypt-cost: 12
+  # Google sign-in stays off (GET /api/v1/auth/providers answers google=false) until both the id and the secret are set.
+  # See docs/auth/google-oauth-setup.md.
   google:
     client-id: ${GOOGLE_CLIENT_ID:}
     client-secret: ${GOOGLE_CLIENT_SECRET:}
-    redirect-uri: ${GOOGLE_REDIRECT_URI:http://localhost:8080/api/v1/auth/google/callback}
+    redirect-uri: ${GOOGLE_REDIRECT_URI:http://localhost:8081/api/v1/auth/google/callback}
     frontend-url: ${FRONTEND_URL:http://localhost:4200}
+    merchant-frontend-url: ${MERCHANT_FRONTEND_URL:http://localhost:4201}
+  cookies:
+    # true behind HTTPS: every auth cookie (refresh token, Google sign-in state) then carries the Secure flag
+    secure: ${COOKIE_SECURE:false}
   recovery:
     token-ttl-minutes: 15
     frontend-url: ${FRONTEND_URL:http://localhost:4200}
