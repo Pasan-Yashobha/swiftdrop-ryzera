@@ -1,0 +1,85 @@
+{{- $root := . -}}
+{{- $d := .Values.frontend -}}
+{{- range $name, $fe := .Values.frontends }}
+{{- if ne (toString $fe.enabled) "false" }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ $root.Release.Namespace }}
+  labels:
+    {{- include "swiftdrop.labels" (dict "root" $root "name" $name "component" "frontend") | nindent 4 }}
+spec:
+  selector:
+    {{- include "swiftdrop.selectorLabels" (dict "root" $root "name" $name) | nindent 4 }}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ $root.Release.Namespace }}
+  labels:
+    {{- include "swiftdrop.labels" (dict "root" $root "name" $name "component" "frontend") | nindent 4 }}
+spec:
+  replicas: {{ $fe.replicas | default $d.replicas }}
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      {{- include "swiftdrop.selectorLabels" (dict "root" $root "name" $name) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "swiftdrop.podLabels" (dict "root" $root "name" $name "component" "frontend") | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $root.Template.BasePath "/configmaps.yaml") $root | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 15
+      {{- with $root.Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml $d.podSecurityContext | nindent 8 }}
+      containers:
+        - name: {{ $name }}
+          image: {{ include "swiftdrop.appImage" (dict "root" $root "name" $name "image" $fe.image) }}
+          imagePullPolicy: {{ $root.Values.global.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: frontend-config
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "3"]
+          resources:
+            {{- toYaml ($fe.resources | default $d.resources) | nindent 12 }}
+          securityContext:
+            {{- include "swiftdrop.containerSecurityContext" $root | nindent 12 }}
+{{- end }}
+{{- end }}

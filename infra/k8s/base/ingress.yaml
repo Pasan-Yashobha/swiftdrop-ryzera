@@ -1,0 +1,78 @@
+# One host per web app (ingress-nginx). The frontends' own nginx proxies /api/ to the gateway, so the Ingress only
+# routes by host. api.* exposes the gateway directly (Postman, curl, MCP clients); mail.* is the development inbox.
+# The hosts are placeholders: an overlay replaces them (overlays/local uses *.swiftdrop.local).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: swiftdrop
+  labels:
+    app.kubernetes.io/name: swiftdrop
+    app.kubernetes.io/component: ingress
+  annotations:
+    # The largest upload is the courier's proof photo (5 MB, 6 MB per request); the merchant CSV is at most 2 MB.
+    nginx.ingress.kubernetes.io/proxy-body-size: "8m"
+    # Tracking and dispatcher streams are server-sent events that stay open for up to an hour.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    # TLS with cert-manager: uncomment, name your ClusterIssuer and uncomment the tls block below.
+    # cert-manager.io/cluster-issuer: letsencrypt
+spec:
+  ingressClassName: nginx
+  # tls:
+  #   - secretName: swiftdrop-tls
+  #     hosts:
+  #       - swiftdrop.example.com
+  #       - merchant.swiftdrop.example.com
+  #       - admin.swiftdrop.example.com
+  #       - api.swiftdrop.example.com
+  rules:
+    - host: swiftdrop.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: customer-app
+                port:
+                  name: http
+    - host: merchant.swiftdrop.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: merchant-portal
+                port:
+                  name: http
+    - host: admin.swiftdrop.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: admin-console
+                port:
+                  name: http
+    - host: api.swiftdrop.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: gateway
+                port:
+                  name: http
+    - host: mail.swiftdrop.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: mailpit
+                port:
+                  name: http

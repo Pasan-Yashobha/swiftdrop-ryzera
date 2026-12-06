@@ -1,0 +1,184 @@
+{{- if .Values.monitoring.enabled }}
+{{- $prom := .Values.monitoring.prometheus }}
+{{- $graf := .Values.monitoring.grafana }}
+# Scrapes /actuator/prometheus of the 14 services by their Service names (the same file as compose).
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "swiftdrop.labels" (dict "root" $ "name" "prometheus" "component" "monitoring") | nindent 4 }}
+spec:
+  selector:
+    {{- include "swiftdrop.selectorLabels" (dict "root" $ "name" "prometheus") | nindent 4 }}
+  ports:
+    - name: http
+      port: 9090
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "swiftdrop.labels" (dict "root" $ "name" "prometheus" "component" "monitoring") | nindent 4 }}
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "swiftdrop.selectorLabels" (dict "root" $ "name" "prometheus") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "swiftdrop.podLabels" (dict "root" $ "name" "prometheus" "component" "monitoring") | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmaps.yaml") $ | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: prometheus
+          image: {{ $prom.image }}
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - --storage.tsdb.retention.time={{ $prom.retention }}
+          ports:
+            - name: http
+              containerPort: 9090
+          startupProbe:
+            httpGet:
+              path: /-/ready
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /-/healthy
+              port: http
+            periodSeconds: 20
+          resources:
+            {{- toYaml $prom.resources | nindent 12 }}
+          securityContext:
+            {{- include "swiftdrop.containerSecurityContext" $ | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prometheus
+              readOnly: true
+            - name: data
+              mountPath: /prometheus
+      volumes:
+        - name: config
+          configMap:
+            name: prometheus-config
+        - name: data
+          emptyDir: {}
+---
+# Grafana with Prometheus provisioned as the default data source.
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "swiftdrop.labels" (dict "root" $ "name" "grafana" "component" "monitoring") | nindent 4 }}
+spec:
+  selector:
+    {{- include "swiftdrop.selectorLabels" (dict "root" $ "name" "grafana") | nindent 4 }}
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "swiftdrop.labels" (dict "root" $ "name" "grafana" "component" "monitoring") | nindent 4 }}
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      {{- include "swiftdrop.selectorLabels" (dict "root" $ "name" "grafana") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "swiftdrop.podLabels" (dict "root" $ "name" "grafana" "component" "monitoring") | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmaps.yaml") $ | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        # The grafana user of the official image.
+        runAsUser: 472
+        runAsGroup: 472
+        fsGroup: 472
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: grafana
+          image: {{ $graf.image }}
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: GF_SECURITY_ADMIN_USER
+              value: {{ $graf.adminUser | quote }}
+            {{- include "swiftdrop.secretEnv" (dict "root" $ "env" "GF_SECURITY_ADMIN_PASSWORD" "key" "GRAFANA_ADMIN_PASSWORD") | nindent 12 }}
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 20
+          resources:
+            {{- toYaml $graf.resources | nindent 12 }}
+          securityContext:
+            {{- include "swiftdrop.containerSecurityContext" $ | nindent 12 }}
+          volumeMounts:
+            - name: datasources
+              mountPath: /etc/grafana/provisioning/datasources
+              readOnly: true
+            - name: data
+              mountPath: /var/lib/grafana
+      volumes:
+        - name: datasources
+          configMap:
+            name: grafana-datasources
+        - name: data
+          emptyDir: {}
+{{- end }}

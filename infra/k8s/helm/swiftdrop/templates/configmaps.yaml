@@ -1,0 +1,130 @@
+{{- $root := . -}}
+# Settings shared by every Spring Boot service.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: swiftdrop-platform
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "swiftdrop.labels" (dict "root" $ "name" "swiftdrop-platform" "component" "config") | nindent 4 }}
+data:
+  {{- range $key, $value := .Values.platform }}
+  {{ $key }}: {{ tpl (toString $value) $root | quote }}
+  {{- end }}
+---
+# The nginx frontends: fully qualified upstreams, because nginx's resolver ignores the pod's DNS search domains.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: frontend-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "swiftdrop.labels" (dict "root" $ "name" "frontend-config" "component" "config") | nindent 4 }}
+data:
+  API_UPSTREAM: {{ printf "http://%s:8080" (include "swiftdrop.fqdn" (dict "root" $ "name" "gateway")) | quote }}
+  TRACKING_UPSTREAM: {{ printf "http://%s:8080" (include "swiftdrop.fqdn" (dict "root" $ "name" "tracking")) | quote }}
+  DNS_RESOLVER: {{ .Values.global.dnsResolver | quote }}
+{{- range $name, $svc := .Values.services }}
+{{- if ne (toString $svc.enabled) "false" }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-config
+  namespace: {{ $root.Release.Namespace }}
+  labels:
+    {{- include "swiftdrop.labels" (dict "root" $root "name" $name "component" "backend") | nindent 4 }}
+data:
+  {{- range $key, $value := $svc.env }}
+  {{ $key }}: {{ tpl (toString $value) $root | quote }}
+  {{- end }}
+  {{- with $svc.database }}
+  SPRING_DATASOURCE_URL: {{ printf "jdbc:postgresql://%s:5432/%s_db" $root.Values.postgresql.host . | quote }}
+  SPRING_DATASOURCE_USERNAME: {{ printf "%s_svc" . | quote }}
+  {{- end }}
+  {{- if $svc.redis }}
+  SPRING_DATA_REDIS_HOST: {{ $root.Values.redis.host | quote }}
+  SPRING_DATA_REDIS_PORT: "6379"
+  {{- end }}
+{{- end }}
+{{- end }}
+{{- if .Values.postgresql.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "swiftdrop.labels" (dict "root" $ "name" "postgres" "component" "database") | nindent 4 }}
+data:
+  POSTGRES_USER: {{ .Values.postgresql.username | quote }}
+  POSTGRES_DB: {{ .Values.postgresql.database | quote }}
+  POSTGRES_MAX_CONNECTIONS: {{ .Values.postgresql.maxConnections | quote }}
+  # A sub-directory of the volume: initdb refuses a mount point that holds lost+found.
+  PGDATA: "/var/lib/postgresql/data/pgdata"
+---
+# Copy of infra/postgres/init/01-init-databases.sh: one database and one login role per service.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "swiftdrop.labels" (dict "root" $ "name" "postgres-init" "component" "config") | nindent 4 }}
+data:
+  01-init-databases.sh: |
+    {{- .Files.Get "files/postgres/01-init-databases.sh" | trimSuffix "\n" | nindent 4 }}
+{{- end }}
+{{- if .Values.rabbitmq.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rabbitmq-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "swiftdrop.labels" (dict "root" $ "name" "rabbitmq-config" "component" "config") | nindent 4 }}
+data:
+  enabled_plugins: |
+    {{- .Files.Get "files/rabbitmq/enabled_plugins" | trimSuffix "\n" | nindent 4 }}
+  90-kubernetes.conf: |
+    {{- .Files.Get "files/rabbitmq/90-kubernetes.conf" | trimSuffix "\n" | nindent 4 }}
+{{- end }}
+{{- if and .Values.rabbitmq.enabled .Values.rabbitmq.importDefinitions }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rabbitmq-definitions
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "swiftdrop.labels" (dict "root" $ "name" "rabbitmq-definitions" "component" "config") | nindent 4 }}
+data:
+  definitions.json: |
+    {{- .Files.Get "files/rabbitmq/definitions.json" | trimSuffix "\n" | nindent 4 }}
+{{- end }}
+{{- if .Values.monitoring.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "swiftdrop.labels" (dict "root" $ "name" "prometheus-config" "component" "config") | nindent 4 }}
+data:
+  prometheus.yml: |
+    {{- .Files.Get "files/prometheus/prometheus.yml" | trimSuffix "\n" | nindent 4 }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-datasources
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "swiftdrop.labels" (dict "root" $ "name" "grafana-datasources" "component" "config") | nindent 4 }}
+data:
+  prometheus.yml: |
+    {{- .Files.Get "files/grafana/datasource-prometheus.yml" | trimSuffix "\n" | nindent 4 }}
+{{- end }}

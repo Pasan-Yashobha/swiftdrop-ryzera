@@ -1,0 +1,35 @@
+{{- if .Values.ingress.enabled }}
+# One host per web app. The frontends' own nginx proxies /api/ to the gateway, so the Ingress only routes by host.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: swiftdrop
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "swiftdrop.labels" (dict "root" $ "name" "swiftdrop" "component" "ingress") | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- with .Values.ingress.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    {{- range .Values.ingress.routes }}
+    {{- if or (ne .service "mailpit") $.Values.mailpit.enabled }}
+    - host: {{ required (printf "hosts.%s is not set" .host) (index $.Values.hosts .host) | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ .service }}
+                port:
+                  name: {{ .port | default "http" }}
+    {{- end }}
+    {{- end }}
+{{- end }}

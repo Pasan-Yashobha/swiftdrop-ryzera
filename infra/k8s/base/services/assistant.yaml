@@ -1,0 +1,122 @@
+# Assistant: the delivery chatbot (Gemini) and its MCP tools.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: assistant-config
+  labels:
+    app.kubernetes.io/name: assistant
+    app.kubernetes.io/component: backend
+data:
+  SPRING_PROFILES_ACTIVE: "dev"
+  PRICING_SERVICE_URL: "http://pricing:8080"
+  TRACKING_SERVICE_URL: "http://tracking:8080"
+  PARCEL_SERVICE_URL: "http://parcel:8080"
+  GEMINI_MODEL: ""
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: assistant
+  labels:
+    app.kubernetes.io/name: assistant
+    app.kubernetes.io/component: backend
+spec:
+  selector:
+    app.kubernetes.io/name: assistant
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: assistant
+  labels:
+    app.kubernetes.io/name: assistant
+    app.kubernetes.io/component: backend
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: assistant
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: assistant
+        app.kubernetes.io/component: backend
+    spec:
+      automountServiceAccountToken: false
+      # Service links would add variables such as POSTGRES_PORT=tcp://... that Spring reads as settings.
+      enableServiceLinks: false
+      # The service drains for up to 30 s (server.shutdown=graceful); the preStop pause comes on top.
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: assistant
+          image: swiftdrop-assistant:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: swiftdrop-platform
+            - configMapRef:
+                name: assistant-config
+          env:
+            - name: DEV_JWT_HMAC_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: swiftdrop-secrets
+                  key: DEV_JWT_HMAC_SECRET
+            - name: GEMINI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: swiftdrop-secrets
+                  key: GEMINI_API_KEY
+                  optional: true
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          lifecycle:
+            # Gives the endpoints controller time to take the pod out of the Service before Spring stops accepting requests.
+            preStop:
+              exec:
+                command: ["sleep", "5"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 384Mi
+            limits:
+              cpu: "1"
+              memory: 768Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]

@@ -1,0 +1,8 @@
+# Copy of infra/grafana/provisioning/datasources/prometheus.yml, kept identical by infra/k8s/scripts/validate.mjs: edit the original, then copy it here.
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true

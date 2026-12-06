@@ -1,0 +1,18 @@
+# Plain HTTP on the *.swiftdrop.local hosts: browsers drop Secure cookies over http, so COOKIE_SECURE is off.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: swiftdrop-platform
+data:
+  CORS_ALLOWED_ORIGINS: "http://swiftdrop.local,http://merchant.swiftdrop.local,http://admin.swiftdrop.local"
+  PUBLIC_TRACKING_URL: "http://swiftdrop.local/track"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: identity-config
+data:
+  FRONTEND_URL: "http://swiftdrop.local"
+  MERCHANT_FRONTEND_URL: "http://merchant.swiftdrop.local"
+  GOOGLE_REDIRECT_URI: "http://swiftdrop.local/api/v1/auth/google/callback"
+  COOKIE_SECURE: "false"

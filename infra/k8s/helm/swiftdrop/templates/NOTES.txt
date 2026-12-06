@@ -1,0 +1,29 @@
+SwiftDrop is starting in namespace {{ .Release.Namespace }}. The Spring services need two to five minutes:
+
+  kubectl -n {{ .Release.Namespace }} get pods -w
+
+{{- if .Values.ingress.enabled }}
+
+Web apps (ingress class "{{ .Values.ingress.className }}"):
+  Customer app      {{ .Values.hosts.scheme }}://{{ .Values.hosts.customer }}
+  Merchant portal   {{ .Values.hosts.scheme }}://{{ .Values.hosts.merchant }}
+  Admin console     {{ .Values.hosts.scheme }}://{{ .Values.hosts.admin }}
+  API gateway       {{ .Values.hosts.scheme }}://{{ .Values.hosts.api }}/api/v1
+{{- if .Values.mailpit.enabled }}
+  Mail inbox (dev)  {{ .Values.hosts.scheme }}://{{ .Values.hosts.mail }}
+{{- end }}
+
+On a laptop cluster, point the host names at the ingress controller in your hosts file
+(Windows: C:\Windows\System32\drivers\etc\hosts, macOS/Linux: /etc/hosts), for example:
+
+  127.0.0.1 {{ .Values.hosts.customer }} {{ .Values.hosts.merchant }} {{ .Values.hosts.admin }} {{ .Values.hosts.api }}{{ if .Values.mailpit.enabled }} {{ .Values.hosts.mail }}{{ end }}
+{{- end }}
+{{- if .Values.monitoring.enabled }}
+
+Grafana:  kubectl -n {{ .Release.Namespace }} port-forward svc/grafana 3001:3000   then http://localhost:3001
+{{- end }}
+{{- if not .Values.secrets.existingSecret }}
+
+WARNING: the Secret swiftdrop-secrets was created from secrets.values. Unless you replaced them, these are the public
+development defaults: never expose this installation to real users.
+{{- end }}

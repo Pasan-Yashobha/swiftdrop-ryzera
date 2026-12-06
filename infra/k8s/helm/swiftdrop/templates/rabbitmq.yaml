@@ -1,0 +1,176 @@
+{{- if .Values.rabbitmq.enabled }}
+{{- $mq := .Values.rabbitmq }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: rabbitmq
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "swiftdrop.labels" (dict "root" $ "name" "rabbitmq" "component" "broker") | nindent 4 }}
+spec:
+  selector:
+    {{- include "swiftdrop.selectorLabels" (dict "root" $ "name" "rabbitmq") | nindent 4 }}
+  ports:
+    - name: amqp
+      port: 5672
+      targetPort: amqp
+    - name: management
+      port: 15672
+      targetPort: management
+    - name: metrics
+      port: 15692
+      targetPort: metrics
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: rabbitmq
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "swiftdrop.labels" (dict "root" $ "name" "rabbitmq" "component" "broker") | nindent 4 }}
+spec:
+  serviceName: rabbitmq
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "swiftdrop.selectorLabels" (dict "root" $ "name" "rabbitmq") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "swiftdrop.podLabels" (dict "root" $ "name" "rabbitmq" "component" "broker") | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmaps.yaml") $ | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        # The rabbitmq user of the official image; its home (and the Erlang cookie) is the data volume.
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: rabbitmq
+          image: {{ $mq.image }}
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          ports:
+            - name: amqp
+              containerPort: 5672
+            - name: management
+              containerPort: 15672
+            - name: metrics
+              containerPort: 15692
+          env:
+            - name: RABBITMQ_DEFAULT_USER
+              value: {{ $mq.username | quote }}
+            {{- include "swiftdrop.secretEnv" (dict "root" $ "env" "RABBITMQ_DEFAULT_PASS" "key" "RABBITMQ_PASSWORD") | nindent 12 }}
+          startupProbe:
+            tcpSocket:
+              port: amqp
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            exec:
+              command: ["rabbitmq-diagnostics", "-q", "ping"]
+            periodSeconds: 15
+            timeoutSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: amqp
+            periodSeconds: 20
+            timeoutSeconds: 5
+          resources:
+            {{- toYaml $mq.resources | nindent 12 }}
+          securityContext:
+            {{- include "swiftdrop.containerSecurityContext" $ | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/rabbitmq
+            - name: config
+              mountPath: /etc/rabbitmq/enabled_plugins
+              subPath: enabled_plugins
+              readOnly: true
+            - name: config
+              mountPath: /etc/rabbitmq/conf.d/90-kubernetes.conf
+              subPath: 90-kubernetes.conf
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: rabbitmq-config
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          {{- include "swiftdrop.selectorLabels" (dict "root" $ "name" "rabbitmq") | nindent 10 }}
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with $mq.storage.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $mq.storage.size }}
+{{- if $mq.importDefinitions }}
+---
+# Imports the exchanges, queues, dead-letter queues and bindings once the broker answers. A hook, so that it runs
+# again after every upgrade (the import is idempotent). Helm waits for it: give `--timeout 10m` on a slow laptop.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: rabbitmq-init
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "swiftdrop.labels" (dict "root" $ "name" "rabbitmq-init" "component" "broker") | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 10
+  template:
+    metadata:
+      labels:
+        {{- include "swiftdrop.podLabels" (dict "root" $ "name" "rabbitmq-init" "component" "broker") | nindent 8 }}
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: import-definitions
+          image: {{ $mq.curlImage }}
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          command:
+            - sh
+            - -c
+            - >-
+              curl -fsS --retry 60 --retry-delay 5 --retry-all-errors
+              -u "$RABBITMQ_USER:$RABBITMQ_PASSWORD" -H 'Content-Type: application/json'
+              -X POST --data-binary @/definitions/definitions.json http://{{ $mq.host }}:15672/api/definitions
+              && echo 'RabbitMQ definitions imported'
+          env:
+            - name: RABBITMQ_USER
+              value: {{ $mq.username | quote }}
+            {{- include "swiftdrop.secretEnv" (dict "root" $ "env" "RABBITMQ_PASSWORD" "key" "RABBITMQ_PASSWORD") | nindent 12 }}
+          resources:
+            {{- include "swiftdrop.smallResources" $ | nindent 12 }}
+          securityContext:
+            {{- include "swiftdrop.containerSecurityContext" $ | nindent 12 }}
+          volumeMounts:
+            - name: definitions
+              mountPath: /definitions
+              readOnly: true
+      volumes:
+        - name: definitions
+          configMap:
+            name: rabbitmq-definitions
+{{- end }}
+{{- end }}

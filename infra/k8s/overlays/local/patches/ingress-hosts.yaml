@@ -1,0 +1,15 @@
+- op: replace
+  path: /spec/rules/0/host
+  value: swiftdrop.local
+- op: replace
+  path: /spec/rules/1/host
+  value: merchant.swiftdrop.local
+- op: replace
+  path: /spec/rules/2/host
+  value: admin.swiftdrop.local
+- op: replace
+  path: /spec/rules/3/host
+  value: api.swiftdrop.local
+- op: replace
+  path: /spec/rules/4/host
+  value: mail.swiftdrop.local

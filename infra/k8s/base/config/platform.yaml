@@ -1,0 +1,33 @@
+# Settings shared by every Spring Boot service (envFrom). Per-service settings live in <service>-config next to each
+# Deployment, secrets in swiftdrop-secrets. Host names here are placeholders: an overlay sets the real ones.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: swiftdrop-platform
+  labels:
+    app.kubernetes.io/name: swiftdrop-platform
+    app.kubernetes.io/component: config
+data:
+  # The same JVM limits as the x-jvm anchor in docker-compose.yml.
+  JAVA_TOOL_OPTIONS: "-Xmx384m -XX:+UseSerialGC -Xss512k -XX:MaxMetaspaceSize=192m"
+  SERVER_PORT: "8080"
+  SPRING_RABBITMQ_HOST: "rabbitmq"
+  SPRING_RABBITMQ_PORT: "5672"
+  SPRING_RABBITMQ_USERNAME: "swiftdrop"
+  IDENTITY_JWKS_URI: "http://identity:8080/.well-known/jwks.json"
+  CORS_ALLOWED_ORIGINS: "https://swiftdrop.example.com,https://merchant.swiftdrop.example.com,https://admin.swiftdrop.example.com"
+  PUBLIC_TRACKING_URL: "https://swiftdrop.example.com/track"
+---
+# The three nginx frontends. nginx's resolver directive does not use the pod's DNS search domains, so the upstreams are
+# fully qualified and DNS_RESOLVER names the cluster DNS Service (nginx looks the name up once at start-up).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: frontend-config
+  labels:
+    app.kubernetes.io/name: frontend-config
+    app.kubernetes.io/component: config
+data:
+  API_UPSTREAM: "http://gateway.swiftdrop.svc.cluster.local:8080"
+  TRACKING_UPSTREAM: "http://tracking.swiftdrop.svc.cluster.local:8080"
+  DNS_RESOLVER: "kube-dns.kube-system.svc.cluster.local"

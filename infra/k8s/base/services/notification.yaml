@@ -1,0 +1,164 @@
+# Notification: email (Mailpit in development) and SMS (built-in mock provider).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: notification-config
+  labels:
+    app.kubernetes.io/name: notification
+    app.kubernetes.io/component: backend
+data:
+  SPRING_PROFILES_ACTIVE: "dev"
+  SPRING_DATASOURCE_URL: "jdbc:postgresql://postgres:5432/notification_db"
+  SPRING_DATASOURCE_USERNAME: "notification_svc"
+  SPRING_MAIL_HOST: "mailpit"
+  SPRING_MAIL_PORT: "1025"
+  IDENTITY_SERVICE_URL: "http://identity:8080"
+  MERCHANT_SERVICE_URL: "http://merchant:8080"
+  DOCUMENT_SERVICE_URL: "http://document:8080"
+  SMS_API_URL: "http://localhost:8080/mock-sms/messages"
+  SMS_MOCK_PROVIDER_ENABLED: "true"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: notification
+  labels:
+    app.kubernetes.io/name: notification
+    app.kubernetes.io/component: backend
+spec:
+  selector:
+    app.kubernetes.io/name: notification
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notification
+  labels:
+    app.kubernetes.io/name: notification
+    app.kubernetes.io/component: backend
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: notification
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: notification
+        app.kubernetes.io/component: backend
+    spec:
+      automountServiceAccountToken: false
+      # Service links would add variables such as POSTGRES_PORT=tcp://... that Spring reads as settings.
+      enableServiceLinks: false
+      # The service drains for up to 30 s (server.shutdown=graceful); the preStop pause comes on top.
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: wait-for-postgres
+          image: postgres:16-alpine
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "until pg_isready -q -h postgres -p 5432 -t 2; do echo waiting for postgres; sleep 2; done"]
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 100m, memory: 64Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+        - name: wait-for-rabbitmq
+          image: postgres:16-alpine
+          imagePullPolicy: IfNotPresent
+          command: ["bash", "-c", "until timeout 2 bash -c '</dev/tcp/rabbitmq/5672' 2>/dev/null; do echo waiting for rabbitmq; sleep 2; done"]
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 100m, memory: 64Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      containers:
+        - name: notification
+          image: swiftdrop-notification:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: swiftdrop-platform
+            - configMapRef:
+                name: notification-config
+          env:
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: swiftdrop-secrets
+                  key: SERVICE_DB_PASSWORD
+            - name: SPRING_RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: swiftdrop-secrets
+                  key: RABBITMQ_PASSWORD
+            - name: DEV_JWT_HMAC_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: swiftdrop-secrets
+                  key: DEV_JWT_HMAC_SECRET
+            - name: INTERNAL_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: swiftdrop-secrets
+                  key: INTERNAL_API_TOKEN
+            - name: SMS_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: swiftdrop-secrets
+                  key: SMS_API_KEY
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          lifecycle:
+            # Gives the endpoints controller time to take the pod out of the Service before Spring stops accepting requests.
+            preStop:
+              exec:
+                command: ["sleep", "5"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 384Mi
+            limits:
+              cpu: "1"
+              memory: 768Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]

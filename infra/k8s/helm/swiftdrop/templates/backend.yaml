@@ -1,0 +1,149 @@
+{{- $root := . -}}
+{{- $d := .Values.backend -}}
+{{- range $name, $svc := .Values.services }}
+{{- if ne (toString $svc.enabled) "false" }}
+{{- $port := $svc.port | default $d.port }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ $root.Release.Namespace }}
+  labels:
+    {{- include "swiftdrop.labels" (dict "root" $root "name" $name "component" "backend") | nindent 4 }}
+spec:
+  selector:
+    {{- include "swiftdrop.selectorLabels" (dict "root" $root "name" $name) | nindent 4 }}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+{{- with $svc.persistence }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .name }}
+  namespace: {{ $root.Release.Namespace }}
+  labels:
+    {{- include "swiftdrop.labels" (dict "root" $root "name" $name "component" "backend") | nindent 4 }}
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- with .storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .size }}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ $root.Release.Namespace }}
+  labels:
+    {{- include "swiftdrop.labels" (dict "root" $root "name" $name "component" "backend") | nindent 4 }}
+spec:
+  replicas: {{ $svc.replicas | default $d.replicas }}
+  revisionHistoryLimit: 3
+  {{- with $svc.strategy }}
+  strategy:
+    type: {{ . }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "swiftdrop.selectorLabels" (dict "root" $root "name" $name) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "swiftdrop.podLabels" (dict "root" $root "name" $name "component" "backend") | nindent 8 }}
+      annotations:
+        # Restarts the pods when a setting or a secret changes.
+        checksum/config: {{ include (print $root.Template.BasePath "/configmaps.yaml") $root | sha256sum }}
+        checksum/secret: {{ include (print $root.Template.BasePath "/secret.yaml") $root | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      # Service links would add variables such as POSTGRES_PORT=tcp://... that Spring reads as settings.
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: {{ $svc.terminationGracePeriodSeconds | default $d.terminationGracePeriodSeconds }}
+      {{- with $root.Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml $d.podSecurityContext | nindent 8 }}
+      {{- if or $svc.database $svc.rabbitmq $svc.redis }}
+      initContainers:
+        {{- if $svc.database }}
+        {{- include "swiftdrop.waitFor" (dict "root" $root "target" "postgres") | nindent 8 }}
+        {{- end }}
+        {{- if $svc.redis }}
+        {{- include "swiftdrop.waitFor" (dict "root" $root "target" "redis") | nindent 8 }}
+        {{- end }}
+        {{- if $svc.rabbitmq }}
+        {{- include "swiftdrop.waitFor" (dict "root" $root "target" "rabbitmq") | nindent 8 }}
+        {{- end }}
+      {{- end }}
+      containers:
+        - name: {{ $name }}
+          image: {{ include "swiftdrop.appImage" (dict "root" $root "name" $name "image" $svc.image) }}
+          imagePullPolicy: {{ $root.Values.global.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ $port }}
+          envFrom:
+            - configMapRef:
+                name: swiftdrop-platform
+            - configMapRef:
+                name: {{ $name }}-config
+          env:
+            {{- if $svc.database }}
+            {{- include "swiftdrop.secretEnv" (dict "root" $root "env" "SPRING_DATASOURCE_PASSWORD" "key" "SERVICE_DB_PASSWORD") | nindent 12 }}
+            {{- end }}
+            {{- if $svc.rabbitmq }}
+            {{- include "swiftdrop.secretEnv" (dict "root" $root "env" "SPRING_RABBITMQ_PASSWORD" "key" "RABBITMQ_PASSWORD") | nindent 12 }}
+            {{- end }}
+            {{- if $svc.redis }}
+            {{- include "swiftdrop.secretEnv" (dict "root" $root "env" "SPRING_DATA_REDIS_PASSWORD" "key" "REDIS_PASSWORD") | nindent 12 }}
+            {{- end }}
+            {{- range $env, $key := $svc.secretEnv }}
+            {{- include "swiftdrop.secretEnv" (dict "root" $root "env" $env "key" $key) | nindent 12 }}
+            {{- end }}
+          startupProbe:
+            httpGet:
+              path: {{ dig "probes" "livenessPath" $d.probes.livenessPath $svc }}
+              port: http
+            {{- toYaml $d.probes.startup | nindent 12 }}
+          readinessProbe:
+            httpGet:
+              path: {{ dig "probes" "readinessPath" $d.probes.readinessPath $svc }}
+              port: http
+            {{- toYaml $d.probes.readiness | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: {{ dig "probes" "livenessPath" $d.probes.livenessPath $svc }}
+              port: http
+            {{- toYaml $d.probes.liveness | nindent 12 }}
+          lifecycle:
+            # Gives the endpoints controller time to take the pod out of the Service before Spring stops accepting requests.
+            preStop:
+              exec:
+                command: ["sleep", "{{ $d.preStopSleepSeconds }}"]
+          resources:
+            {{- toYaml ($svc.resources | default $d.resources) | nindent 12 }}
+          securityContext:
+            {{- include "swiftdrop.containerSecurityContext" $root | nindent 12 }}
+          {{- with $svc.persistence }}
+          volumeMounts:
+            - name: {{ .name }}
+              mountPath: {{ .mountPath }}
+          {{- end }}
+      {{- with $svc.persistence }}
+      volumes:
+        - name: {{ .name }}
+          persistentVolumeClaim:
+            claimName: {{ .name }}
+      {{- end }}
+{{- end }}
+{{- end }}

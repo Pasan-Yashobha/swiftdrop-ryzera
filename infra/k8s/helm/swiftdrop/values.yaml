@@ -1,0 +1,427 @@
+# SwiftDrop Helm chart. Object names equal the docker-compose service names (postgres, rabbitmq, identity, gateway, ...)
+# so every URL between services works unchanged: install one release per namespace.
+#   helm install swiftdrop infra/k8s/helm/swiftdrop -n swiftdrop --create-namespace -f infra/k8s/helm/swiftdrop/values-local.yaml
+
+global:
+  # Image = <imageRegistry><imagePrefix><service>:<imageTag>, e.g. swiftdrop-identity:latest from `docker compose build`.
+  # For a registry: imageRegistry "registry.example.com/swiftdrop/", imagePrefix "", imageTag "1.0.0".
+  imageRegistry: ""
+  imagePrefix: swiftdrop-
+  imageTag: latest
+  imagePullPolicy: IfNotPresent
+  imagePullSecrets: []
+  clusterDomain: cluster.local
+  # nginx in the frontends resolves the API upstream per request through this server (a name is fine).
+  dnsResolver: kube-dns.kube-system.svc.cluster.local
+  # Used by the init containers that wait for PostgreSQL (pg_isready) and for TCP ports (bash /dev/tcp).
+  waitImage: postgres:16-alpine
+
+# Public host names. The Ingress routes them and the services build their links from them (CORS, tracking links,
+# sign-in redirects). scheme "https" also marks the auth cookies Secure.
+hosts:
+  scheme: https
+  customer: swiftdrop.example.com
+  merchant: merchant.swiftdrop.example.com
+  admin: admin.swiftdrop.example.com
+  api: api.swiftdrop.example.com
+  mail: mail.swiftdrop.example.com
+
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    # The largest upload is the courier's proof photo (5 MB, 6 MB per request); the merchant CSV is at most 2 MB.
+    nginx.ingress.kubernetes.io/proxy-body-size: "8m"
+    # Tracking and dispatcher streams are server-sent events that stay open for up to an hour.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    # cert-manager.io/cluster-issuer: letsencrypt
+  # tls:
+  #   - secretName: swiftdrop-tls
+  #     hosts: [swiftdrop.example.com, merchant.swiftdrop.example.com, admin.swiftdrop.example.com, api.swiftdrop.example.com]
+  tls: []
+  # host = a key of `hosts`. The mail route is left out while mailpit.enabled is false.
+  routes:
+    - host: customer
+      service: customer-app
+    - host: merchant
+      service: merchant-portal
+    - host: admin
+      service: admin-console
+    - host: api
+      service: gateway
+    - host: mail
+      service: mailpit
+      port: http
+
+# =====================================================================================================================
+# DEVELOPMENT-ONLY SECRETS. These are the public defaults of docker-compose.yml; never install them where real people
+# can reach the system. Put real values in a private values file or, better, create the Secret yourself
+# (kubectl create secret, Sealed Secrets, External Secrets) and name it in existingSecret: the chart then creates none.
+# =====================================================================================================================
+secrets:
+  existingSecret: ""
+  values:
+    POSTGRES_PASSWORD: dev_admin_pw
+    SERVICE_DB_PASSWORD: dev_service_pw
+    RABBITMQ_PASSWORD: dev_rabbit_pw
+    REDIS_PASSWORD: dev_redis_pw
+    INTERNAL_API_TOKEN: dev-internal-token
+    DEV_JWT_HMAC_SECRET: dev-only-hmac-secret-change-me-0123456789
+    MERCHANT_TOKEN_SECRET: dev-only-merchant-token-secret-0123456789
+    WEBHOOK_ENCRYPTION_KEY: ZGV2LW9ubHktd2ViaG9vay1rZXktMDEyMzQ1Njc4ISE=
+    SMS_API_KEY: dev-sms-api-key
+    GRAFANA_ADMIN_PASSWORD: dev_grafana_pw
+    # Empty = Identity makes a temporary RS256 key per start (everyone is signed out on restart; keep one replica).
+    JWT_PRIVATE_KEY_PEM: ""
+    GOOGLE_CLIENT_ID: ""
+    GOOGLE_CLIENT_SECRET: ""
+    GEMINI_API_KEY: ""
+  # The install fails when one of these is empty (and existingSecret is not set).
+  required:
+    - POSTGRES_PASSWORD
+    - SERVICE_DB_PASSWORD
+    - RABBITMQ_PASSWORD
+    - REDIS_PASSWORD
+    - INTERNAL_API_TOKEN
+    - DEV_JWT_HMAC_SECRET
+    - MERCHANT_TOKEN_SECRET
+    - WEBHOOK_ENCRYPTION_KEY
+  # References to these keys are optional, so an existingSecret may leave them out.
+  optional:
+    - JWT_PRIVATE_KEY_PEM
+    - GOOGLE_CLIENT_ID
+    - GOOGLE_CLIENT_SECRET
+    - GEMINI_API_KEY
+
+# Settings shared by every Spring Boot service (ConfigMap swiftdrop-platform). Values are templates.
+platform:
+  JAVA_TOOL_OPTIONS: "-Xmx384m -XX:+UseSerialGC -Xss512k -XX:MaxMetaspaceSize=192m"
+  SERVER_PORT: "8080"
+  SPRING_RABBITMQ_HOST: "{{ .Values.rabbitmq.host }}"
+  SPRING_RABBITMQ_PORT: "5672"
+  SPRING_RABBITMQ_USERNAME: "{{ .Values.rabbitmq.username }}"
+  IDENTITY_JWKS_URI: "http://identity:8080/.well-known/jwks.json"
+  CORS_ALLOWED_ORIGINS: "{{ .Values.hosts.scheme }}://{{ .Values.hosts.customer }},{{ .Values.hosts.scheme }}://{{ .Values.hosts.merchant }},{{ .Values.hosts.scheme }}://{{ .Values.hosts.admin }}"
+  PUBLIC_TRACKING_URL: "{{ .Values.hosts.scheme }}://{{ .Values.hosts.customer }}/track"
+
+# Defaults for every entry of `services`; an entry overrides replicas, resources, probes and the rest.
+backend:
+  port: 8080
+  replicas: 1
+  terminationGracePeriodSeconds: 45
+  preStopSleepSeconds: 5
+  probes:
+    livenessPath: /actuator/health/liveness
+    readinessPath: /actuator/health/readiness
+    startup:
+      periodSeconds: 5
+      timeoutSeconds: 3
+      failureThreshold: 60
+    readiness:
+      periodSeconds: 10
+      timeoutSeconds: 3
+      failureThreshold: 3
+    liveness:
+      periodSeconds: 20
+      timeoutSeconds: 3
+      failureThreshold: 3
+  resources:
+    requests:
+      cpu: 50m
+      memory: 384Mi
+    limits:
+      cpu: "1"
+      memory: 768Mi
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    seccompProfile:
+      type: RuntimeDefault
+
+# The 14 Spring Boot services. Per entry:
+#   database   <name>: adds SPRING_DATASOURCE_URL/USERNAME (<name>_db, <name>_svc) and the password; waits for PostgreSQL
+#   rabbitmq   true: adds the broker password; waits for RabbitMQ
+#   redis      true: adds SPRING_DATA_REDIS_HOST/PORT and the password; waits for Redis
+#   env        extra settings (ConfigMap <service>-config); values are templates
+#   secretEnv  environment variable -> key of the Secret
+# replicas: Gateway, Pricing and Assistant have no scheduled jobs and scale freely. The others run schedulers or outbox
+# relays and stay at one replica until those are proven safe to run twice; Identity and Courier must stay at one.
+services:
+  identity:
+    database: identity
+    rabbitmq: true
+    # One pod at a time: without JWT_PRIVATE_KEY_PEM each pod would sign with its own temporary key.
+    strategy: Recreate
+    env:
+      SPRING_PROFILES_ACTIVE: dev
+      SPRING_MAIL_HOST: "{{ .Values.mail.host }}"
+      SPRING_MAIL_PORT: "{{ .Values.mail.port }}"
+      FRONTEND_URL: "{{ .Values.hosts.scheme }}://{{ .Values.hosts.customer }}"
+      MERCHANT_FRONTEND_URL: "{{ .Values.hosts.scheme }}://{{ .Values.hosts.merchant }}"
+      GOOGLE_REDIRECT_URI: "{{ .Values.hosts.scheme }}://{{ .Values.hosts.customer }}/api/v1/auth/google/callback"
+      COOKIE_SECURE: "{{ eq .Values.hosts.scheme \"https\" }}"
+    secretEnv:
+      INTERNAL_API_TOKEN: INTERNAL_API_TOKEN
+      JWT_PRIVATE_KEY_PEM: JWT_PRIVATE_KEY_PEM
+      GOOGLE_CLIENT_ID: GOOGLE_CLIENT_ID
+      GOOGLE_CLIENT_SECRET: GOOGLE_CLIENT_SECRET
+  merchant:
+    database: merchant
+    rabbitmq: true
+    env:
+      SPRING_PROFILES_ACTIVE: dev
+      PARCEL_SERVICE_URL: http://parcel:8080
+      WEBHOOK_SERVICE_URL: http://webhook:8080
+    secretEnv:
+      DEV_JWT_HMAC_SECRET: DEV_JWT_HMAC_SECRET
+      INTERNAL_API_TOKEN: INTERNAL_API_TOKEN
+      MERCHANT_TOKEN_SECRET: MERCHANT_TOKEN_SECRET
+      WEBHOOK_ENCRYPTION_KEY: WEBHOOK_ENCRYPTION_KEY
+  dispatch:
+    database: dispatch
+    rabbitmq: true
+    env:
+      SPRING_PROFILES_ACTIVE: dev
+      PARCEL_SERVICE_URL: http://parcel:8080
+      PRICING_SERVICE_URL: http://pricing:8080
+      DISPATCH_MAX_ACTIVE_PER_COURIER: "8"
+    secretEnv:
+      DEV_JWT_HMAC_SECRET: DEV_JWT_HMAC_SECRET
+      INTERNAL_API_TOKEN: INTERNAL_API_TOKEN
+  parcel:
+    database: parcel
+    rabbitmq: true
+    env:
+      SPRING_PROFILES_ACTIVE: dev
+      SWIFTDROP_SECURITY_IDENTITYJWKSURI: http://identity:8080/.well-known/jwks.json
+      SWIFTDROP_PRICING_BASEURL: http://pricing:8080
+    secretEnv:
+      SWIFTDROP_SECURITY_DEVHMACSECRET: DEV_JWT_HMAC_SECRET
+      SWIFTDROP_SECURITY_INTERNALTOKEN: INTERNAL_API_TOKEN
+  courier:
+    database: courier
+    rabbitmq: true
+    # One pod at a time: the proof photos live on a ReadWriteOnce volume.
+    strategy: Recreate
+    persistence:
+      name: courier-proofs
+      mountPath: /app/data/proofs
+      size: 1Gi
+      storageClass: ""
+    env:
+      SPRING_PROFILES_ACTIVE: dev
+      PARCEL_SERVICE_URL: http://parcel:8080
+      IDENTITY_SERVICE_URL: http://identity:8080
+    secretEnv:
+      DEV_JWT_HMAC_SECRET: DEV_JWT_HMAC_SECRET
+      INTERNAL_API_TOKEN: INTERNAL_API_TOKEN
+  tracking:
+    redis: true
+    rabbitmq: true
+    env:
+      SPRING_PROFILES_ACTIVE: dev
+  notification:
+    database: notification
+    rabbitmq: true
+    env:
+      SPRING_PROFILES_ACTIVE: dev
+      SPRING_MAIL_HOST: "{{ .Values.mail.host }}"
+      SPRING_MAIL_PORT: "{{ .Values.mail.port }}"
+      IDENTITY_SERVICE_URL: http://identity:8080
+      MERCHANT_SERVICE_URL: http://merchant:8080
+      DOCUMENT_SERVICE_URL: http://document:8080
+      # The mock SMS provider lives inside the service; a real provider is plugged in with these two and SMS_API_KEY.
+      SMS_API_URL: http://localhost:8080/mock-sms/messages
+      SMS_MOCK_PROVIDER_ENABLED: "true"
+    secretEnv:
+      DEV_JWT_HMAC_SECRET: DEV_JWT_HMAC_SECRET
+      INTERNAL_API_TOKEN: INTERNAL_API_TOKEN
+      SMS_API_KEY: SMS_API_KEY
+  webhook:
+    database: webhook
+    rabbitmq: true
+    env:
+      SPRING_PROFILES_ACTIVE: dev
+      MERCHANT_SERVICE_URL: http://merchant:8080
+    secretEnv:
+      DEV_JWT_HMAC_SECRET: DEV_JWT_HMAC_SECRET
+      INTERNAL_API_TOKEN: INTERNAL_API_TOKEN
+  pricing:
+    database: pricing
+    env:
+      # "demo" seeds sample zones and rate cards so that a fresh install can price a parcel.
+      SPRING_PROFILES_ACTIVE: dev,demo
+    secretEnv:
+      INTERNAL_API_TOKEN: INTERNAL_API_TOKEN
+      DEV_JWT_HMAC_SECRET: DEV_JWT_HMAC_SECRET
+  document:
+    database: document
+    rabbitmq: true
+    env:
+      SPRING_PROFILES_ACTIVE: dev
+      DOCUMENT_PARCEL_URL: ""
+    secretEnv:
+      INTERNAL_API_TOKEN: INTERNAL_API_TOKEN
+      DEV_JWT_HMAC_SECRET: DEV_JWT_HMAC_SECRET
+  assistant:
+    env:
+      SPRING_PROFILES_ACTIVE: dev
+      PRICING_SERVICE_URL: http://pricing:8080
+      TRACKING_SERVICE_URL: http://tracking:8080
+      PARCEL_SERVICE_URL: http://parcel:8080
+      GEMINI_MODEL: ""
+    secretEnv:
+      DEV_JWT_HMAC_SECRET: DEV_JWT_HMAC_SECRET
+      GEMINI_API_KEY: GEMINI_API_KEY
+  gateway:
+    redis: true
+    env:
+      IDENTITY_URI: http://identity:8080
+      MERCHANT_URI: http://merchant:8080
+      PARCEL_URI: http://parcel:8080
+      PRICING_URI: http://pricing:8080
+      DISPATCH_URI: http://dispatch:8080
+      COURIER_URI: http://courier:8080
+      TRACKING_URI: http://tracking:8080
+      NOTIFICATION_URI: http://notification:8080
+      WEBHOOK_URI: http://webhook:8080
+      REPORTING_URI: http://reporting:8080
+      AUDIT_URI: http://audit:8080
+      DOCUMENT_URI: http://document:8080
+      ASSISTANT_URI: http://assistant:8080
+      GATEWAY_DEV_ROUTES: "true"
+    secretEnv:
+      DEV_JWT_HMAC_SECRET: DEV_JWT_HMAC_SECRET
+  audit:
+    database: audit
+    rabbitmq: true
+    env:
+      JWT_ISSUER: swiftdrop-identity
+  reporting:
+    database: reporting
+    rabbitmq: true
+    # Its security configuration only opens /actuator/health, not the /liveness and /readiness sub-paths.
+    probes:
+      livenessPath: /actuator/health
+      readinessPath: /actuator/health
+
+# The three Angular apps, each served by nginx-unprivileged on 8080 and proxying /api/ to the gateway.
+frontend:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      cpu: 250m
+      memory: 64Mi
+  podSecurityContext:
+    runAsNonRoot: true
+    # The nginx user of nginxinc/nginx-unprivileged; it owns /etc/nginx/conf.d, where the template is rendered.
+    runAsUser: 101
+    runAsGroup: 101
+    seccompProfile:
+      type: RuntimeDefault
+
+frontends:
+  customer-app: {}
+  merchant-portal: {}
+  admin-console: {}
+
+postgresql:
+  # false = use an external (managed) PostgreSQL at `host`; it must already hold the <service>_db databases and roles.
+  enabled: true
+  host: postgres
+  image: postgres:16-alpine
+  username: swiftdrop_admin
+  database: swiftdrop
+  # Eleven services keep a Hikari pool of 10 connections each, more than the default max_connections of 100.
+  maxConnections: 200
+  storage:
+    size: 5Gi
+    storageClass: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+
+rabbitmq:
+  enabled: true
+  host: rabbitmq
+  image: rabbitmq:3.13-management-alpine
+  username: swiftdrop
+  # Imports infra/rabbitmq/definitions.json after every install and upgrade (a Helm hook Job).
+  importDefinitions: true
+  curlImage: curlimages/curl:8.10.1
+  storage:
+    size: 2Gi
+    storageClass: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+
+redis:
+  enabled: true
+  host: redis
+  image: redis:7-alpine
+  storage:
+    size: 1Gi
+    storageClass: ""
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      cpu: 500m
+      memory: 128Mi
+
+# SMTP server of Identity and Notification. Mailpit is DEVELOPMENT ONLY: it catches every email. For real mail set
+# mailpit.enabled false and point host/port at an SMTP relay.
+mail:
+  host: mailpit
+  port: 1025
+mailpit:
+  enabled: true
+  image: axllent/mailpit:latest
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      cpu: 250m
+      memory: 128Mi
+
+# Prometheus + Grafana (the "observability" profile of docker-compose.yml). Data lives in an emptyDir.
+#   kubectl -n swiftdrop port-forward svc/grafana 3001:3000
+monitoring:
+  enabled: false
+  prometheus:
+    image: prom/prometheus:latest
+    retention: 2d
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+  grafana:
+    image: grafana/grafana:latest
+    adminUser: admin
+    resources:
+      requests:
+        cpu: 50m
+        memory: 96Mi
+      limits:
+        cpu: 500m
+        memory: 256Mi

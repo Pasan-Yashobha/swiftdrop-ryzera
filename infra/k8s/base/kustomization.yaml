@@ -1,0 +1,56 @@
+# The whole SwiftDrop system without environment specifics. Apply an overlay, not this directory:
+#   kubectl apply -k infra/k8s/overlays/local
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: swiftdrop
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: swiftdrop
+    includeTemplates: true
+
+resources:
+  - namespace.yaml
+  - config/platform.yaml
+  - config/secret.yaml
+  - data/postgres.yaml
+  - data/rabbitmq.yaml
+  - data/redis.yaml
+  - data/mailpit.yaml
+  - services/identity.yaml
+  - services/merchant.yaml
+  - services/dispatch.yaml
+  - services/parcel.yaml
+  - services/courier.yaml
+  - services/tracking.yaml
+  - services/notification.yaml
+  - services/webhook.yaml
+  - services/pricing.yaml
+  - services/document.yaml
+  - services/assistant.yaml
+  - services/gateway.yaml
+  - services/audit.yaml
+  - services/reporting.yaml
+  - frontends/customer-app.yaml
+  - frontends/merchant-portal.yaml
+  - frontends/admin-console.yaml
+  - ingress.yaml
+
+# Copies of the files in infra/ (kustomize cannot read outside this directory); scripts/validate.mjs fails when a copy
+# drifts from its original. The name suffix (a hash of the content) restarts the pods that mount them on a change.
+configMapGenerator:
+  - name: postgres-init
+    files:
+      - files/postgres/01-init-databases.sh
+  - name: rabbitmq-config
+    files:
+      - files/rabbitmq/enabled_plugins
+      - files/rabbitmq/90-kubernetes.conf
+  - name: rabbitmq-definitions
+    files:
+      - files/rabbitmq/definitions.json
+
+generatorOptions:
+  labels:
+    app.kubernetes.io/component: config

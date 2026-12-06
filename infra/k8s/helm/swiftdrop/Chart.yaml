@@ -1,0 +1,10 @@
+apiVersion: v2
+name: swiftdrop
+description: SwiftDrop courier platform - 14 Spring Boot services, 3 Angular frontends, PostgreSQL, RabbitMQ and Redis.
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+keywords:
+  - courier
+  - spring-boot
+  - angular

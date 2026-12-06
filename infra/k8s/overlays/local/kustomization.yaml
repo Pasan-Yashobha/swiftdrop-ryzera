@@ -1,0 +1,62 @@
+# Laptop cluster (Docker Desktop Kubernetes, kind or minikube) with ingress-nginx and images from `docker compose build`.
+#   kubectl apply -k infra/k8s/overlays/local
+# Hosts: swiftdrop.local, merchant.swiftdrop.local, admin.swiftdrop.local, api.swiftdrop.local, mail.swiftdrop.local
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+# Images built by `docker compose build` (compose names them <project>-<service>). To use a registry, set newName to
+# e.g. registry.example.com/swiftdrop/identity and newTag to the pushed tag; imagePullPolicy stays IfNotPresent.
+images:
+  - name: swiftdrop-identity
+    newTag: latest
+  - name: swiftdrop-merchant
+    newTag: latest
+  - name: swiftdrop-dispatch
+    newTag: latest
+  - name: swiftdrop-parcel
+    newTag: latest
+  - name: swiftdrop-courier
+    newTag: latest
+  - name: swiftdrop-tracking
+    newTag: latest
+  - name: swiftdrop-notification
+    newTag: latest
+  - name: swiftdrop-webhook
+    newTag: latest
+  - name: swiftdrop-pricing
+    newTag: latest
+  - name: swiftdrop-document
+    newTag: latest
+  - name: swiftdrop-assistant
+    newTag: latest
+  - name: swiftdrop-gateway
+    newTag: latest
+  - name: swiftdrop-audit
+    newTag: latest
+  - name: swiftdrop-reporting
+    newTag: latest
+  - name: swiftdrop-customer-app
+    newTag: latest
+  - name: swiftdrop-merchant-portal
+    newTag: latest
+  - name: swiftdrop-admin-console
+    newTag: latest
+
+patches:
+  - path: patches/local-urls.yaml
+  - path: patches/ingress-hosts.yaml
+    target:
+      kind: Ingress
+      name: swiftdrop
+  # A JVM capped at 384 MiB of heap settles at about 300 MiB; asking for less than the base 384 MiB lets the 14 services
+  # schedule on a laptop-sized node. The 768 MiB limit stays.
+  - target:
+      kind: Deployment
+      labelSelector: app.kubernetes.io/component=backend
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/memory
+        value: 256Mi

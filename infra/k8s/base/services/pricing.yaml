@@ -1,0 +1,136 @@
+# Pricing: zones, rate cards and quotes. "demo" seeds sample zones and rates.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pricing-config
+  labels:
+    app.kubernetes.io/name: pricing
+    app.kubernetes.io/component: backend
+data:
+  SPRING_PROFILES_ACTIVE: "dev,demo"
+  SPRING_DATASOURCE_URL: "jdbc:postgresql://postgres:5432/pricing_db"
+  SPRING_DATASOURCE_USERNAME: "pricing_svc"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pricing
+  labels:
+    app.kubernetes.io/name: pricing
+    app.kubernetes.io/component: backend
+spec:
+  selector:
+    app.kubernetes.io/name: pricing
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pricing
+  labels:
+    app.kubernetes.io/name: pricing
+    app.kubernetes.io/component: backend
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: pricing
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: pricing
+        app.kubernetes.io/component: backend
+    spec:
+      automountServiceAccountToken: false
+      # Service links would add variables such as POSTGRES_PORT=tcp://... that Spring reads as settings.
+      enableServiceLinks: false
+      # The service drains for up to 30 s (server.shutdown=graceful); the preStop pause comes on top.
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: wait-for-postgres
+          image: postgres:16-alpine
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "until pg_isready -q -h postgres -p 5432 -t 2; do echo waiting for postgres; sleep 2; done"]
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 100m, memory: 64Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      containers:
+        - name: pricing
+          image: swiftdrop-pricing:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: swiftdrop-platform
+            - configMapRef:
+                name: pricing-config
+          env:
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: swiftdrop-secrets
+                  key: SERVICE_DB_PASSWORD
+            - name: INTERNAL_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: swiftdrop-secrets
+                  key: INTERNAL_API_TOKEN
+            - name: DEV_JWT_HMAC_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: swiftdrop-secrets
+                  key: DEV_JWT_HMAC_SECRET
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          lifecycle:
+            # Gives the endpoints controller time to take the pod out of the Service before Spring stops accepting requests.
+            preStop:
+              exec:
+                command: ["sleep", "5"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 384Mi
+            limits:
+              cpu: "1"
+              memory: 768Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]

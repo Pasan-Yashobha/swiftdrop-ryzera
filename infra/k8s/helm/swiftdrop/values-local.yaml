@@ -1,0 +1,24 @@
+# Laptop cluster (Docker Desktop Kubernetes, kind or minikube) with ingress-nginx and images from `docker compose build`.
+#   helm install swiftdrop infra/k8s/helm/swiftdrop -n swiftdrop --create-namespace \
+#     -f infra/k8s/helm/swiftdrop/values-local.yaml
+# Same result as overlays/local of the kustomize manifests.
+
+hosts:
+  # Plain HTTP: browsers drop Secure cookies over http, so the auth cookies are not marked Secure.
+  scheme: http
+  customer: swiftdrop.local
+  merchant: merchant.swiftdrop.local
+  admin: admin.swiftdrop.local
+  api: api.swiftdrop.local
+  mail: mail.swiftdrop.local
+
+backend:
+  # A JVM capped at 384 MiB of heap settles at about 300 MiB; asking for less lets the 14 services schedule on a
+  # laptop-sized node. The limit stays.
+  resources:
+    requests:
+      cpu: 50m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 768Mi

@@ -1,0 +1,17 @@
+# Optional Prometheus + Grafana (the "observability" profile of docker-compose.yml). Off in overlays/local; turned on
+# by overlays/local-monitoring. Both keep their data in an emptyDir: it is lost when the pod is replaced.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+  - prometheus.yaml
+  - grafana.yaml
+
+# Copies of infra/prometheus/prometheus.yml and infra/grafana/provisioning/datasources/prometheus.yml.
+configMapGenerator:
+  - name: prometheus-config
+    files:
+      - files/prometheus/prometheus.yml
+  - name: grafana-datasources
+    files:
+      - prometheus.yml=files/grafana/datasource-prometheus.yml
