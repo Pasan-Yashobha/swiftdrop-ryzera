@@ -17,9 +17,9 @@ class McpToolSessionsTest {
         try (var server = new FakeDownstream()) {
             dead = server.url();
         }
-        var properties = new AssistantProperties(new AssistantProperties.Gemini(null, null, "u", 5),
+        var properties = new AssistantProperties(new AssistantProperties.Gemini(null, null, "u", 5, 0.2, 0.8, 512),
                 new AssistantProperties.Downstream("http://p", null, "/t", null, "/h"),
-                new AssistantProperties.Chat(dead, 100, 4, 10, 10, 30));
+                new AssistantProperties.Chat(dead, 100, 4, 10, 10, 30, new AssistantProperties.ScopeGuard(true)));
         assertThatThrownBy(() -> new McpToolSessions(properties, new ObjectMapper(), new MockEnvironment()).open("Bearer x"))
                 .isInstanceOfSatisfying(ResponseStatusException.class, error -> {
                     assertThat(error.getStatusCode().value()).isEqualTo(503);

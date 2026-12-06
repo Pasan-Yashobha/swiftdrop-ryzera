@@ -96,10 +96,13 @@ public class GeminiClient implements LlmClient {
                     declaration.set("parameters", mapper.valueToTree(cleanSchema(tool.inputSchema())));
                 }
             }
+            // AUTO: the model decides between a tool call and a text answer. No search grounding or other tools.
+            root.putObject("toolConfig").putObject("functionCallingConfig").put("mode", "AUTO");
         }
         ObjectNode generation = root.putObject("generationConfig");
-        generation.put("temperature", 0.2);
-        generation.put("maxOutputTokens", 2048);
+        generation.put("temperature", config.temperature());
+        generation.put("topP", config.topP());
+        generation.put("maxOutputTokens", config.maxOutputTokens());
         return root;
     }
 

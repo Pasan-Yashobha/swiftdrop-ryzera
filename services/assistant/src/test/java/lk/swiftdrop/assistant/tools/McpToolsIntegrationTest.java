@@ -21,7 +21,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-/** The three MCP tools, called by a real MCP client over HTTP, with all downstream services faked. */
+/** The four MCP tools, called by a real MCP client over HTTP, with all downstream services faked. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("dev")
 class McpToolsIntegrationTest {
@@ -58,11 +58,11 @@ class McpToolsIntegrationTest {
     }
 
     @Test
-    void theServerAdvertisesTheThreeToolsWithTheirRequiredInputs() {
+    void theServerAdvertisesTheFourToolsWithTheirRequiredInputs() {
         try (var client = new McpTestClient(port, TestTokens.bearer("customer-1", "CUSTOMER"))) {
             var tools = client.tools().tools();
             assertThat(tools.stream().map(McpSchema.Tool::name).collect(Collectors.toSet()))
-                    .isEqualTo(Set.of("estimate_fee", "track_parcel", "get_history"));
+                    .isEqualTo(Set.of("estimate_fee", "track_parcel", "get_history", "list_zones"));
             var fee = tools.stream().filter(tool -> tool.name().equals("estimate_fee")).findFirst().orElseThrow();
             assertThat(fee.inputSchema().required()).containsExactlyInAnyOrder("originZone", "destinationZone", "weightKg");
             assertThat(fee.description()).contains("LKR");
@@ -125,6 +125,32 @@ class McpToolsIntegrationTest {
             assertThat(client.call("estimate_fee", input).get("error").asText()).contains("not allowed");
             DOWNSTREAM.on("POST", "/api/v1/pricing/estimate", 500, "{}");
             assertThat(client.call("estimate_fee", input).get("error").asText()).contains("not available right now");
+        }
+    }
+
+    @Test
+    void listZonesReturnsTheRealZonesWithCodeAndNameOnlyUsingTheUsersToken() {
+        DOWNSTREAM.on("GET", "/api/v1/pricing/zones", 200, ZONES);
+        String bearer = TestTokens.bearer("customer-1", "CUSTOMER");
+        try (var client = new McpTestClient(port, bearer)) {
+            JsonNode answer = client.call("list_zones", args());
+            assertThat(answer.get("zones")).hasSize(2);
+            assertThat(answer.at("/zones/0/code").asText()).isEqualTo("COLOMBO");
+            assertThat(answer.at("/zones/1/name").asText()).isEqualTo("Kandy");
+            assertThat(answer.at("/zones/0").has("id")).isFalse();
+        }
+        assertThat(DOWNSTREAM.calls()).singleElement().satisfies(call -> assertThat(call.authorization()).isEqualTo(bearer));
+    }
+
+    @Test
+    void listZonesExplainsAnEmptyListARefusalAndAnOutage() {
+        try (var client = new McpTestClient(port, TestTokens.bearer("customer-1", "CUSTOMER"))) {
+            DOWNSTREAM.on("GET", "/api/v1/pricing/zones", 200, "{\"items\":[],\"page\":0,\"size\":100,\"totalElements\":0}");
+            assertThat(client.call("list_zones", args()).get("error").asText()).contains("No delivery areas");
+            DOWNSTREAM.on("GET", "/api/v1/pricing/zones", 403, "{}");
+            assertThat(client.call("list_zones", args()).get("error").asText()).contains("not allowed");
+            DOWNSTREAM.on("GET", "/api/v1/pricing/zones", 500, "{}");
+            assertThat(client.call("list_zones", args()).get("error").asText()).contains("could not be loaded");
         }
     }
 
@@ -225,7 +251,7 @@ class McpToolsIntegrationTest {
         assertThatThrownBy(() -> new McpTestClient(port, TestTokens.bearer("courier-1", "COURIER")).close())
                 .isInstanceOf(RuntimeException.class);
         try (var merchant = new McpTestClient(port, TestTokens.bearer("merchant-1", "MERCHANT"))) {
-            assertThat(merchant.tools().tools()).hasSize(3);
+            assertThat(merchant.tools().tools()).hasSize(4);
         }
     }
 }

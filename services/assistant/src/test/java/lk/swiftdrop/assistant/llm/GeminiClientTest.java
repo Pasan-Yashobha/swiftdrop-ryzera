@@ -32,7 +32,7 @@ class GeminiClientTest {
     void stop() { gemini.close(); }
 
     static GeminiClient clientFor(String url, String model) {
-        return new GeminiClient(new AssistantProperties.Gemini("secret-key-123", model, url, 5), JSON);
+        return new GeminiClient(new AssistantProperties.Gemini("secret-key-123", model, url, 5, 0.2, 0.8, 512), JSON);
     }
 
     static final List<ToolDefinition> TOOLS = List.of(new ToolDefinition("estimate_fee", "Estimate a fee", Map.of(
@@ -78,6 +78,12 @@ class GeminiClientTest {
         assertThat(parameters.at("/properties/weightKg/type").asText()).isEqualTo("number");
         assertThat(parameters.at("/properties/originZone/description").asText()).isEqualTo("Pickup zone");
         assertThat(parameters.get("required")).hasSize(2);
+        // tuned for short, factual answers; the model picks between a tool and text itself, with no extra tools
+        assertThat(body.at("/generationConfig/temperature").asDouble()).isEqualTo(0.2);
+        assertThat(body.at("/generationConfig/topP").asDouble()).isEqualTo(0.8);
+        assertThat(body.at("/generationConfig/maxOutputTokens").asInt()).isEqualTo(512);
+        assertThat(body.at("/toolConfig/functionCallingConfig/mode").asText()).isEqualTo("AUTO");
+        assertThat(body.get("tools")).hasSize(1);
     }
 
     @Test
@@ -180,9 +186,9 @@ class GeminiClientTest {
 
     @Test
     void theConfigurationIsOnlyCompleteWithBothAKeyAndAModel() {
-        assertThat(new AssistantProperties.Gemini("k", "m", "u", 5).configured()).isTrue();
-        assertThat(new AssistantProperties.Gemini("", "m", "u", 5).configured()).isFalse();
-        assertThat(new AssistantProperties.Gemini("k", " ", "u", 5).configured()).isFalse();
-        assertThat(new AssistantProperties.Gemini(null, null, "u", 5).configured()).isFalse();
+        assertThat(new AssistantProperties.Gemini("k", "m", "u", 5, 0.2, 0.8, 512).configured()).isTrue();
+        assertThat(new AssistantProperties.Gemini("", "m", "u", 5, 0.2, 0.8, 512).configured()).isFalse();
+        assertThat(new AssistantProperties.Gemini("k", " ", "u", 5, 0.2, 0.8, 512).configured()).isFalse();
+        assertThat(new AssistantProperties.Gemini(null, null, "u", 5, 0.2, 0.8, 512).configured()).isFalse();
     }
 }

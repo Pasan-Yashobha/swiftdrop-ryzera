@@ -110,9 +110,9 @@ class ChatEndToEndTest {
         // the user's token reached Pricing through the MCP tool, and is never echoed back to the page
         assertThat(PRICING.calls()).singleElement().satisfies(call -> assertThat(call.authorization()).isEqualTo(bearer));
         assertThat(response.getBody().toString()).doesNotContain(bearer.substring(7));
-        // the model was told about all three tools, taken from the MCP server
+        // the model was told about all four tools, taken from the MCP server
         assertThat(llm.calls().get(0).tools()).extracting(tool -> tool.name())
-                .containsExactlyInAnyOrder("estimate_fee", "track_parcel", "get_history");
+                .containsExactlyInAnyOrder("estimate_fee", "track_parcel", "get_history", "list_zones");
     }
 
     @Test

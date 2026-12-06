@@ -32,11 +32,15 @@ management:
 
 assistant:
   gemini:
-    # Without both of these the chat endpoint answers 503 "model not configured"; the tools still work.
+    # With both of these set, Gemini answers; without them the built-in assistant does (no network, same tools).
     api-key: ${GEMINI_API_KEY:}
     model: ${GEMINI_MODEL:}
     base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com}
     timeout-seconds: 30
+    # Low temperature and topP keep answers factual and repeatable; the cap keeps them short.
+    temperature: ${GEMINI_TEMPERATURE:0.2}
+    top-p: ${GEMINI_TOP_P:0.8}
+    max-output-tokens: ${GEMINI_MAX_OUTPUT_TOKENS:512}
   downstream:
     pricing-url: ${PRICING_SERVICE_URL:http://localhost:8085}
     tracking-url: ${TRACKING_SERVICE_URL:}
@@ -49,3 +53,6 @@ assistant:
     max-history-turns: 10
     messages-per-minute: 10
     conversation-ttl-minutes: 30
+    scope-guard:
+      # Refuses off-topic and prompt-injection messages before any model is asked.
+      enabled: ${ASSISTANT_SCOPE_GUARD_ENABLED:true}

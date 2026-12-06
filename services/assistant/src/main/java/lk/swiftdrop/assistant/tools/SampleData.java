@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class SampleData {
-    static final String NOTE = "Sample data: this service is not connected yet, so this is not a real parcel.";
+    public static final String NOTE = "Sample data: this service is not connected yet, so this is not a real parcel.";
     private final Clock clock;
 
     public SampleData(Clock clock) { this.clock = clock; }

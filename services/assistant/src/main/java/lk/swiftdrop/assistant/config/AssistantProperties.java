@@ -9,17 +9,24 @@ import org.springframework.util.StringUtils;
 public record AssistantProperties(@DefaultValue Gemini gemini, @DefaultValue Downstream downstream,
                                   @DefaultValue Chat chat) {
 
+    /**
+     * Google Gemini. Low temperature and topP keep answers factual and repeatable; the output cap keeps replies
+     * short (the prompt asks for about 80 words).
+     */
     public record Gemini(String apiKey, String model,
                          @DefaultValue("https://generativelanguage.googleapis.com") String baseUrl,
-                         @DefaultValue("30") int timeoutSeconds) {
-        /** The chat endpoint answers 503 until both a key and a model name are set. */
+                         @DefaultValue("30") int timeoutSeconds,
+                         @DefaultValue("0.2") double temperature,
+                         @DefaultValue("0.8") double topP,
+                         @DefaultValue("512") int maxOutputTokens) {
+        /** Without both a key and a model name the built-in assistant answers instead of Gemini. */
         public boolean configured() {
             return StringUtils.hasText(apiKey) && StringUtils.hasText(model);
         }
     }
 
     /**
-     * Downstream services. A blank tracking or parcel URL means the real service is not connected yet,
+     * Downstream services. A blank tracking or parcel URL means the real service is not connected,
      * and the tool returns clearly labelled sample data instead.
      */
     public record Downstream(@DefaultValue("http://localhost:8085") String pricingUrl, String trackingUrl,
@@ -33,5 +40,9 @@ public record AssistantProperties(@DefaultValue Gemini gemini, @DefaultValue Dow
                        @DefaultValue("4") int maxToolRounds,
                        @DefaultValue("10") int maxHistoryTurns,
                        @DefaultValue("10") int messagesPerMinute,
-                       @DefaultValue("30") int conversationTtlMinutes) { }
+                       @DefaultValue("30") int conversationTtlMinutes,
+                       @DefaultValue ScopeGuard scopeGuard) { }
+
+    /** The check that refuses off-topic and prompt-injection messages before any model is asked. */
+    public record ScopeGuard(@DefaultValue("true") boolean enabled) { }
 }

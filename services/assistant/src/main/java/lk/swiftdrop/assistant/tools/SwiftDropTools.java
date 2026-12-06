@@ -32,6 +32,8 @@ public class SwiftDropTools {
     private static final int MAX_RESULT_CHARS = 4000;
     static final int MAX_HISTORY = 20;
     static final int DEFAULT_HISTORY = 5;
+    /** The heaviest parcel the Pricing service prices (its estimate request allows at most 20 kg). */
+    public static final int MAX_WEIGHT_KG = 20;
 
     private final DownstreamClient downstream;
     private final AssistantProperties.Downstream urls;
@@ -43,12 +45,15 @@ public class SwiftDropTools {
         this.samples = samples;
     }
 
-    @McpTool(name = "estimate_fee", description = "Estimate the delivery fee in Sri Lankan rupees (LKR) for a parcel "
-            + "between two delivery zones. Use the zone code such as COLOMBO or KANDY.")
+    @McpTool(name = "estimate_fee", description = "Work out the delivery fee in Sri Lankan rupees (LKR) for one parcel "
+            + "between two SwiftDrop delivery zones. Use it when the user asks what sending a parcel costs and you know "
+            + "the pickup city, the destination city and the weight. A zone code is the code list_zones gives for a "
+            + "city, such as COLOMBO or KANDY; never guess one. The answer is a real price, never sample data.")
     public Map<String, Object> estimateFee(McpSyncRequestContext context,
-            @McpToolParam(description = "Pickup zone code, for example COLOMBO") String originZone,
-            @McpToolParam(description = "Delivery zone code, for example KANDY") String destinationZone,
-            @McpToolParam(description = "Parcel weight in kilograms, more than 0 and at most 20") Double weightKg,
+            @McpToolParam(description = "Pickup zone code from list_zones, for example COLOMBO") String originZone,
+            @McpToolParam(description = "Destination zone code from list_zones, for example KANDY") String destinationZone,
+            @McpToolParam(description = "Parcel weight in kilograms, more than 0 and at most 20 (500 g is 0.5)")
+            Double weightKg,
             @McpToolParam(required = false, description = "SMALL, MEDIUM or LARGE. Defaults to MEDIUM") String sizeClass,
             @McpToolParam(required = false, description = "STANDARD or EXPRESS. Defaults to STANDARD") String deliveryType,
             @McpToolParam(required = false, description = "Promo code, only if the user gave one") String promoCode) {
@@ -59,7 +64,7 @@ public class SwiftDropTools {
         if (origin.isEmpty() || destination.isEmpty()) {
             return error("Both the pickup zone and the delivery zone are needed.");
         }
-        if (weightKg == null || weightKg <= 0 || weightKg > 20) {
+        if (weightKg == null || weightKg <= 0 || weightKg > MAX_WEIGHT_KG) {
             return error("The weight must be more than 0 kg and at most 20 kg.");
         }
         if (!SIZES.contains(size)) return error("The size must be SMALL, MEDIUM or LARGE.");
@@ -84,8 +89,9 @@ public class SwiftDropTools {
         }
     }
 
-    @McpTool(name = "track_parcel", description = "Look up where a parcel is, and its status history, from its "
-            + "tracking number (looks like SD-1234-5678).")
+    @McpTool(name = "track_parcel", description = "Look up where one parcel is: its status, the latest update and "
+            + "where it happened, and the expected delivery window. Use it when the user gives a tracking number. "
+            + "Tracking numbers start with SD, for example SD-1234-5678 or SD260796J07NR. Times are UTC.")
     public Map<String, Object> trackParcel(McpSyncRequestContext context,
             @McpToolParam(description = "The tracking number, for example SD-1234-5678") String trackingNumber) {
         String number = trackingNumber == null ? "" : trackingNumber.trim();
@@ -108,8 +114,10 @@ public class SwiftDropTools {
         }
     }
 
-    @McpTool(name = "get_history", description = "List the signed-in user's recent parcels and their statuses, "
-            + "newest first. The user is taken from their sign-in, so no user id is needed.")
+    @McpTool(name = "get_history", description = "List the signed-in customer's own recent parcels, newest first, "
+            + "with tracking number, status, cities and booking date. Use it for \"my parcels\" or \"recent orders\", "
+            + "and for \"where is my parcel\" when the user gives no tracking number. The user comes from their "
+            + "sign-in, so no user id is needed. Merchant accounts get an error: ask them for the tracking number.")
     public Map<String, Object> getHistory(McpSyncRequestContext context,
             @McpToolParam(required = false, description = "How many parcels to return, 1 to 20. Defaults to 5")
             Integer limit) {
@@ -132,6 +140,37 @@ public class SwiftDropTools {
                     ? error("You are not allowed to see parcel history with this account.")
                     : error("The parcel service is not available right now. Please try again shortly.");
         }
+    }
+
+    @McpTool(name = "list_zones", description = "List the cities (delivery zones) SwiftDrop picks up from and "
+            + "delivers to, each with its zone code and name. Use it to turn a city the user names into the zone code "
+            + "estimate_fee needs, and to tell the user which areas SwiftDrop serves.")
+    public Map<String, Object> listZones(McpSyncRequestContext context) {
+        try {
+            List<Map<String, Object>> zones = zones(authorization(context));
+            log.info("list_zones answered");
+            return zones.isEmpty() ? error("No delivery areas are set up yet.") : Map.of("zones", zones);
+        } catch (DownstreamClient.DownstreamException exception) {
+            log.info("list_zones failed with status {}", exception.status());
+            return exception.status() == 401 || exception.status() == 403
+                    ? error("This account is not allowed to see the delivery areas.")
+                    : error("The delivery areas could not be loaded right now. Please try again shortly.");
+        }
+    }
+
+    /** The active zones from Pricing ({@code GET /api/v1/pricing/zones}, any signed-in customer or merchant). */
+    private List<Map<String, Object>> zones(String authorization) {
+        JsonNode page = downstream.get(URI.create(base(urls.pricingUrl()) + "/api/v1/pricing/zones"), authorization);
+        List<Map<String, Object>> zones = new ArrayList<>();
+        for (JsonNode zone : page.path("items")) {
+            String code = zone.path("code").asText("");
+            if (code.isBlank()) continue;
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("code", code);
+            item.put("name", zone.path("name").asText(code));
+            zones.add(item);
+        }
+        return zones;
     }
 
     /**
@@ -182,10 +221,7 @@ public class SwiftDropTools {
     /** Lists the real zone codes so the model can correct a misspelt or unknown zone and try again. */
     private String zoneHint(String authorization) {
         try {
-            JsonNode zones = downstream.get(URI.create(base(urls.pricingUrl()) + "/api/v1/pricing/zones"), authorization);
-            List<String> codes = new ArrayList<>();
-            JsonNode items = zones.path("items");
-            for (JsonNode zone : items) codes.add(zone.path("code").asText());
+            List<String> codes = zones(authorization).stream().map(zone -> zone.get("code").toString()).toList();
             return codes.isEmpty() ? "" : "The delivery zones are: " + String.join(", ", codes) + ".";
         } catch (RuntimeException exception) {
             return "";
